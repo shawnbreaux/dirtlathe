@@ -11,6 +11,7 @@ Loam talks to field equipment through files and simple streams, so it works with
 | **OpenGrade3D** | Open-source blade control on a tractor | Loam writes the next-pass surface as an `.agd` design grid | `loam export --to agd` |
 | **AgOpenGPS** | Open-source autosteer | Loam writes a field folder: origin, boundary, exclusion zones, one AB line per work zone, one curve per task that runs `along` a line | `loam export --to agopengps` |
 | **OpenGrade valve boards** (Nano on USB, Teensy on Ethernet) | Move a blade's hydraulic valve | Loam is the grade box: it sends the board how far the edge is from the next-pass surface, and can tune the board by measuring the valve | `loam blade` |
+| **Two-antenna RTK receivers** (Unicore UM982: GGA with `$GNHPR`) | A blade's position, heading and roll, with no board between | Loam reads both sentences and works the roll out from how the antennas are mounted | `loam blade --gnss … --heading-offset -90` |
 | **AgOpenGPS GPS boards** (`$PANDA`, `$PAOGI`) | Position, heading and roll | Loam reads their sentences from serial, TCP or the UDP port they broadcast to | `loam blade --gnss`, `loam nmea udp://:9999` |
 | **Emlid Reach RS3** (rover) | Truth surveys | Loam reads Emlid Flow CSV exports (All columns, PNEZD, PENZD) | `loam score`, `--ground survey.csv` |
 | Emlid Reach (or any RTK receiver) on a machine | Live position | Loam reads NMEA GGA (file, stdin, TCP or UDP) and emits Wire `state` messages | `loam nmea` |
@@ -125,9 +126,10 @@ loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LA
 
 | Part | Which | Link |
 |---|---|---|
-| Valve board | OpenGrade's Nano board (USB) | `--valve serial:PORT` (needs `pip install "loam-lang[serial]"`) |
+| Valve board | OpenGrade's Nano board (USB) | `--valve serial:PORT` (needs pyserial: `pip install -e ".[serial]"` in a clone of Loam) |
 | Valve board | OpenGrade3D's Teensy board (Ethernet), with the blade's antennas on it | `--valve udp://ADDRESS --gnss board` |
 | Blade antenna | Any AgOpenGPS GPS board (`$PANDA`, `$PAOGI`), or any receiver that sends GGA | `--gnss serial:PORT`, `tcp://HOST:PORT`, `udp://:PORT` or `udp://SENDER:PORT` |
+| Blade antennas, two | A two-antenna receiver with no board, such as a Unicore UM982: GGA and its own `$GNHPR` | The same links, with `--heading-offset -90` or `90` |
 | AgOpenGPS | AgIO's own messages, heard on the network; nothing is sent to it | `--with-agopengps` |
 
 Both valve boards drive one valve section through a motor driver (pulse width and direction), so any 12 V
@@ -157,12 +159,26 @@ by more than its own length, so one pass cannot chase its own cut down. **Fill i
 cannot tell what it spilled, so low ground stays as last known and the edge is carried over it.
 
 **Tilt.** `--tilt-valve` names a second valve board, on the tilt cylinder (`--calibrate tilt` tunes it). It
-needs the blade's roll, so two antennas (`$PAOGI`, or the Teensy board's own pair), and `--mast`, the antenna's
-true height over the edge, so that the lean of the mast is taken out of the position. The edge is tilted to the
-straight line that best fits the wanted surface under it, at most 0.35 across (19 degrees), and its middle is
-held just high enough that neither end cuts deeper than wanted. This is what the sides of a swale need. Two
-Teensy boards cannot share a network (the firmware gives every one the same address), so with a Teensy on the
-lift put a Nano on the tilt.
+needs the blade's roll, so two antennas side by side on the blade, and `--mast`, the antenna's true height over
+the edge, so that the lean of the mast is taken out of the position. The edge is tilted to the straight line
+that best fits the wanted surface under it, at most 0.35 across (19 degrees), and its middle is held just high
+enough that neither end cuts deeper than wanted. This is what the sides of a swale need. Two Teensy boards
+cannot share a network (the firmware gives every one the same address), so with a Teensy on the lift put a
+Nano on the tilt.
+
+**Where the roll comes from.** Three ways, and the first needs no AgOpenGPS board at all:
+
+- **A two-antenna receiver read directly.** A Unicore UM982 sends GGA for its position and `$GNHPR` for the
+  line from its first antenna to its second: that line's heading, and how steeply it rises. Set the receiver to
+  send both ten times a second. `--heading-offset` says how the antennas are mounted: `-90` with the second
+  antenna to the right of the first (looking the way the machine travels), `90` with it to the left. From that
+  Loam knows the direction of travel and which way round the roll is. With one antenna behind the other the
+  sentence gives a heading but no roll. Only an RTK-fixed attitude is used.
+- **An AgOpenGPS two-antenna board**, which sends `$PAOGI` with heading and roll in it.
+- **OpenGrade3D's Teensy valve board** (`--gnss board`), which reads the same `$GNHPR` itself.
+
+If `--calibrate tilt` says the blade moves the wrong way, either the valve's coils are swapped or the roll is
+read the wrong way round: try the other sign of `--heading-offset` (or `--roll-invert` for a board's roll).
 
 **When it will not cut.**
 
@@ -172,6 +188,8 @@ lift put a Nano on the tilt.
 - With `--with-agopengps`, whenever AgOpenGPS has not said in the last 2 s that it is steering. The status
   line shows the pass AgOpenGPS is on.
 - With one antenna, until the tractor has moved 0.2 m: the edge's direction is the direction of travel.
+- With a tilt board, whenever the blade's roll is not known: an edge at an unknown slope cannot be placed, so
+  the blade is lifted and left alone, and the status line says `no roll`.
 - The board's work switch is off, or the board has heard nothing for 0.28 s (Nano); both are the firmware's own.
 - Positions arriving on one UDP port from two senders, such as the tractor's GPS board and the blade's: it
   stops and asks for `--gnss udp://SENDER:PORT`.
@@ -466,5 +484,6 @@ Formats were taken from each tool's own source code, and the tests parse Loam's 
 - **OpenGrade3D** (`github.com/Pat-I/OpenGrade3D`): `.agd` rows `lat,lon,existing,proposed,cutfill,code` with codes `MB` (master benchmark), `2PER` (perimeter) and `3GRD` (grid). Heights are metres. `cutfill` is proposed minus existing (positive = fill); OpenGrade3D steers on the proposed height. A blank proposed height means "no design here". The grid is thinned to about 1 m spacing, as OpenGrade3D recommends.
 - **LandXML 1.2** TIN surfaces, which Cat VisionLink lists among its accepted design files alongside Trimble formats.
 - **Emlid Flow** CSV: columns found by name (`Easting`, `Northing`, `Elevation`, `Latitude`, `Longitude`, and a solution-status column if present; only FIX rows are kept). Headerless PNEZD and PENZD also work.
+- **`$GNHPR`** (`loam blade` only): time, heading, pitch, roll, quality, satellites, age, station. Heading and pitch are those of the line from the receiver's first antenna to its second; the roll field is not read, because two antennas cannot measure it.
 - **NMEA GGA**, and the `$PANDA` and `$PAOGI` sentences of AgOpenGPS GPS boards: checksums are verified. Anything but an RTK fixed solution is reported in the Wire state as `degraded` with a `gnssQuality` error, so a controller holds the machine instead of trusting the position. The state carries a `gnss` object with what the receiver said about its fix; a field the receiver left empty is `null`.
 - **AgOpenGPS family messages** (`loam/aog.py`): the network frame `0x80 0x81 source pgn length data crc`; an OpenGrade valve board is sent a *cut value*, 100 on grade and one step per millimetre the edge is too high (to 199) or too low (to 1), and eight settings (gain up and down, least and greatest duty up and down, damping, deadband).

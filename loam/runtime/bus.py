@@ -36,7 +36,7 @@ from typing import Any, NamedTuple
 try:
     import paho.mqtt.client as mqtt
 except ImportError as e:  # pragma: no cover
-    raise SystemExit("the Loam runtime needs paho-mqtt: pip install 'loam[run]'") from e
+    raise SystemExit("the Loam runtime needs paho-mqtt: pip install paho-mqtt") from e
 
 
 MAX_QUEUED = 2000            # QoS 1 messages kept for sending while the broker is unreachable

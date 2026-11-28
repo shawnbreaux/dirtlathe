@@ -9,9 +9,11 @@ person on the machine keeps the last word.
 **Where the edge is.** The antenna is on a mast above the middle of the edge. Its altitude less `height` is
 the edge's elevation, where `height` is measured once with the edge standing on ground of known elevation
 (`--zero`), which also takes up any difference between the receiver's height datum and the site's. With two
-antennas the board reports the blade's roll, and the lean of the mast is taken out: a mast `mast` long leaning
-by the roll puts the antenna `mast x sin(roll)` to one side of the edge's middle and `mast x (1 - cos(roll))`
-lower than when it stands upright.
+antennas the blade's roll is known, and the lean of the mast is taken out: a mast `mast` long leaning by the
+roll puts the antenna `mast x sin(roll)` to one side of the edge's middle and `mast x (1 - cos(roll))` lower
+than when it stands upright. The roll comes from a board of the family (`$PAOGI`, or the Teensy valve board),
+or straight from a two-antenna receiver's `$GNHPR` sentence when its antennas stand side by side across the
+blade (`GradeBox.see`).
 
 **Where it should be.** The next-pass surface is the one the rest of Loam uses: toward the design by no more
 than the task's `max_cut`, never past it. The edge is a straight line as long as the machine's `blade`, level or
@@ -30,8 +32,9 @@ right-hand end of the edge is above where the wanted cross slope would put it. T
 straight line that best fits the surface under the edge.
 
 **What is unknown is unsafe.** Without an RTK-fixed position newer than half a second the blade is lifted for
-a moment and then left alone: the ground is never cut on a guess. With `--with-agopengps` the edge is in the
-ground only while AgOpenGPS says it is steering.
+a moment and then left alone: the ground is never cut on a guess. The same holds for a blade with a tilt
+cylinder whose roll is not known, since an edge at an unknown slope cannot be placed. With `--with-agopengps`
+the edge is in the ground only while AgOpenGPS says it is steering.
 
 **Tuning by measurement.** `Calibration` moves the blade in the air through the board, measures what the valve
 does, and works out the board's eight settings from that, in place of tuning them by hand. See its description.
@@ -51,7 +54,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from .. import aog
-from ..aog import Fix, Settings
+from ..aog import Attitude, Fix, Settings
 from ..geo import Frame
 from ..units import FT
 from .blade import Surface
@@ -63,6 +66,12 @@ MAX_SLOPE = 0.35             # the steepest cross slope asked of the tilt (rise 
 MOVE_M = 0.2                 # with one antenna, the heading is the direction of the last move this long
 PERIOD_S = 0.1               # how often the boards are written to; the Nano stops its valve after 0.28 s of silence
 AOG_FRESH_S = 2.0            # AgOpenGPS is taken to be steering only if it said so this recently
+SIDE_BY_SIDE = 0.7           # two antennas count as side by side if the line between them is within 45 degrees
+                             # of square to the direction of travel (the sine of the angle between the two)
+WRONG_ROLL = ("; or the roll is read the wrong way round: for a receiver's own $GNHPR give --heading-offset 90 in "
+              "place of -90 or -90 in place of 90, for a board's roll give or drop --roll-invert")
+NO_ROLL = ("the blade's roll: two antennas side by side on the blade, read from a board ($PAOGI, the Teensy valve "
+           "board) or from a receiver's own $GNHPR with --heading-offset 90 or -90")
 
 
 class Command(NamedTuple):
@@ -96,6 +105,25 @@ class GradeBox:
         self.lost: float | None = None                # when the position was lost while grading
         self.grading = False
 
+    def see(self, fix: Fix, att: Attitude | None) -> Fix:
+        """`fix` with what a two-antenna receiver's own attitude sentence adds to a bare position: the heading
+        of the line between its antennas, and the blade's roll if that line lies across the direction of travel.
+
+        `heading_offset` says how the antennas are mounted, since it turns the line's heading into the direction
+        of travel: -90 with the second antenna to the right of the first, 90 with it to the left. The line then
+        rises toward its second antenna by the roll, so the roll (right side down) is the pitch with the second
+        antenna on the left and the pitch reversed with it on the right. With the antennas one behind the other
+        the pitch is the machine's own and says nothing of the roll, which stays unknown.
+
+        A position that already carries a heading (a board's) is returned as it is, and so is any position if
+        the attitude is missing or is not RTK fixed: a float solution over a mast-width line can be degrees off.
+        """
+        if fix.heading is not None or att is None or att.quality != 4:
+            return fix
+        side = math.sin(math.radians(self.heading_offset))       # +1: the second antenna is to the left
+        roll = math.copysign(1.0, side) * att.pitch if abs(side) >= SIDE_BY_SIDE else None
+        return fix._replace(heading=att.heading, roll=roll)
+
     def roll(self, fix: Fix) -> float:
         """The blade's roll in radians, positive with the right side down; 0 if the position carries none."""
         return 0.0 if fix.roll is None else math.radians(self.roll_sign * (fix.roll - self.roll_zero))
@@ -124,6 +152,8 @@ class GradeBox:
         `allowed` is False while something outside says the blade must stay out of the ground."""
         level = None if not self.tilt else aog.ON_GRADE
         good = fix is not None and age <= FIX_FRESH_S and (fix.quality == 4 or (self.allow_float and fix.quality == 5))
+        if self.tilt and fix is not None and fix.roll is None:
+            good = False                 # a blade that tilts, at a slope nobody measured: its edge cannot be placed
         at = self.pose(fix) if good and fix is not None else None
         if at is None:
             # No position to work from. If the edge was in the ground, lift it for a moment; then leave it alone.
@@ -204,11 +234,14 @@ class Calibration:
     of the right-hand end over the middle for the tilt.
     """
 
-    def __init__(self, gain_unit: int = 1, levels: tuple[int, ...] = LEVELS, travel: float = 200.0):
+    def __init__(self, gain_unit: int = 1, levels: tuple[int, ...] = LEVELS, travel: float = 200.0,
+                 or_else: str = ""):
         """`gain_unit`: how many steps of the board's gain setting make one 255th of duty per millimetre (1 for
         the Nano, 4 for the Teensy). `travel`: how far, in millimetres, the blade may wander from where it
-        started before it is given one pulse back; at three times that the calibration is abandoned."""
-        self.gain_unit, self.levels, self.travel = gain_unit, levels, travel
+        started before it is given one pulse back; at three times that the calibration is abandoned.
+        `or_else`: what besides swapped coils could make the blade seem to move the wrong way, for the error
+        that reports it."""
+        self.gain_unit, self.levels, self.travel, self.or_else = gain_unit, levels, travel, or_else
         self.i = 0                                         # the level being tried
         self.phase = "settle"                              # "settle", "up", "down" or "rest"
         self.queue: list[str] = []                         # the phases still to come at this level
@@ -288,7 +321,7 @@ class Calibration:
         self.backwards += direction * speed < -2 * clear / PULSE_S
         if self.backwards >= 2:
             raise ValueError("the blade moves the wrong way: the valve's two coils are swapped, at the valve or at "
-                             "the driver")
+                             "the driver" + self.or_else)
         moved = np.flatnonzero(np.abs(v - v[0]) > clear)
         if moved.size and abs(speed) > clear / PULSE_S:
             self.delays.append(max(float(t[moved[0]] - t[0]) - clear / abs(speed), 0.0))
@@ -560,14 +593,17 @@ def run_blade(surface: Surface, frame: Frame, valve: str, gnss: str, box_path: s
         gb = GradeBox(surface, frame, box.get("height", 0.0), mast, reach, heading_offset, box.get("roll_zero", 0.0),
                       -1 if roll_invert else 1, tilt is not None, allow_float, lift_on_loss)
         tuned = tilt if calibrate == "tilt" else lift            # the board a calibration works on
-        cal = Calibration(tuned.gain_unit, levels) if calibrate and tuned else None
+        # A tilt that seems to go the wrong way may be measured the wrong way round, with the valve wired right.
+        cal = Calibration(tuned.gain_unit, levels, or_else=WRONG_ROLL if calibrate == "tilt" else "") \
+            if calibrate and tuned else None
         for board, key in ((lift, "lift"), (tilt, "tilt")):
             if board is not None and cal is None and key in box:
                 board.tune(Settings(*box[key]["settings"]))
-        fix: Fix | None = None
-        fix_at = last_sent = steering_at = -math.inf
+        raw: Fix | None = None                                   # the latest position, as it came
+        att: Attitude | None = None                              # what a two-antenna receiver last said of itself
+        fix_at = att_at = last_sent = steering_at = -math.inf
         track: dict | None = None
-        zeros: list[tuple[float, float]] = []                    # (height, roll) of each position while zeroing
+        zeros: list[tuple[float, float | None]] = []             # (height, roll) of each position while zeroing
         t_start = last_say = time.monotonic()
         sent = grading = 0
         cmd = Command(aog.ON_GRADE, None, "hold", None)
@@ -581,13 +617,17 @@ def run_blade(surface: Surface, frame: Frame, valve: str, gnss: str, box_path: s
                 for text in feed.lines():
                     got = aog.position(text)
                     if got is not None:
-                        fix, fix_at = got, now
+                        raw, fix_at = got, now
+                    elif (angles := aog.attitude(text)) is not None:
+                        att, att_at = angles, now
                 if feed.only is None and len(feed.senders) > 1:
                     # The tractor's receiver and the blade's, on one port: which is which cannot be guessed.
                     raise ValueError(f"positions are arriving from {' and '.join(sorted(feed.senders))}: say which "
                                      f"is the blade's antenna (--gnss udp://ADDRESS:PORT)")
             elif lift.fix is not None:
-                fix, fix_at = lift.fix, lift.fix_at
+                raw, fix_at = lift.fix, lift.fix_at
+            # A receiver's attitude goes with the position of the same moment: one heard within half a second of it.
+            fix = None if raw is None else gb.see(raw, att if abs(fix_at - att_at) <= FIX_FRESH_S else None)
             if hub is not None:
                 for msg in hub.read():
                     said = aog.unframe(msg)
@@ -607,27 +647,32 @@ def run_blade(surface: Surface, frame: Frame, valve: str, gnss: str, box_path: s
             if zero is not None:
                 # Zeroing: thirty good positions with the edge standing on ground of the elevation given.
                 lift.send(aog.ON_GRADE)
-                if rtk and fresh and fix is not None:
-                    zeros.append((fix.alt / gb.u - zero, fix.roll or 0.0))
+                if rtk and fresh and fix is not None and (tilt is None or fix.roll is not None):
+                    zeros.append((fix.alt / gb.u - zero, fix.roll))
                 if len(zeros) >= 30:
+                    rolls = [r for _, r in zeros if r is not None]
                     box["height"] = round(statistics.fmean(z for z, _ in zeros), 4)
-                    box["roll_zero"] = round(statistics.fmean(r for _, r in zeros), 3)
+                    box["roll_zero"] = round(statistics.fmean(rolls), 3) if rolls else 0.0
                     box["zeroed"] = time.strftime("%Y-%m-%d %H:%M")
                     write_box(box_path or "", box)
                     log(f"zeroed: the antenna is {box['height']:.3f} {surface.grid.unit} above the edge; "
                         f"level roll {box['roll_zero']:.2f} degrees")
                     return {"height": box["height"], "roll_zero": box["roll_zero"]}
                 if now - t_start > 30:
-                    raise ValueError("zeroing needs a steady RTK-fixed position from the blade's antenna")
+                    raise ValueError("zeroing needs a steady RTK-fixed position from the blade's antenna"
+                                     + (f", and with a tilt board {NO_ROLL}" if tilt is not None and rtk else ""))
             elif cal is not None and tuned is not None and calibrate:
                 value = None
-                if rtk and fresh and fix is not None:
+                rolled = fix is not None and (calibrate == "lift" or fix.roll is not None)
+                if rtk and fresh and fix is not None and rolled:
                     # Millimetres that fall when the board lowers: the antenna's height, or for the tilt the
                     # height of the right-hand end of the edge over its middle.
                     value = fix.alt * 1000 if calibrate == "lift" else (
                         -surface.width / 2 * math.tan(gb.roll(fix)) * gb.u * 1000)
                 if not rtk and now - t_start > 5:
                     raise ValueError("calibration needs a steady RTK-fixed position from the blade's antenna")
+                if rtk and not rolled and now - t_start > 1.5:
+                    raise ValueError(f"calibrating the tilt needs {NO_ROLL}")
                 cut, new = cal.step(value, now)
                 if new is not None:
                     tuned.tune(new)
@@ -654,7 +699,8 @@ def run_blade(surface: Surface, frame: Frame, valve: str, gnss: str, box_path: s
                 off = "" if cmd.high is None else f" {cmd.high * gb.u * 1000:+.0f} mm"
                 log(f"{cmd.state}{off}  valve {'up' if st.get('up') else 'down' if st.get('down') else 'still'} "
                     f"{st.get('duty', '-')}  switch {'on' if st.get('switch') else 'OFF' if st else 'no board'}"
-                    + (f"  pass {track['track']}" if track and track["valid"] else ""))
+                    + (f"  pass {track['track']}" if track and track["valid"] else "")
+                    + ("  no roll" if tilt is not None and fix is not None and fix.roll is None else ""))
         return {"sent": sent, "grading": grading, "state": cmd.state, "board": lift.state}
     finally:
         for end in ends:

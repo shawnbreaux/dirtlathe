@@ -3,8 +3,10 @@
 FOSS extra or tool is not installed."""
 import json
 import os
+import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -351,3 +353,23 @@ def test_cli_exports(tmp_path):
     from loam.surfaces import raster_at
     z, crs = raster_at(str(tmp_path / "s.tif"), np.array([10.5]), np.array([5.5]))
     assert crs is None and abs(z[0] - design(10.5, 5.5)) < 1e-4
+
+
+def test_every_install_hint_can_be_followed():
+    """Loam is not on PyPI, and the name `loam` there belongs to another project. So no document and no error
+    message may tell a reader to `pip install loam...` from the index: Loam comes from a clone (`-e ".[extra]"`)
+    or from its repository by address. And every extra a hint names is one that pyproject declares."""
+    root = Path(__file__).parent.parent
+    declared = (root / "pyproject.toml").read_text().split("[project.optional-dependencies]")[1]
+    extras = set(re.findall(r"^(\w+) = \[", declared.split("[project.scripts]")[0], re.M))
+    assert {"run", "serial", "all", "dev"} <= extras
+    files = [root / "README.md", root / "CONTRIBUTING.md", *sorted((root / "docs").glob("*.md")),
+             *sorted((root / "loam").rglob("*.py"))]
+    hints = [(f.name, h) for f in files for h in re.findall(r"pip install ([^\n`)]*)", f.read_text())]
+    assert len(hints) > 15                                    # the pattern still finds them
+    for where, hint in hints:
+        for m in re.finditer(r"(?<![\w./-])loam(?:-lang)?(?:\[[\w,]*\])?", hint):
+            rest = hint[m.end():].lstrip(" \"'")
+            assert rest.startswith("@ git+https://github.com/shawnbreaux/loam"), f"{where}: pip install {hint}"
+        for group in re.findall(r"\[([\w,]+)\]", hint):
+            assert set(group.split(",")) <= extras, f"{where}: pip install {hint}"

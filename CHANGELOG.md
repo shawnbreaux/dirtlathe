@@ -3,6 +3,29 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Added
+- **`loam blade` reads a two-antenna receiver's own attitude.** A Unicore UM982 with no AgOpenGPS board sends
+  GGA for its position and `$GNHPR` for the line between its antennas. With the antennas side by side on the
+  blade, `--heading-offset -90` or `90` says which is on which side, and Loam takes the direction of travel
+  and the blade's roll from that line. Tilt then needs two Nano boards and one receiver, and nothing else.
+  Only an RTK-fixed attitude is used; with one antenna behind the other the sentence gives no roll.
+
+Changed
+- **A blade with a tilt board is not put in the ground while its roll is unknown.** Until now a position with
+  no roll was taken to be level, which is right for a blade that cannot tilt and wrong for one that can. The
+  blade is lifted and left alone, the status line says `no roll`, and `--zero` and `--calibrate tilt` say what
+  is missing.
+- `--calibrate tilt` names both causes of a blade that seems to move the wrong way: swapped coils, or a roll
+  read the wrong way round.
+
+Fixed
+- **Install lines that could not be followed.** The README, the field guide and two error messages said
+  `pip install "loam-lang[...]"` or `pip install loam[run]`. Loam is not on PyPI, and the name `loam` there
+  belongs to another project. They now give the lines that work: `pip install -e ".[extra]"` in a clone, or
+  `pip install "loam-lang[all] @ git+https://github.com/shawnbreaux/loam"`. A test keeps it so.
+
 ## [0.0.11] - 2026-11-28
 
 Added

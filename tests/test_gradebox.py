@@ -18,7 +18,7 @@ import pytest
 from test_blade import yard
 
 from loam import aog
-from loam.aog import Fix, Settings
+from loam.aog import Attitude, Fix, Settings
 from loam.cli import load, main
 from loam.geo import Frame
 from loam.grid import SiteGrid
@@ -62,6 +62,17 @@ def paogi(fix: Fix) -> str:
     return sentence(f"PAOGI,120000.00,{dm(fix.lat, 2)},{'N' if fix.lat >= 0 else 'S'},{dm(fix.lon, 3)},"
                     f"{'E' if fix.lon >= 0 else 'W'},{fix.quality},14,0.8,{fix.alt:.4f},1.0,"
                     f"{(fix.speed_kmh or 0) / 1.852:.3f},{fix.heading:.2f},{fix.roll or 0:.2f},0.00,0.00")
+
+
+def gga(fix: Fix) -> str:
+    """The standard GGA sentence for a position: all that a receiver with no board says of where it is."""
+    return sentence(f"GNGGA,120000.00,{dm(fix.lat, 2)},{'N' if fix.lat >= 0 else 'S'},{dm(fix.lon, 3)},"
+                    f"{'E' if fix.lon >= 0 else 'W'},{fix.quality},14,0.8,{fix.alt:.4f},M,-30.0,M,1.0,0001")
+
+
+def gnhpr(heading: float, pitch: float, quality: int = 4) -> str:
+    """A two-antenna receiver's attitude sentence, laid out as Unicore's manual has it."""
+    return sentence(f"GNHPR,120000.00,{heading % 360:.4f},{pitch:.4f},000.0000,{quality},14,1.00,0001")
 
 
 def test_the_family_frame():
@@ -148,6 +159,64 @@ def teensy_fix(fix: Fix | None) -> bytes:
         40000 if fix.heading is None else round(fix.heading * 100), 9000,
         32000 if fix.roll is None else round(fix.roll * 100), round((fix.speed_kmh or 0) * 100),
         40000, 32000, 32000, 32000, 80, 100, fix.quality, 14))
+
+
+def test_a_two_antenna_receivers_attitude_sentence():
+    """`$GNHPR` gives the heading and the pitch of the line from a receiver's first antenna to its second, and
+    how good that solution is. The two sentences here are the examples printed in Unicore's reference manual and
+    in OpenGrade3D's firmware. Anything else, or a sentence that cannot be trusted, gives nothing."""
+    assert aog.attitude("$GNHPR,081212.00,341.48,-00.64,000.00,4,46,0.00,0999*4F") == Attitude(341.48, -0.64, 4)
+    theirs = aog.attitude("$GNHPR,074615.00,320.9610,-66.1712,000.0000,4,47,0.00,0999*45\r\n")
+    assert theirs == pytest.approx((320.961, -66.1712, 4))
+    assert aog.attitude(gnhpr(360.0, 1.5, quality=5)) == Attitude(0.0, 1.5, 5)        # a float solution says so
+    assert aog.attitude("$GNHPR,081212.00,341.49,-00.64,000.00,4,46,0.00,0999*4F") is None      # damaged on the way
+    for body in ("GNHPR,081212.00,,,,0,00,,", "GNHPR,081212.00,361.0,0.0,0.0,4,10,0.0,0",
+                 "GNHPR,081212.00,10.0,91.0,0.0,4,10,0.0,0", "GNHPR,081212.00,nan,0.0,0.0,4,10,0.0,0",
+                 "GNHPR,081212.00,10.0,1.0", "GNTHS,341.48,A"):
+        assert aog.attitude(sentence(body)) is None, body
+    lat, lon = (float(v) for v in FRAME.local_to_wgs84(50.0, 50.0))
+    here = Fix(lat, lon, 254.3, 4)
+    assert aog.attitude(gga(here)) is None and aog.position(gnhpr(90.0, 0.0)) is None     # each to its own reader
+    assert aog.position(gga(here)) == pytest.approx(Fix(lat, lon, 254.3, 4, age=1.0), abs=1e-9)
+
+
+def test_what_two_antennas_add_to_a_bare_position(tmp_path):
+    """A receiver read without a board gives a position with no heading and no roll. Its attitude sentence adds
+    both, and which way round depends on how the antennas are mounted, which the heading offset says: the roll
+    is taken from the line between them only if that line lies across the direction of travel. An attitude
+    that is not RTK fixed adds nothing. A blade with a tilt cylinder and no known roll is not put in the ground."""
+    _, g = yard(tmp_path)
+    s = Surface(g, 10.0)
+    lat, lon = (float(v) for v in FRAME.local_to_wgs84(50.0, 50.0))
+    bare = Fix(lat, lon, (101.0 + MAST) * FT + DATUM, 4)             # the edge resting on the ground, 101 ft
+    # Travelling east, the second antenna to the right (south) of the first and 2 degrees lower: right side down.
+    right = GradeBox(s, FRAME, HEIGHT, heading_offset=-90.0)
+    seen = right.see(bare, Attitude(180.0, -2.0, 4))
+    assert (seen.heading, seen.roll) == (180.0, 2.0) and seen[:4] == bare[:4]
+    assert right.pose(seen) is not None and right.heading == pytest.approx(0.0)       # east, the site's +x
+    assert math.degrees(right.roll(seen)) == pytest.approx(2.0)
+    # The same blade with the antennas the other way round: the line points north and rises by the same 2 degrees.
+    left = GradeBox(s, FRAME, HEIGHT, heading_offset=90.0)
+    seen = left.see(bare, Attitude(0.0, 2.0, 4))
+    assert (seen.heading, seen.roll) == (0.0, 2.0) and left.pose(seen) is not None
+    assert left.heading == pytest.approx(0.0)
+    # One antenna behind the other: the line's pitch is the machine's own, and says nothing of the roll.
+    level = GradeBox(s, FRAME, HEIGHT)
+    seen = level.see(bare, Attitude(90.0, 3.0, 4))
+    assert (seen.heading, seen.roll) == (90.0, None) and level.step(seen, 0.0, 0.0).state == "grade"
+    # Nothing is added by a float solution or by none, and a board's own heading and roll are left alone.
+    assert right.see(bare, Attitude(180.0, -2.0, 5)) is bare and right.see(bare, None) is bare
+    board = bare._replace(heading=90.0, roll=-1.0)
+    assert right.see(board, Attitude(180.0, -2.0, 4)) is board
+    assert GradeBox(s, FRAME, HEIGHT).step(bare, 0.0, 0.0).state == "hold"       # no heading yet: it has not moved
+    # With a tilt cylinder the slope of the edge must be known. When the attitude stops, the blade comes up.
+    tilting = GradeBox(s, FRAME, HEIGHT, heading_offset=-90.0, tilt=True)
+    first = tilting.step(tilting.see(bare, Attitude(180.0, -2.0, 4)), 0.0, 0.0)
+    assert first.state == "grade" and first.tilt is not None and first.tilt != aog.ON_GRADE
+    lost = tilting.step(tilting.see(bare, None), 0.0, 0.1)
+    assert (lost.state, lost.tilt, lost.lift) == ("lift", aog.ON_GRADE, aog.cut_value(-99))
+    assert tilting.step(bare, 0.0, 2.0) == Command(aog.ON_GRADE, aog.ON_GRADE, "hold", None)
+    assert tilting.step(tilting.see(bare, Attitude(180.0, -2.0, 4)), 0.0, 2.1).state == "grade"
 
 
 def test_the_teensy_boards_own_position():
@@ -406,7 +475,7 @@ def test_calibration_says_what_is_wrong():
     with pytest.raises(ValueError, match=r"did not move up.*work switch"):
         calibrated(Rig(100.0, switch=False)).settings()
     backwards = Rig(100.0, swapped=True)
-    with pytest.raises(ValueError, match=r"wrong way.*coils are swapped"):
+    with pytest.raises(ValueError, match=r"wrong way.*coils are swapped, at the valve or at the driver$"):
         calibrated(backwards)
     assert backwards.t < 25 and abs(backwards.z - 100.0) * FT * 1000 < 150       # found out early, and gently
     silent = Calibration()
@@ -585,11 +654,14 @@ class Bench(threading.Thread):
     or a Teensy on UDP. The blade is driven east from `x` at `speed` ft/s."""
 
     def __init__(self, rig: Rig, x: float = 40.0, speed: float = 0.0, hub: int | None = None, steering: bool = True,
-                 tilt: Rig | None = None):
+                 tilt: Rig | None = None, hpr: float | None = None):
         """`tilt`: the rig of the blade's tilt cylinder, whose height is the right-hand end of a 10 ft edge over
-        its middle; the antenna then reports the roll that goes with it."""
+        its middle; the antenna then reports the roll that goes with it. `hpr`: the Nano's antenna is a
+        two-antenna receiver with no board, which sends GGA and `$GNHPR` in place of `$PAOGI`; the value is the
+        heading offset its mounting calls for (-90: the second antenna to the right of the first)."""
         super().__init__(daemon=True)
         self.rig, self.x, self.speed, self.hub, self.steering, self.tilt = rig, x, speed, hub, steering, tilt
+        self.hpr = hpr
         self.halt = threading.Event()
         if rig.teensy:
             self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -647,8 +719,14 @@ class Bench(threading.Thread):
                         self.udp.sendto(aog.frame(0x7F, 0xF4, struct.pack("<BBHhhhH", 1, 3, 1, -2, -3, -1, 3048)),
                                         ("127.0.0.1", self.hub))
                 elif self.conn is not None:
+                    says = paogi(fix)
+                    if self.hpr is not None:
+                        # The line between the antennas: its heading is the travel's less the offset, and it
+                        # rises toward the second antenna by the roll, or falls if that antenna is on the right.
+                        pitch = math.copysign(1.0, math.sin(math.radians(self.hpr))) * (fix.roll or 0.0)
+                        says = gga(fix) + "\r\n" + gnhpr((fix.heading or 0.0) - self.hpr, pitch)
                     try:
-                        self.conn.sendall((paogi(fix) + "\r\n").encode())
+                        self.conn.sendall((says + "\r\n").encode())
                     except OSError:                              # the grade box hung up; wait for the next one
                         self.conn.close()
                         self.conn = None
@@ -790,6 +868,58 @@ def test_loam_blade_on_a_nano_board(tmp_path, capsys):
         bench.stop()
     box = json.loads((tmp_path / "box.json").read_text())
     assert set(box) == {"height", "roll_zero", "zeroed", "lift"} and not os.path.exists(boxfile + ".tmp")
+
+
+def test_loam_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
+    """Two Nano boards and a two-antenna receiver with no AgOpenGPS board between: GGA gives the position and
+    `$GNHPR` the heading and the roll. The antennas stand side by side with the second on the right, which the
+    heading offset says. The tilt valve is tuned by measurement and the edge then lies on a design that slopes
+    across the direction of travel, exactly as with a board that reports the roll itself."""
+    pytest.importorskip("serial")
+    yard(tmp_path)
+    xs, ys = np.arange(-2.0, 203.0, 4.0), np.arange(-2.0, 103.0, 4.0)
+    for name, surface, above in (("d.xml", "FG", 0.0), ("e.xml", "EG", 0.3)):      # rising 1 in 10 to the north
+        write_grid_tin(str(tmp_path / name), surface, xs, ys, 100.0 + 0.1 * (np.meshgrid(xs, ys)[1] - 50) + above, "ft")
+    program, boxfile = str(tmp_path / "yard.loam"), str(tmp_path / "box.json")
+    (tmp_path / "box.json").write_text(json.dumps({"height": DATUM / FT, "lift": {"settings": list(TUNED)}}))
+    lift = Rig(100.8, noise=1.0)
+    tilt = Rig(0.0, onset=(50, 50), speed=(1.0, 1.0), noise=0.3, seed=2)
+    benches = [Bench(lift, speed=0.0, tilt=tilt, hpr=-90.0), Bench(tilt)]
+    for b in benches:
+        b.start()
+    try:
+        r = run_blade(Surface(SiteGrid(load(program), str(tmp_path)), 10.0), FRAME, benches[0].valve, benches[0].gnss,
+                      boxfile, tilt_valve=benches[1].valve, calibrate="tilt", heading_offset=-90.0,
+                      levels=(60, 110, 160), log=lambda m: None)
+        assert r["measured"]["down"]["onset"] == pytest.approx(50, abs=12) and not r["measured"]["on_off"]
+        tilt.z, benches[0].speed = 0.0, 1.5
+        main(["blade", program, "--valve", benches[0].valve, "--gnss", benches[0].gnss, "--tilt-valve",
+              benches[1].valve, "--heading-offset", "-90", "--box", boxfile, "--origin", "34.70,-85.70",
+              "--seconds", "7"])
+        out = capsys.readouterr().out
+        assert "grading:" in out and "no roll" not in out.split("grade", 1)[1]
+        slope = -tilt.z / 5.0
+        assert slope == pytest.approx(0.1, abs=0.01)                            # the edge lies on the slope
+        assert lift.z == pytest.approx(100.0 + 5 * (0.1 - slope), abs=0.06)     # and its middle on the design
+        # Told the antennas are the other way round, Loam reads the roll reversed. The tilt then seems to go the
+        # wrong way, and the error names that cause beside the wiring.
+        with pytest.raises(ValueError, match=r"wrong way.*coils are swapped.*--heading-offset 90 in place of -90"):
+            run_blade(Surface(SiteGrid(load(program), str(tmp_path)), 10.0), FRAME, benches[0].valve, benches[0].gnss,
+                      boxfile, tilt_valve=benches[1].valve, calibrate="tilt", heading_offset=90.0,
+                      levels=(60, 110, 160), log=lambda m: None)
+        # The same receiver said to have one antenna behind the other: its roll is not known, so with a tilt
+        # cylinder on the blade nothing is cut, and the tilt cannot be measured either.
+        with pytest.raises(ValueError, match=r"blade's roll: two antennas side by side"):
+            run_blade(Surface(SiteGrid(load(program), str(tmp_path)), 10.0), FRAME, benches[0].valve, benches[0].gnss,
+                      boxfile, tilt_valve=benches[1].valve, calibrate="tilt", log=lambda m: None)
+        said: list[str] = []
+        r = run_blade(Surface(SiteGrid(load(program), str(tmp_path)), 10.0), FRAME, benches[0].valve, benches[0].gnss,
+                      boxfile, tilt_valve=benches[1].valve, max_wall_s=2.5, log=said.append)
+        assert r["grading"] == 0 and r["state"] == "hold" and said and all("no roll" in line for line in said)
+    finally:
+        for b in benches:
+            b.stop()
+    assert set(read_box(boxfile)) == {"height", "lift", "tilt"}
 
 
 def test_loam_blade_on_a_teensy_board_beside_agopengps(tmp_path, capsys):

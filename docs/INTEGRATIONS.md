@@ -17,6 +17,7 @@ never links them.
 | openTCS | A VDA 5050 fleet control; see below | — | MIT | — |
 | RTKLIB / RTKBase | `loam nmea tcp://host:port` → Wire states, `--broker` to publish | `.[run]` | BSD-2 (RTKLIB) | RTKLIB `str2str` relay |
 | OpenGrade valve boards (Nano, Teensy) | `loam blade`: a grade box beside AgOpenGPS; lift and tilt; tunes the board by measuring the valve | `.[serial]` for the Nano | pyserial BSD-3 (firmware GPL-3.0, messages only) | a stand-in for each board from its published firmware, on a real serial port and real UDP |
+| Two-antenna RTK receivers (Unicore UM982) | GGA with `$GNHPR` in `loam blade`: heading and roll with no board between | core | a published sentence format | the example sentences in Unicore's manual and in OpenGrade3D's firmware |
 | AgOpenGPS GPS boards, AgIO | `$PANDA`, `$PAOGI` in `loam nmea` and `loam blade`; `--with-agopengps` hears whether it is steering | core | Apache-2.0 (messages only) | bytes built by hand from the published layouts |
 | OpenDroneMap | `--ground <project folder>`: its DTM, else its LAZ with the ground filter | `.[raster,lidar]` | AGPL-3.0 (ODM, files only) | DTM layout |
 | LAZ (laspy, lazrs) | Compressed point clouds wherever LAS works | `.[lidar]` | BSD-2, MIT | laspy round trip |
@@ -41,7 +42,8 @@ never links them.
 | Prometheus / Grafana | `loam monitor` serves `/metrics` | core | Apache-2.0 / AGPL-3.0 | prometheus_client's parser |
 | chrony + gpsd | Site clocks set from GNSS; the controller checks them | system | GPL-2.0 / BSD-2 (not linked) | controller's clock check |
 
-`pip install "loam-lang[all]"` installs every extra.
+`pip install -e ".[all]"` in a clone installs every extra. Loam is not on PyPI; without a clone,
+`pip install "loam-lang[all] @ git+https://github.com/shawnbreaux/loam"` does the same.
 
 ## Vehicles
 
@@ -225,6 +227,7 @@ What was read, and when (November 2026):
 | AgOpenGPS Boards (`AgOpenGPS-Official/Boards`) | c8a3da7 | GPL-3.0 | The steer and machine boards' messages and watchdogs |
 | AOG_RC (`SK21/AOG_RC`) | 40c741f | GPL-3.0 | Read to see what else is on the network; nothing used |
 | AOG-Machine (`m-elias/AOG-Machine`) | e69ad2a | no licence file | The same; nothing used |
+| Unicore Reference Commands Manual for N4 products | R1.2 | a manual | The `$--HPR` attitude sentence of the UM982 (section 7.2.11), which `loam blade` reads for a blade's heading and roll |
 
 Message layouts are facts about an interface, and Loam's reader and writer for them are its own, under
 Apache-2.0. The GPL firmware's control arithmetic is not ported: Loam sends the board an error and lets the

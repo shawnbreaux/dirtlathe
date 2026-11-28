@@ -49,7 +49,12 @@ replan drift { when deviation() > 0.15 ft }
 
 ## Quick start
 
+Loam is not on PyPI. Install it from a clone, or straight from GitHub with
+`pip install "loam-lang[all] @ git+https://github.com/shawnbreaux/loam"`. The package named `loam` on PyPI is a
+different project.
+
 ```bash
+git clone https://github.com/shawnbreaux/loam && cd loam
 pip install -e ".[plot]"                 # Python ≥ 3.10; numpy (matplotlib only for plots)
 
 loam check   examples/pad_north.loam      # parse + units, references, cycles, capabilities
@@ -173,8 +178,8 @@ AgOpenGPS steers the tractor; `loam blade` holds the blade behind it. One progra
 an RTK antenna on the blade, works out how far the cutting edge is above the surface the next pass should leave,
 and sends that to an **OpenGrade** valve board: the Nano board on USB, or OpenGrade3D's Teensy board on the
 network. It needs no controller, no broker and no survey. The board acts only while its work switch is on, so
-the person on the tractor keeps the last word. A board on a serial port needs one extra:
-`pip install "loam-lang[serial]"`.
+the person on the tractor keeps the last word. A board on a serial port needs one extra, pyserial:
+`pip install -e ".[serial]"` in the clone.
 
 ```bash
 # once: the cutting edge standing level on ground of known site elevation
@@ -193,8 +198,9 @@ loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LA
   swapped coils, a work switch left off and a valve too quick for the board.
 - **Several passes with no survey.** The ground is followed from the blade's own cuts: each pass may cut one
   `max_cut` deeper than the last, down to the design and never past it. Fill is not followed.
-- **Tilt.** `--tilt-valve` names a second valve board, on the tilt cylinder. With two antennas on the blade the
-  edge is laid on the cross slope of the wanted surface, which the sides of a swale need.
+- **Tilt.** `--tilt-valve` names a second valve board, on the tilt cylinder. With two antennas side by side on
+  the blade the edge is laid on the cross slope of the wanted surface, which the sides of a swale need. The
+  roll is read from an AgOpenGPS board, or straight from a two-antenna receiver's `$GNHPR` sentence.
 - **It does not cut on a guess.** Without an RTK-fixed position the blade is lifted and left alone. Positions
   from two GPS boards on one port, the tractor's and the blade's, are refused until the blade's is named.
 
@@ -285,7 +291,7 @@ fixed in v0.0.8;
 
 ## Integrations
 
-Every integration is an optional, FOSS extra (`pip install "loam-lang[all]"`); the core needs numpy only.
+Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the clone); the core needs numpy only.
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one with its licence and what it was tested against.
 
 - **Vehicles:** ArduPilot Rover and other MAVLink ground vehicles (`loam mavlink`), VDA 5050 3.0 robots
@@ -344,13 +350,13 @@ Every integration is an optional, FOSS extra (`pip install "loam-lang[all]"`); t
 | `loam/monitor.py`, `loam/monitor.html` | Live dashboard and replay pages |
 | `loam/target.py`, `loam/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 299 tests: language, I/O, simulator invariants, field adapters, planner, field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 303 tests: language, I/O, simulator invariants, field adapters, planner, field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=loam          # 299 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=loam          # 303 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check loam tests examples
 mypy loam

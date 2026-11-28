@@ -409,9 +409,9 @@ def add_field_commands(sub) -> None:
                    help="the lift valve board: serial:PORT (Nano, USB) or udp://ADDRESS (Teensy, network)")
     p.add_argument("--tilt-valve", metavar="LINK", help="a second valve board, on the tilt cylinder")
     p.add_argument("--gnss", required=True, metavar="LINK",
-                   help="the blade antenna's sentences ($PAOGI, $PANDA or GGA): serial:PORT[:BAUD], tcp://HOST:PORT, "
-                        "udp://:PORT, or udp://SENDER:PORT to hear one sender only; or 'board' for a Teensy valve "
-                        "board's own antenna")
+                   help="the blade antenna's sentences ($PAOGI, $PANDA, or GGA with a two-antenna receiver's "
+                        "$GNHPR): serial:PORT[:BAUD], tcp://HOST:PORT, udp://:PORT, or udp://SENDER:PORT to hear "
+                        "one sender only; or 'board' for a Teensy valve board's own antenna")
     p.add_argument("--box", metavar="FILE", help="where --zero and --calibrate keep what they measure (JSON)")
     p.add_argument("--zero", type=float, metavar="Z",
                    help="measure the antenna's height: stand the cutting edge, level, on ground of site elevation Z; "
@@ -427,9 +427,12 @@ def add_field_commands(sub) -> None:
     p.add_argument("--reach", type=float, default=0.0, metavar="LEN",
                    help="how far the cutting edge is ahead of the antenna, site units (default 0)")
     p.add_argument("--heading-offset", type=float, default=0.0, metavar="DEG",
-                   help="degrees added to a two-antenna heading to get the direction of travel (90 or -90 for "
-                        "antennas side by side, if the board does not already allow for it)")
-    p.add_argument("--roll-invert", action="store_true", help="the board's roll is positive with the left side down")
+                   help="degrees added to a two-antenna heading to get the direction of travel. Antennas side by "
+                        "side: -90 if the second is to the right of the first, 90 if to the left (0 if the board "
+                        "already allows for it)")
+    p.add_argument("--roll-invert", action="store_true",
+                   help="a board's roll is positive with the left side down (a receiver's own $GNHPR needs only "
+                        "--heading-offset)")
     p.add_argument("--allow-float", action="store_true", help="grade on an RTK float position too")
     p.add_argument("--hold-on-loss", action="store_true",
                    help="when the position is lost, leave the blade where it is in place of lifting it")

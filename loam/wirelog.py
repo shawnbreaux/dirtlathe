@@ -19,11 +19,11 @@ class McapLog:
     """An MCAP file being written."""
 
     def __init__(self, path: str):
-        """Open `path` for writing. Needs the `mcap` package: pip install 'loam-lang[mcap]'."""
+        """Open `path` for writing. Needs the `mcap` package: pip install mcap."""
         try:
             from mcap.writer import Writer
         except ImportError as e:
-            raise ValueError("recording to MCAP needs the mcap package: pip install 'loam-lang[mcap]'") from e
+            raise ValueError("recording to MCAP needs the mcap package: pip install mcap") from e
         self.f = open(path, "wb")  # noqa: SIM115  (closed in `close`)
         self.w: Any = Writer(self.f)
         self.w.start(profile="", library=f"loam {__version__}")

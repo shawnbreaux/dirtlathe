@@ -17,6 +17,8 @@ AgOpenGPS is running that is AgOpenGPS.
 **Position.** GPS boards of the family send `$PANDA` (one antenna and an inertial unit) or `$PAOGI` (two
 antennas) in place of the standard GGA sentence. Both carry the position, the height, a heading and a roll.
 In PAOGI the heading and roll are degrees. In PANDA they are tenths of a degree, and 65535 means none.
+A two-antenna receiver read without a board says the same in two sentences: GGA for the position, and its own
+`$GNHPR` for the direction and slope of the line from its first antenna to its second (see `attitude`).
 
 **The OpenGrade valve boards** (read from OpenGrade3D `ArduinoCode`, commit 48cbd89 of November 2026). A valve
 board lifts or lowers a blade from one number, the *cut value*: 100 is on grade, and each step is a millimetre
@@ -149,6 +151,32 @@ def position(sentence: str) -> Fix | None:
         else:
             heading, roll = heading / 10, None if roll is None else roll / 10
     return Fix(lat, lon, alt, quality, heading, roll, None if knots is None else knots * KNOT_KMH, _number(f[10]))
+
+
+class Attitude(NamedTuple):
+    """What a two-antenna receiver says of the line from its first antenna to its second: `heading`, its
+    direction in degrees clockwise from north, and `pitch`, the degrees it rises. `quality` is that of the
+    solution between the two antennas, numbered as in GGA: 4 is RTK fixed."""
+    heading: float
+    pitch: float
+    quality: int
+
+
+def attitude(sentence: str) -> Attitude | None:
+    """The attitude in one `$--HPR` sentence, as a Unicore UM982 sends it: time, heading, pitch, roll, quality,
+    satellites, age, station (Unicore Reference Commands Manual, GPHPR). None for any other sentence, a damaged
+    one, or one whose angles are missing or out of range. The sentence's roll field is not read: two antennas
+    cannot measure a rotation about their own line, and the receiver sends zero there."""
+    sentence = sentence.strip()
+    if not _nmea_ok(sentence):
+        return None
+    f = sentence[1:sentence.index("*")].split(",")
+    if not f[0].endswith("HPR") or len(f) < 6:
+        return None
+    heading, pitch, quality = _number(f[2]), _number(f[3]), _number(f[5])
+    if heading is None or pitch is None or quality is None or not (0 <= heading <= 360 and -90 <= pitch <= 90):
+        return None
+    return Attitude(heading % 360.0, pitch, int(quality))
 
 
 # -- the OpenGrade valve boards ---------------------------------------------------------------------
