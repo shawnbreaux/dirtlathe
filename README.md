@@ -178,8 +178,9 @@ AgOpenGPS steers the tractor; `loam blade` holds the blade behind it. One progra
 an RTK antenna on the blade, works out how far the cutting edge is above the surface the next pass should leave,
 and sends that to an **OpenGrade** valve board: the Nano board on USB, or OpenGrade3D's Teensy board on the
 network. It needs no controller, no broker and no survey. The board acts only while its work switch is on, so
-the person on the tractor keeps the last word. A board on a serial port needs one extra, pyserial:
-`pip install -e ".[serial]"` in the clone.
+the person on the tractor keeps the last word. The antenna may be on an AgOpenGPS GPS board or be any RTK
+receiver read directly. A board on a serial port needs one extra, pyserial: `pip install -e ".[serial]"` in
+the clone.
 
 ```bash
 # once: the cutting edge standing level on ground of known site elevation
@@ -190,6 +191,10 @@ loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LA
 
 # grade, only while AgOpenGPS is steering
 loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --with-agopengps
+
+# with a tilt cylinder: a second board, and a two-antenna receiver read directly, its second antenna on the right
+loam blade field.loam --valve serial:/dev/ttyUSB0 --tilt-valve serial:/dev/ttyUSB1 --gnss tcp://localhost:9001 \
+     --heading-offset -90 --origin LAT,LON --box box.json
 ```
 
 - **Valves are measured, not looked up.** A valve's standard size (D03, D05) says how it bolts on. How fast your
@@ -199,10 +204,14 @@ loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LA
 - **Several passes with no survey.** The ground is followed from the blade's own cuts: each pass may cut one
   `max_cut` deeper than the last, down to the design and never past it. Fill is not followed.
 - **Tilt.** `--tilt-valve` names a second valve board, on the tilt cylinder. With two antennas side by side on
-  the blade the edge is laid on the cross slope of the wanted surface, which the sides of a swale need. The
-  roll is read from an AgOpenGPS board, or straight from a two-antenna receiver's `$GNHPR` sentence.
-- **It does not cut on a guess.** Without an RTK-fixed position the blade is lifted and left alone. Positions
-  from two GPS boards on one port, the tractor's and the blade's, are refused until the blade's is named.
+  the blade the edge is laid on the cross slope of the wanted surface, which the sides of a swale need.
+- **Two antennas, with or without a board.** The blade's heading and roll come from an AgOpenGPS two-antenna
+  board, from OpenGrade3D's Teensy board, or straight from a two-antenna receiver such as a Unicore UM982: GGA
+  for the position and `$GNHPR` for the line between the antennas. `--heading-offset -90` or `90` says which
+  antenna is on which side. So lift and tilt need two Nano boards and one receiver, and nothing else.
+- **It does not cut on a guess.** Without an RTK-fixed position the blade is lifted and left alone, and so is
+  a blade with a tilt cylinder whose roll is not known. Positions from two GPS boards on one port, the
+  tractor's and the blade's, are refused until the blade's is named.
 
 **It has not moved a real blade.** It is tested against stand-ins for both boards that follow the published
 firmware, a simulated valve and cylinder, and a noisy, late antenna, over real serial and network ports. Make
@@ -255,7 +264,8 @@ Loam works with the equipment through files and simple streams, with no vendor S
 surfaces for **Cat Grade with 3D** (and Trimble, Topcon, Leica), `.agd` design grids for **OpenGrade3D**,
 field folders for **AgOpenGPS** (boundary, AB lines, and a curve track for every line a task runs along),
 survey points from **Emlid Reach**, **QField** and **QGIS**, NMEA from any
-RTK receiver (the `$PANDA` and `$PAOGI` of **AgOpenGPS GPS boards** included), and LAS/PCD scans from a
+RTK receiver (the `$PANDA` and `$PAOGI` of **AgOpenGPS GPS boards** and the `$GNHPR` of a two-antenna
+**Unicore UM982** included), and LAS/PCD scans from a
 **DJI Zenmuse L2** or **Livox Mid-360**. See
 [docs/FIELD.md](docs/FIELD.md) for the commands, the coordinate setup and what cannot be connected
 (Cat Command, closed retrofit kits).
@@ -304,8 +314,8 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
   they are written (`loam terrain --watch`).
 - **Broker:** Mosquitto with TLS, set up by `loam broker`; tested in CI on Ubuntu's packaged, AppArmor-confined
   service.
-- **Positioning:** `loam nmea tcp://…` reads RTKLIB, RTKBase or a receiver directly; chrony and gpsd keep the
-  site's clocks together.
+- **Positioning:** `loam nmea tcp://…` reads RTKLIB, RTKBase or a receiver directly; `loam blade` also reads a
+  two-antenna receiver's heading and roll (`$GNHPR`); chrony and gpsd keep the site's clocks together.
 - **Survey data:** OpenDroneMap project folders, LAZ with a ground filter that removes machines, people
   and brush (checked against PDAL's SMRF), GeoTIFF DEMs, QField and QGIS survey points, and real CRSs
   through pyproj.
