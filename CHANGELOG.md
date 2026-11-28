@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.12] - 2026-11-28
 
 Added
 - **`loam blade` reads a two-antenna receiver's own attitude.** A Unicore UM982 with no AgOpenGPS board sends
