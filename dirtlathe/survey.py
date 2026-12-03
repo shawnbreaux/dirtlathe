@@ -4,7 +4,7 @@
   PENZD) or any survey CSV with easting/northing/elevation or
   latitude/longitude/elevation columns.
 * `parse_gga` reads NMEA GGA sentences, which Reach receivers (and most RTK
-  receivers) stream over TCP or serial; `nmea_states` turns them into Dirtlathe
+  receivers) stream over TCP or serial; `nmea_states` turns them into dirtlathe
   Wire `state` messages.
 * `score` measures surveyed ground against the design: the field-test number.
 * `idw` grids scattered survey points onto the site grid.
@@ -203,7 +203,7 @@ def udp_lines(port: int, idle_s: float | None = None, only: str | None = None) -
 
 def nmea_states(lines: Iterable[str], frame: Frame, site: str, machine: str,
                 allow_float: bool = False, min_move: float = 0.05) -> Iterator[dict]:
-    """Turn a stream of position sentences into Dirtlathe Wire `state` messages: GGA from any receiver, or the
+    """Turn a stream of position sentences into dirtlathe Wire `state` messages: GGA from any receiver, or the
     `$PANDA` and `$PAOGI` sentences of the AgOpenGPS family's GPS boards.
 
     Heading (radians, counter-clockwise from the site +x axis) is the one a `$PANDA` or `$PAOGI` sentence

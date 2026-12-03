@@ -1,4 +1,4 @@
-"""Compile a checked Dirtlathe model into an execution manifest (JSON) and
+"""Compile a checked dirtlathe model into an execution manifest (JSON) and
 a plain-English explanation."""
 from __future__ import annotations
 
@@ -73,7 +73,7 @@ def by_text(by: dict | None) -> str:
 
 
 def explain(model: Model) -> str:
-    """The program in plain English, for the people on site who will not read Dirtlathe.
+    """The program in plain English, for the people on site who will not read dirtlathe.
 
     One line per probe, zone and task (in dependency order, with what each waits for and when it is finished), then
     the safety rules and replan triggers.

@@ -1,4 +1,4 @@
-"""`dirtlathe conform`: the check a machine has to pass to be driven by Dirtlathe, run against a machine that keeps its
+"""`dirtlathe conform`: the check a machine has to pass to be driven by dirtlathe, run against a machine that keeps its
 side of the wire (the MAVLink bridge with a fake ArduPilot), one that does not, and one that is not there."""
 import json
 import threading

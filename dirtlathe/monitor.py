@@ -1,6 +1,6 @@
-"""`dirtlathe monitor`: a live web dashboard for a Dirtlathe site, and replays of recorded runs.
+"""`dirtlathe monitor`: a live web dashboard for a dirtlathe site, and replays of recorded runs.
 
-It subscribes to the site's Dirtlathe Wire topics, turns them into compact frames
+It subscribes to the site's dirtlathe Wire topics, turns them into compact frames
 (measured-minus-design map, machines, work windows, tasks, safety state) and
 
 * serves them live: open http://localhost:<port>/ (Server-Sent Events, no

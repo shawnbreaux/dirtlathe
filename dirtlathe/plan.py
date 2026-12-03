@@ -1,4 +1,4 @@
-"""`dirtlathe plan`: turn the grading model a project manager receives into a Dirtlathe program.
+"""`dirtlathe plan`: turn the grading model a project manager receives into a dirtlathe program.
 
 Input is the engineer's LandXML (Civil 3D, OpenRoads, Land Desktop, Trimble
 Business Center ...) with an existing-ground and a finished-grade surface,
@@ -13,7 +13,7 @@ in one file or two. Output is a commented, checkable `.dirt` program:
 * tasks: cut to fill, top up, compact, finish, with measured `until`
   conditions; safety rules and a drift replan.
 
-A fleet file (Dirtlathe `machine` and `probe` declarations) replaces the default
+A fleet file (dirtlathe `machine` and `probe` declarations) replaces the default
 fleet. Everything the file cannot say (fleet, haul, stockpile location) is
 written as an assumption with a `# CHECK:` comment for the PM to confirm.
 """
@@ -96,7 +96,7 @@ def _fmt(v: float) -> str:
 
 
 def _poly(poly: list[tuple[float, float]], indent: str) -> str:
-    """A polygon as Dirtlathe source text, four points to a line, continuation lines indented by `indent`."""
+    """A polygon as dirtlathe source text, four points to a line, continuation lines indented by `indent`."""
     pts = [f"({_fmt(x)}, {_fmt(y)})" for x, y in poly]
     lines, row = [], []
     for p in pts:
@@ -131,11 +131,11 @@ def plan(project: str, out: str, design: str | None = None, existing: str | None
          source: str | None = None, notes: tuple[str, ...] | list[str] = (),
          limits: list[tuple[float, float]] | None = None,
          along: list[tuple[float, float]] | None = None, cell: float | None = None) -> dict:
-    """Write a Dirtlathe program for the grading job in `project`. Returns a summary.
+    """Write a dirtlathe program for the grading job in `project`. Returns a summary.
 
     With `compaction` off the fill is spread in lifts and not rolled, as on cropland: no roller in the default
     fleet, no compaction task, and rain holds all the work. `source` replaces the header's "from <file>" (for a
-    design that Dirtlathe itself made) and `notes` are comment lines added under it. `limits` gives the job limits as a
+    design that dirtlathe itself made) and `notes` are comment lines added under it. `limits` gives the job limits as a
     polygon (a surveyed field boundary) in place of the design surface's own edge. `along` is a line for the
     cutting and finishing passes to follow (a swale's centreline), in place of working in straight strips, and
     `cell` the site grid to use when the design was made on one, in place of choosing it from `max_cells`.

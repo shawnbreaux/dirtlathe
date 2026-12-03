@@ -1,7 +1,7 @@
-"""The next-pass target surface: Dirtlathe's closed loop, handed to a grade-control system.
+"""The next-pass target surface: dirtlathe's closed loop, handed to a grade-control system.
 
 Grade-control systems (Cat Grade with 3D, OpenGrade3D, Trimble, Topcon) hold
-a blade to whatever surface they are given. Dirtlathe closes the loop around them:
+a blade to whatever surface they are given. dirtlathe closes the loop around them:
 survey the ground, compute the surface the next pass should leave, load it,
 grade, survey again. Repeat until the program's `until` conditions hold on
 measured ground.

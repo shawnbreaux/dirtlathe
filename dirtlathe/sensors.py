@@ -1,8 +1,8 @@
-"""Real site sensors as Dirtlathe Wire messages: people from cameras, rain from a wireless gauge.
+"""Real site sensors as dirtlathe Wire messages: people from cameras, rain from a wireless gauge.
 
 Two free programs do the sensing. Each publishes what it finds on the site's MQTT broker; `dirtlathe sense` listens
-and republishes it as the `detection` and `weather` messages a Dirtlathe controller understands. Nothing of theirs is
-linked into Dirtlathe.
+and republishes it as the `detection` and `weather` messages a dirtlathe controller understands. Nothing of theirs is
+linked into dirtlathe.
 
     people   Frigate (MIT licence): a camera recorder that detects people. Each site camera, and each zone drawn
              in its picture, is mapped to an *area* on the site: a centre and a radius.

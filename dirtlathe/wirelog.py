@@ -1,4 +1,4 @@
-"""A flight recorder: every Dirtlathe Wire message, as it was seen, in one MCAP file.
+"""A flight recorder: every dirtlathe Wire message, as it was seen, in one MCAP file.
 
 MCAP (MIT licence) is the log format of ROS 2 bags. A recording made here opens in the free log viewers
 (Lichtblick, PlotJuggler) on the same time line as a machine's own ROS 2 bag, which is how a field test is
@@ -29,7 +29,7 @@ class McapLog:
         self.w.start(profile="", library=f"dirtlathe {__version__}")
         self.channels: dict[str, int] = {}
         self.count = 0
-        # Viewers want a schema per channel. Dirtlathe's messages are plain JSON objects; their exact shapes are in
+        # Viewers want a schema per channel. dirtlathe's messages are plain JSON objects; their exact shapes are in
         # schemas/wire, which a viewer does not need in order to plot the fields.
         self.schema = self.w.register_schema(name="dirtlathe.wire", encoding="jsonschema", data=b'{"type":"object"}')
 

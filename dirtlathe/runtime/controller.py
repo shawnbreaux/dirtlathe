@@ -1,4 +1,4 @@
-"""`dirtlathe run`: the site controller. Plans passes, sends Dirtlathe Wire orders, watches state and terrain.
+"""`dirtlathe run`: the site controller. Plans passes, sends dirtlathe Wire orders, watches state and terrain.
 
 It is the reference simulator's planner with the world taken away: the same
 task, rule, replan and safety logic (see `Sim.step`), but
@@ -46,7 +46,7 @@ class Controller(Sim):
     """The planner connected to a live site.
 
     It inherits tasks, rules, replanning and the pass planner from the simulator (`Sim`) and replaces the
-    simulator's make-believe with messages: orders go out over Dirtlathe Wire, and surveys, machine states and sensor
+    simulator's make-believe with messages: orders go out over dirtlathe Wire, and surveys, machine states and sensor
     readings come back.
 
     `mstate` holds what is known of each machine:
@@ -112,7 +112,7 @@ class Controller(Sim):
 
     # -- incoming -------------------------------------------------------------------------
     def handle(self, topic: str, msg: dict) -> None:
-        """Take in one Dirtlathe Wire message.
+        """Take in one dirtlathe Wire message.
 
         Terrain is kept for `probe`. A machine's state updates what is known of it, completes its pass at progress
         1.0, or abandons the pass if the machine reports `orderFailed`. A lost connection abandons the pass at
@@ -369,7 +369,7 @@ class Controller(Sim):
 
 def run_controller(model: Model, base_dir: str, broker: str, record: str | None = None,
                    max_minutes: float = 48 * 60, wait_for_clock: bool = True) -> dict:
-    """Run a site from its Dirtlathe program until every task is done or `max_minutes` pass, and return the report.
+    """Run a site from its dirtlathe program until every task is done or `max_minutes` pass, and return the report.
 
     Each loop: take in the messages that have arrived, do one planning step, send the 1 Hz safety heartbeat that
     machines must keep hearing, and publish the site status. `wait_for_clock=False` is for a real site, where site

@@ -1,14 +1,14 @@
-# Dirtlathe: An Open Language for Programmable Earthmoving
+# dirtlathe: An Open Language for Programmable Earthmoving
 
 Specification v0.0.1 (draft), 2026-11-25. Licensed under CC BY 4.0 (see `LICENSE-SPEC`).
 
 ## Purpose and principles
 
-Dirtlathe is an open, vendor-neutral language for writing a program for a whole earthmoving site. It describes the finished ground, the machines and sensors on hand, the work to be done and the safety rules. A planner turns that into passes for each machine, then checks the real ground against the goal from overhead sensing until the site is in tolerance.
+dirtlathe is an open, vendor-neutral language for writing a program for a whole earthmoving site. It describes the finished ground, the machines and sensors on hand, the work to be done and the safety rules. A planner turns that into passes for each machine, then checks the real ground against the goal from overhead sensing until the site is in tolerance.
 
 It fills the gap between what is already standardized (design surfaces in LandXML and IFC, server-to-server site data in ISO/TS 15143-4) and the proprietary pass planners inside each vendor's autonomy stack.
 
-| CNC | Dirtlathe |
+| CNC | dirtlathe |
 | --- | --- |
 | CAD part model | `site` + `design` (a LandXML or IFC surface) |
 | Stock and fixtures | `zone`, `stockpile`, exclusion areas |
@@ -16,7 +16,7 @@ It fills the gap between what is already standardized (design surfaces in LandXM
 | CAM operations | `task` blocks (cut, fill, spread, compact, trench, haul) |
 | Touch probe | `probe` (tethered drone lidar, machine-mounted sensors, rovers) |
 | Interlocks | `rule` blocks |
-| G-code sent to the controller | Dirtlathe Wire orders over MQTT |
+| G-code sent to the controller | dirtlathe Wire orders over MQTT |
 
 Design principles:
 
@@ -24,14 +24,14 @@ Design principles:
 2. **Closed loop by default.** Every task ends on a measured condition (`until residual(A) < 0.2 ft`), never on a pass count alone.
 3. **Units are mandatory.** Every length, rate and volume carries its unit. A bare number where a quantity is expected is an error.
 4. **Readable by an operator.** A foreman should be able to read a `.dirt` file and say what the site will do.
-5. **Safety is layered, never delegated.** Machine-level safety and hardware e-stops always win. Dirtlathe rules add site-level holds on top and can never switch a machine's own protections off.
-6. **Vendor-neutral.** Any machine that speaks Dirtlathe Wire can take orders, whatever its brand or autonomy kit.
+5. **Safety is layered, never delegated.** Machine-level safety and hardware e-stops always win. dirtlathe rules add site-level holds on top and can never switch a machine's own protections off.
+6. **Vendor-neutral.** Any machine that speaks dirtlathe Wire can take orders, whatever its brand or autonomy kit.
 
 License: the specification is published under CC BY 4.0 and the reference implementation under Apache 2.0, whose explicit patent grant and patent-retaliation clause protect implementers. Publishing the spec openly, with a date, also puts the ideas on the public record as prior art.
 
 ## Core model
 
-A Dirtlathe program is a set of declarations. Order in the file doesn't matter; dependencies are stated with `after`.
+A dirtlathe program is a set of declarations. Order in the file doesn't matter; dependencies are stated with `after`.
 
 | Declaration | What it describes | Key fields |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ Comparisons convert both sides to SI and use a relative epsilon of 1e-9, so `com
 
 ## Closed-loop execution
 
-A Dirtlathe runtime repeats one loop for every new survey, and every decision in it is made from measured ground, not from what the plan expected.
+A dirtlathe runtime repeats one loop for every new survey, and every decision in it is made from measured ground, not from what the plan expected.
 
 ```
  1 Probe surveys ──► 2 Compare to design ──► 3 Apply rules
@@ -136,9 +136,9 @@ Rules run before anything else in each cycle, so a safety stop is never queued b
 7. **The design is filled whether or not the program says so.** Where a fill or finish zone starts under design by more than finishing passes make up, and no `fill` or `spread` task covers it, the runtime adds one (`fill_<zone>`, `by cap spread`), after the cuts that place spoil in that ground and before its finishing, and a rolling task if the program has none there and a machine can compact. It reports every task it adds.
 8. **Fill comes from stockpiles, counted.** A fill order names the stockpile to load at and the bank volume to take. A task's `source` list is tried in the order written; a task with no `source` takes from every stockpile, the nearest to its zone first. The runtime keeps each stockpile's count (`available`, less what it ordered out, plus `stockpile` messages). A fill task whose stockpiles hold less than its zone needs waits without replanning, and the status says how much is short.
 
-## Dirtlathe Wire: machine messages
+## dirtlathe Wire: machine messages
 
-Dirtlathe Wire is the JSON-over-MQTT layer that carries orders to machines and state back, so any machine with a Dirtlathe Wire adapter can join a site. Its shape follows VDA 5050 (orders, state and connection over MQTT), with the node-and-edge route swapped for a work window and a target surface. The JSON Schema is in `schemas/wire/dirtlathe-wire-0.0.1.schema.json`.
+dirtlathe Wire is the JSON-over-MQTT layer that carries orders to machines and state back, so any machine with a dirtlathe Wire adapter can join a site. Its shape follows VDA 5050 (orders, state and connection over MQTT), with the node-and-edge route swapped for a work window and a target surface. The JSON Schema is in `schemas/wire/dirtlathe-wire-0.0.1.schema.json`.
 
 | Topic | Direction | Purpose |
 | --- | --- | --- |
@@ -187,14 +187,14 @@ Example order:
 
 ## Safety model
 
-Dirtlathe is a planning and coordination layer. It adds site-level holds on top of a machine's own safety system and can never weaken that system.
+dirtlathe is a planning and coordination layer. It adds site-level holds on top of a machine's own safety system and can never weaken that system.
 
-| Layer | Owner | Can Dirtlathe override it? |
+| Layer | Owner | Can dirtlathe override it? |
 | --- | --- | --- |
 | Hardware e-stop, all-stop and remote stop | Machine and site hardware | Never |
 | Machine perception and obstacle stop | Autonomy kit or OEM | Never |
-| Fail-safe heartbeat (stop after 3 s of silence) | Dirtlathe Wire adapter on the machine | Never |
-| Built-in runtime holds (stale probe data) | Dirtlathe runtime | Never; programs cannot remove them |
+| Fail-safe heartbeat (stop after 3 s of silence) | dirtlathe Wire adapter on the machine | Never |
+| Built-in runtime holds (stale probe data) | dirtlathe runtime | Never; programs cannot remove them |
 | Program `rule` blocks | Site program author | They only add restrictions |
 
 Requirements on a conforming runtime:
@@ -205,7 +205,7 @@ Requirements on a conforming runtime:
 4. Exclusion zones (`role exclusion`, with an optional `buffer`) are never placed inside an order's work window or travel path.
 5. Every rule activation, clearance and instant action is logged with its timestamp, for after-incident review.
 
-The target safety standard for machines and systems built on Dirtlathe is [ISO 17757:2019](https://www.iso.org/standard/76126.html) (earth-moving and mining, autonomous and semi-autonomous machine system safety). Dirtlathe does not certify anything by itself; a site using Dirtlathe still needs the risk assessment that standard calls for.
+The target safety standard for machines and systems built on dirtlathe is [ISO 17757:2019](https://www.iso.org/standard/76126.html) (earth-moving and mining, autonomous and semi-autonomous machine system safety). dirtlathe does not certify anything by itself; a site using dirtlathe still needs the risk assessment that standard calls for.
 
 ## Worked example
 
@@ -224,24 +224,24 @@ behaves under that model, not field performance.
 
 ## Interoperability and roadmap
 
-| Standard | How Dirtlathe uses it |
+| Standard | How dirtlathe uses it |
 | --- | --- |
 | [LandXML](https://highways.dot.gov/federal-lands/pddm/dpg/data-exchange-standards) | Design and existing surfaces (`format landxml`); the reference tool reads TIN surfaces |
 | [IFC 4.3](https://www.autodesk.com/blogs/aec/2023/05/12/whats-new-in-openbim-and-infrastructure-ifc-4-3-for-civil-3d/) | Design and existing surfaces (`format ifc`): triangulated face sets and TINs, through IfcOpenShell |
 | GeoTIFF | Surfaces (`format geotiff`) and measured ground (an OpenDroneMap DTM, say); `dirtlathe export --to geotiff` |
 | GeoJSON | Areas (`area file "x.geojson"`), drawn in QGIS; `dirtlathe export --to geojson` |
-| [VDA 5050 3.0](https://github.com/VDA5050/VDA5050) | Template for Dirtlathe Wire, and `dirtlathe vda5050` drives VDA 5050 robots as Dirtlathe machines |
-| [MAVLink 2](https://mavlink.io/) | `dirtlathe mavlink` drives ArduPilot Rover and other MAVLink ground vehicles as Dirtlathe machines |
+| [VDA 5050 3.0](https://github.com/VDA5050/VDA5050) | Template for dirtlathe Wire, and `dirtlathe vda5050` drives VDA 5050 robots as dirtlathe machines |
+| [MAVLink 2](https://mavlink.io/) | `dirtlathe mavlink` drives ArduPilot Rover and other MAVLink ground vehicles as dirtlathe machines |
 | [OPERA](https://github.com/pwri-opera) (ROS 2) | `dirtlathe opera` drives OPERA machines: Nav2 carriers and the ZX200 excavator |
-| [ISO/TS 15143-4:2025](https://www.iso.org/standard/74485.html) | Server-to-server design and as-built exchange. It excludes machine-to-server and machine-to-machine traffic; Dirtlathe Wire covers that |
-| [ISO 23725:2024](https://www.iso.org/standard/76769.html) | Fleet-to-autonomy dispatch for mining haul trucks; a model for Dirtlathe's task assignment |
-| [ISO 17757:2019](https://www.iso.org/standard/76126.html) | Safety requirements for the autonomous machines Dirtlathe directs |
+| [ISO/TS 15143-4:2025](https://www.iso.org/standard/74485.html) | Server-to-server design and as-built exchange. It excludes machine-to-server and machine-to-machine traffic; dirtlathe Wire covers that |
+| [ISO 23725:2024](https://www.iso.org/standard/76769.html) | Fleet-to-autonomy dispatch for mining haul trucks; a model for dirtlathe's task assignment |
+| [ISO 17757:2019](https://www.iso.org/standard/76126.html) | Safety requirements for the autonomous machines dirtlathe directs |
 
 Roadmap:
 
 - [ ] **0.0.2 language:** trench and haul tasks in the simulator, multiple probes fused by accuracy, machine-mounted probes, `deposit` windows
 - [x] **0.0.3 tooling:** IFC 4.3 and GeoTIFF surfaces, LAZ point clouds with ground filtering, CRSs, GeoJSON areas
-- [x] **Runtime:** a reference MQTT controller that runs a `.dirt` file against Dirtlathe Wire machines; MAVLink and VDA 5050 bridges
+- [x] **Runtime:** a reference MQTT controller that runs a `.dirt` file against dirtlathe Wire machines; MAVLink and VDA 5050 bridges
 - [ ] **Tooling:** Assembly port (x86-64 and ARM64), a `dirtlathe fmt` formatter, editor syntax highlighting
 - [x] **0.0.4 bridges:** OPERA on ROS 2 (Nav2 carriers, ZX200 excavator), Project Chrono soil physics
 - [ ] **Conformance suite:** test programs and message traces any runtime or machine adapter must pass

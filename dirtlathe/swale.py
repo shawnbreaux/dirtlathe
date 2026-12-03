@@ -2,7 +2,7 @@
 
 A swale is a broad, shallow channel that carries water off a field. What the person who wants one has is the
 ground (a free elevation model, a drone survey, a rover walk) and a line: where the water should go. This module
-turns the two into a design surface and a Dirtlathe program, as `dirtlathe level` does for a field.
+turns the two into a design surface and a dirtlathe program, as `dirtlathe level` does for a field.
 
 1. Ground is read from a LandXML surface or a GeoTIFF elevation model. The centreline is a file (a path drawn in
    Google Earth, a GeoJSON LineString, a shapefile polyline) or a list of points.
@@ -80,7 +80,7 @@ def swale(ground: str, out: str, along: list[tuple[float, float]] | None = None,
           bottom: str | None = None, depth: str | None = None, side: float = 4.0, grade: float = 0.5,
           flow: str | None = None, fleet: str | None = None, tolerance: str | None = None,
           max_cells: int = 100_000, name: str | None = None) -> dict:
-    """Design a swale on `ground` along a line and write the Dirtlathe program for it to `out`. Returns a summary.
+    """Design a swale on `ground` along a line and write the dirtlathe program for it to `out`. Returns a summary.
 
     The line is `along` (points, in the ground file's coordinates or longitude and latitude) or `line_file`.
     `bottom` and `depth` are lengths such as "4 ft" (by default 4 ft and 1 ft, or 1.2 m and 0.3 m on metric

@@ -35,7 +35,7 @@ CA_DAYS, SERVER_DAYS = 3650, 825     # the authority lasts ten years; the broker
 ROLES = ("controller", "supervisor", "sensors", "frigate", "rtl433", "trackers")
 
 ACL = """\
-# Who may publish and read what on a Dirtlathe site (written by `dirtlathe broker`; rerun it rather than editing).
+# Who may publish and read what on a dirtlathe site (written by `dirtlathe broker`; rerun it rather than editing).
 # Each machine logs in under its own machine name. Whatever is not allowed here is refused.
 #
 # Without these rules any client could publish an order to any machine.
@@ -98,7 +98,7 @@ topic write dirtlathe/v0/+/{name}/connection
 """
 
 CONF = """\
-# Dirtlathe site broker (written by `dirtlathe broker`; rerun it rather than editing this file).
+# dirtlathe site broker (written by `dirtlathe broker`; rerun it rather than editing this file).
 # Encrypted, every client named, each allowed only its own topics. A listener defined here replaces Mosquitto's
 # default one, so nothing is served without TLS.
 listener {port}
@@ -132,7 +132,7 @@ if [ "$(id -u)" = 0 ]; then
 fi
 if [ "$etc" = /etc/mosquitto ] && [ -d /run/systemd/system ]; then
     systemctl restart mosquitto || {{ tail -n 20 /var/log/mosquitto/mosquitto.log >&2; exit 1; }}
-    echo "Mosquitto restarted with the Dirtlathe site configuration (port {port})."
+    echo "Mosquitto restarted with the dirtlathe site configuration (port {port})."
 else
     echo "Installed in $etc. Restart Mosquitto to use it (port {port})."
 fi
@@ -194,7 +194,7 @@ def site_broker(model: Any, out: str, host: str, addresses: Sequence[str] = (), 
     if ca_created:
         # Current TLS libraries reject an authority without the key-usage extension.
         _openssl("req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", str(CA_DAYS),
-                 "-subj", f"/CN=Dirtlathe site CA ({model.site['name']})",
+                 "-subj", f"/CN=dirtlathe site CA ({model.site['name']})",
                  "-addext", "basicConstraints=critical,CA:TRUE",
                  "-addext", "keyUsage=critical,keyCertSign,cRLSign", "-keyout", "ca.key", "-out", "ca.crt", cwd=out)
     names = list(dict.fromkeys(_name(n) for n in (host, *addresses, "localhost", "127.0.0.1")))

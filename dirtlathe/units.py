@@ -1,4 +1,4 @@
-"""Units and quantities for Dirtlathe.
+"""Units and quantities for dirtlathe.
 
 Every quantity is stored internally in SI base units (metres, seconds,
 cubic metres, metres per second, ratio for percent) together with its
@@ -45,7 +45,7 @@ UNITS: dict[str, tuple[str, float]] = {
 }
 
 # compound "a/b" units are built on demand: length/time -> rate
-# Only these two combinations are meaningful in Dirtlathe: a height per time (rain, in/h) and a volume per time
+# Only these two combinations are meaningful in dirtlathe: a height per time (rain, in/h) and a volume per time
 # (production, yd3/h).
 COMPOUND_DIMS = {
     ("length", "time"): "rate",

@@ -1,4 +1,4 @@
-"""OPERA (PWRI's ROS 2 earthwork platform) machines driven through Dirtlathe Wire.
+"""OPERA (PWRI's ROS 2 earthwork platform) machines driven through dirtlathe Wire.
 
 These tests start real ROS 2 graphs:
 
@@ -284,7 +284,7 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
         if bridge is not None:
             stop(bridge)
         stop(rig)
-    # how closely Nav2 drove Dirtlathe's path for order 1, and its speed
+    # how closely Nav2 drove dirtlathe's path for order 1, and its speed
     poses = jsonl(tmp / "rig" / "poses.jsonl")
     t_dump = dumps[0]["t"]
     seg = [p for p in poses if p["t"] < t_dump]
@@ -310,7 +310,7 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
 @pytest.mark.slow
 def test_ic120_stops_for_an_obstacle_and_says_why(site, mqtt_broker):
     """Nav2's Collision Monitor, the machine's own protective layer, stops the carrier for an obstacle in its path
-    whatever Dirtlathe has ordered, and `dirtlathe opera` reports why.
+    whatever dirtlathe has ordered, and `dirtlathe opera` reports why.
 
     A simulated laser scanner sees something 2.5 m ahead in mid-drive. The carrier must stand still, be reported
     as stopped with `vehicleObstacle` (a warning: it clears by itself), carry on once the way is clear, and

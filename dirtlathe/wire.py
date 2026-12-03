@@ -1,4 +1,4 @@
-"""Dirtlathe Wire: the message layer between a Dirtlathe site controller and machines.
+"""dirtlathe Wire: the message layer between a dirtlathe site controller and machines.
 
 Modelled on VDA 5050 (orders + state over MQTT), adapted to earthmoving:
 orders carry a work window and a target surface instead of a node graph.

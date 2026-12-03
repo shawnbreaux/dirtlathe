@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.13] - 2026-12-03
 
 Added
 - **`dirtlathe ui`: the whole site on one page.** A local web page for everything the commands do one at a time.
@@ -35,7 +35,7 @@ Added
 
 Changed
 - A finishing order names the first of its sources that still holds earth, not always the first one listed.
-- **The project is now called Dirtlathe.** Through 0.0.12 it was called Loam; too many other things share that
+- **The project is now called dirtlathe, written in lowercase.** Through 0.0.12 it was called Loam; too many other things share that
   name. Everything that carried the old name carries the new one: the command is `dirtlathe`, the Python package
   is `dirtlathe`, site programs end in `.dirt` in place of `.loam`, the MQTT topics begin `dirtlathe/v0/`, the
   environment variables begin `DIRTLATHE_`, and the repository is `github.com/shawnbreaux/dirtlathe`. There is no
@@ -48,7 +48,7 @@ Changed
 Added
 - **`dirtlathe blade` reads a two-antenna receiver's own attitude.** A Unicore UM982 with no AgOpenGPS board sends
   GGA for its position and `$GNHPR` for the line between its antennas. With the antennas side by side on the
-  blade, `--heading-offset -90` or `90` says which is on which side, and Dirtlathe takes the direction of travel
+  blade, `--heading-offset -90` or `90` says which is on which side, and dirtlathe takes the direction of travel
   and the blade's roll from that line. Tilt then needs two Nano boards and one receiver, and nothing else.
   Only an RTK-fixed attitude is used; with one antenna behind the other the sentence gives no roll.
 
@@ -62,7 +62,7 @@ Changed
 
 Fixed
 - **Install lines that could not be followed.** The README, the field guide and two error messages said
-  `pip install "dirtlathe[...]"` or `pip install dirtlathe[run]`. Dirtlathe is not on PyPI (the old name `loam` there
+  `pip install "dirtlathe[...]"` or `pip install dirtlathe[run]`. dirtlathe is not on PyPI (the old name `loam` there
   belongs to another project). They now give the lines that work: `pip install -e ".[extra]"` in a clone, or
   `pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`. A test keeps it so.
 
@@ -89,7 +89,7 @@ Added
 - New optional extra `serial` (pyserial, BSD-3-Clause), for a valve board or receiver on a serial port.
 
 Fixed
-- **Dirtlathe Wire schema: the `gnss` object of a state.** The specification allowed it and `dirtlathe nmea` sent it,
+- **dirtlathe Wire schema: the `gnss` object of a state.** The specification allowed it and `dirtlathe nmea` sent it,
   but the published JSON Schema refused it. The schema now defines it. A value the receiver left empty is
   sent as `null`; it was `NaN`, which is not JSON.
 - **A blade left one microsecond short of raised.** `dirtlathe mavlink --blade-servo` does not send a step smaller
@@ -106,7 +106,7 @@ Added
   line, or the line moved a whole number of tool widths to one side), a machine works its way along the line
   and comes back along it, and a lane stops short of an exclusion. The line says where to drive; the measured
   ground still says how deep each pass cuts and when the task is done. Until now `along` was read and ignored.
-- **Dirtlathe Wire: `path` and `swath` on an order.** The line the middle of the tool follows, and the width the
+- **dirtlathe Wire: `path` and `swath` on an order.** The line the middle of the tool follows, and the width the
   pass works. Every machine and bridge follows a path it is given; an order without one is driven as before.
 - **`dirtlathe swale`.** A drainage swale from the ground and a line drawn where the water should go: the bottom is
   the highest line that drains (a least depth, a least fall), with a flat bottom, sloped sides and rounded
@@ -127,7 +127,7 @@ Fixed
 - The simulated site's finishing passes stop at design, as the specification says grade control does.
 
 Not built
-- Blade tilt. The sides of a swale need a blade that tilts or a machine with its own grade control. Dirtlathe's
+- Blade tilt. The sides of a swale need a blade that tilts or a machine with its own grade control. dirtlathe's
   blade controller moves one actuator. Neither OpenGrade3D nor ArduPilot's u-blox driver offers what a tilt
   loop needs (a tilt output; the blade's roll from two antennas), so there is nothing sound to build on yet.
 
@@ -138,10 +138,10 @@ Added
   the next-pass surface through one servo output, with the height from the autopilot's own position
   (`--blade-zero` measures the geometry), or from its second GPS when that antenna rides on the blade
   (`--blade-gps2`). Until now a person had to load each surface into a grade-control system.
-- **`dirtlathe conform`.** Plays the controller for one machine and checks eight promises of Dirtlathe Wire: announces,
+- **`dirtlathe conform`.** Plays the controller for one machine and checks eight promises of dirtlathe Wire: announces,
   reports, ready, works an order, never repeats one, stops, stops when the controller falls silent, and stays
   stopped when the e-stop is released. For any machine, whoever built it.
-- **`dirtlathe nav2`.** Any ROS 2 vehicle that runs Nav2 as a Dirtlathe machine (the carrier of `dirtlathe opera`, under its
+- **`dirtlathe nav2`.** Any ROS 2 vehicle that runs Nav2 as a dirtlathe machine (the carrier of `dirtlathe opera`, under its
   own name).
 - docs/FIELD.md: "Connecting a machine", with the four ways in and which machines on the market are open.
 - **People located by what they carry.** `dirtlathe sense --tags people.json` reports each listed person as a circle
@@ -233,7 +233,7 @@ The secured broker of 0.0.6, made to work where a site server actually runs it.
   packaged, confined service this way and runs the security tests against it.
 - **Tighter access rules.** Each machine gets its own rules. Before, the machine rules were a pattern for
   every user, so the camera system's account could have reported as a machine of its own name.
-- Passwords are hashed in Mosquitto's format by Dirtlathe, so none appears on a command line.
+- Passwords are hashed in Mosquitto's format by dirtlathe, so none appears on a command line.
 - A pressed e-stop survives a restart of the packaged broker (tested).
 
 ## [0.0.6] - 2026-11-26
@@ -326,7 +326,7 @@ Leaks and errors
   fails part-way.
 - Bridges: the vehicle connection is closed on every exit path (no broker, no clock, unknown
   machine, no MAVLink heartbeat).
-- OPERA: the ROS executor thread stops before its context is shut down, and Dirtlathe keeps
+- OPERA: the ROS executor thread stops before its context is shut down, and dirtlathe keeps
   SIGINT/SIGTERM. An aborted Nav2 goal is retried 3 times, 2 s apart, before the order fails, since
   Nav2 also aborts while it is still starting up.
 - Controller: incoming messages were handled with the clock one loop behind (it was read only after
@@ -360,7 +360,7 @@ Code comments
 
 Project Chrono soil physics and OPERA machines on ROS 2. Both are FOSS; see docs/INTEGRATIONS.md.
 
-- `dirtlathe opera`: PWRI's OPERA machines as Dirtlathe machines.
+- `dirtlathe opera`: PWRI's OPERA machines as dirtlathe machines.
   - Carriers (IC120, or any Nav2 machine): work passes go to Nav2's `follow_path` so the machine holds the
     work line; travel goes to `navigate_through_poses`. With `--dump`, the vessel is raised only once the
     machine stands still.
@@ -381,7 +381,7 @@ Project Chrono soil physics and OPERA machines on ROS 2. Both are FOSS; see docs
 Open-source integrations, all optional and all under OSI-approved licences (see docs/INTEGRATIONS.md).
 The core still needs numpy only; the language stays at 0.0.2 (`format geotiff` is a new value).
 
-- Vehicles: `dirtlathe mavlink` drives ArduPilot Rover (any MAVLink 2 ground vehicle) as a Dirtlathe machine:
+- Vehicles: `dirtlathe mavlink` drives ArduPilot Rover (any MAVLink 2 ground vehicle) as a dirtlathe machine:
   orders become missions, stop is HOLD, e-stop is a forced disarm, GNSS fix is gated. Tested against
   ArduPilot Rover SITL: 1.17 ft from the end of the work line, held within 0.62 ft of it, 9 ms e-stop.
   `dirtlathe vda5050` is the VDA 5050 3.0 fleet-control side for one robot, checked against the official
@@ -403,13 +403,13 @@ The core still needs numpy only; the language stays at 0.0.2 (`format geotiff` i
 
 From a grading file to a running, monitored site, tested end to end over MQTT (see docs/RUNTIME.md).
 
-- `dirtlathe plan`: writes a checked Dirtlathe program from the LandXML a project manager receives (existing
+- `dirtlathe plan`: writes a checked dirtlathe program from the LandXML a project manager receives (existing
   and finished-grade surfaces, one file or two): job limits traced from the design surface, derived cut
   and fill zones, earthwork balance, stockpile, tasks, safety rules. Assumptions are marked `CHECK`.
 - `dirtlathe run`: the site controller over MQTT. Same planner as the reference simulator; surveys come from
   terrain messages, passes land when machines report them done, and survey and completion times are
   reconciled so no pass counts twice. Withdraws passes from machines that drop off.
-- `dirtlathe simulate-site`: a world, a lidar probe and one process per machine speaking Dirtlathe Wire, with
+- `dirtlathe simulate-site`: a world, a lidar probe and one process per machine speaking dirtlathe Wire, with
   scripted faults (person near a machine, lidar outage, rain, GNSS float, radio loss, e-stop, crash).
 - `dirtlathe monitor`: live web dashboard (measured-vs-design map, machines, tasks, events) and
   self-contained replay pages of recorded runs.
@@ -437,7 +437,7 @@ First public draft.
   mandatory units; measured completion conditions (`until`); safety rules.
 - Checker: units and dimensions, references, dependency cycles, capability coverage; diagnostics with
   line and column, in source order.
-- Dirtlathe Wire 0.0.1: JSON Schema for order, instantAction, state, connection, terrain and safety messages.
+- dirtlathe Wire 0.0.1: JSON Schema for order, instantAction, state, connection, terrain and safety messages.
 - Reference simulator: in-flight passes that land on completion, a volume ledger, soil-factor
   calibration on replan, built-in stale-data hold and stall replan, exclusion zones.
 - Portable counter-based RNG (SplitMix64, Irwin-Hall normals) with pinned reference values.

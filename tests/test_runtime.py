@@ -52,7 +52,7 @@ def _project(path, design_offset=0.0, eg_margin=10.0, names=("EG", "FG")):
 
 
 def test_plan_writes_a_checked_program(tmp_path):
-    """`dirtlathe plan` turns a LandXML with an existing and a design surface into a Dirtlathe program that checks clean
+    """`dirtlathe plan` turns a LandXML with an existing and a design surface into a dirtlathe program that checks clean
     and, simulated, finishes the job within tolerance.
     """
     _project(tmp_path / "job.xml")

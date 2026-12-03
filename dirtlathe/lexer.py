@@ -1,11 +1,11 @@
-"""Tokenizer for Dirtlathe source text."""
+"""Tokenizer for dirtlathe source text."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 
 class DirtlatheSyntaxError(Exception):
-    """Text that is not valid Dirtlathe, with the file, line and column where the problem is."""
+    """Text that is not valid dirtlathe, with the file, line and column where the problem is."""
     def __init__(self, msg: str, line: int, col: int, src: str = "<input>"):
         """`msg` is the bare explanation; the exception text adds `file:line:col:` in front, the form editors and
         compilers use.
@@ -36,11 +36,11 @@ SYMBOLS = ["->", "<=", ">=", "==", "!=", "±", "{", "}", "[", "]", "(", ")",
 
 
 def tokenize(text: str, src: str = "<input>") -> list[Token]:
-    """Split Dirtlathe source text into tokens.
+    """Split dirtlathe source text into tokens.
 
     Comments run from `#` to the end of the line and are dropped. Line ends are kept as `NL` tokens because a newline
     can end a statement. `src` is the file name used in error messages. Raises DirtlatheSyntaxError for an unterminated
-    string or a character Dirtlathe does not use.
+    string or a character dirtlathe does not use.
     """
     toks: list[Token] = []
     i, line, col = 0, 1, 1

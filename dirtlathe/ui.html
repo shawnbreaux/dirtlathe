@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <!--
-  The Dirtlathe page: one screen for a whole site. Served by `dirtlathe ui` (see dirtlathe/ui.py), which writes its
+  The dirtlathe page: one screen for a whole site. Served by `dirtlathe ui` (see dirtlathe/ui.py), which writes its
   token into the page; no libraries and no requests except to that server and to the live map it starts.
 
   Left: import, the program's check, the run controls, fill deliveries, the log. Right: the live map of a run, or the
@@ -10,7 +10,7 @@
 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dirtlathe</title>
+<title>dirtlathe</title>
 <style>
 :root {
   --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e2e2de; --text-primary: #191919; --text-secondary: #666666;
@@ -83,7 +83,7 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
 </head>
 <body>
 <header>
-  <h1>Dirtlathe</h1>
+  <h1>dirtlathe</h1>
   <select id="sites" aria-label="Site"></select>
   <span class="chip" id="brokerChip"><i></i><span>broker</span></span>
   <span class="chip" id="runChip"><i></i><span>idle</span></span>
@@ -163,7 +163,7 @@ function toast(msg, ms = 4000) {
 // Every change goes through here: the token proves the request comes from this page.
 async function post(path, body, raw = false) {
   const r = await fetch(path, {method: "POST", body: raw ? body : JSON.stringify(body || {}),
-                               headers: {"X-Dirtlathe-Token": TOKEN}});
+                               headers: {"X-dirtlathe-Token": TOKEN}});
   const j = await r.json().catch(() => ({error: `HTTP ${r.status}`}));
   if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
   return j;

@@ -179,7 +179,7 @@ def test_only_tasks_that_follow_a_line_may_have_one():
 # -- the machine's side ----------------------------------------------------------------------------
 def test_a_machine_drives_the_path_it_is_given(tmp_path):
     """A machine follows an order's path in the order given, then hauls and comes back to the path's end. An
-    order without one is driven down the middle of its window. Both forms are valid Dirtlathe Wire."""
+    order without one is driven down the middle of its window. Both forms are valid dirtlathe Wire."""
     m = ditch(tmp_path)
     _, _, orders = run(tmp_path, m)
     bent = next(o for o in orders if len(o["path"]) == 3)

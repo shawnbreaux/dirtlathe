@@ -1,6 +1,6 @@
-"""ArduPilot Rover (and any MAVLink ground vehicle) as a Dirtlathe machine.
+"""ArduPilot Rover (and any MAVLink ground vehicle) as a dirtlathe machine.
 
-`dirtlathe mavlink` runs one bridge per vehicle. Dirtlathe Wire on one side, MAVLink 2
+`dirtlathe mavlink` runs one bridge per vehicle. dirtlathe Wire on one side, MAVLink 2
 on the other (UDP, TCP or serial, as pymavlink accepts). ArduPilot is GPL and
 is never linked: the bridge speaks the protocol only, through pymavlink
 (LGPL-3.0).
@@ -59,7 +59,7 @@ HEIGHT_FRESH_S = 1.0                  # a height older than this is not graded b
 MISSION, FENCE = 0, 1                 # MAV_MISSION_TYPE_MISSION, MAV_MISSION_TYPE_FENCE
 CMD_FENCE_INSIDE, CMD_FENCE_OUTSIDE = 5001, 5002   # MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION / _EXCLUSION
 GCS_SYSTEM = 254                      # the MAVLink system id this bridge speaks as
-# What `Vehicle.setup` asks of an ArduPilot Rover, so that the vehicle protects itself when Dirtlathe, the radio or
+# What `Vehicle.setup` asks of an ArduPilot Rover, so that the vehicle protects itself when dirtlathe, the radio or
 # this bridge fails. Each entry: the parameter (and its name in older firmware), the value, and what it does.
 VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
     (("FENCE_ENABLE",), 1, "fences on"),
@@ -406,7 +406,7 @@ class Vehicle:
 def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, min_fix: int = 6,
                 sim_world: bool = False, max_wall_s: float | None = None, setup: bool = True,
                 blade: Blade | None = None, blade_servo: int | None = None, blade_gps2: bool = False):
-    """Bridge one MAVLink vehicle as Dirtlathe machine `name` (see `bridge.run_bridge`).
+    """Bridge one MAVLink vehicle as dirtlathe machine `name` (see `bridge.run_bridge`).
 
     With `setup` (the default) the vehicle is first given the site's fences and its failsafe is switched on; see
     `Vehicle.setup`. Without, its own configuration is trusted as it is. With `blade` and `blade_servo` the

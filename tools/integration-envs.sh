@@ -32,7 +32,7 @@ mkdir -p "$PREFIX/mm/bin" "$PREFIX/src" "$PREFIX/opera_ws/src"
     numpy paho-mqtt pytest
 # PDAL is only run as a program, so its environment needs nothing else.
 "$MM" create -y -q -n pdal -c conda-forge pdal
-# Dirtlathe itself, installed in place into the first two, so the tests run this checkout.
+# dirtlathe itself, installed in place into the first two, so the tests run this checkout.
 for env in chrono ros; do "$MM" run -n $env pip install -q --no-deps -e "$DIRTLATHE"; done
 
 # OPERA's machine descriptions and messages from PWRI: fetched, linked into a workspace and built.

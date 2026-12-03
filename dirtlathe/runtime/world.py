@@ -3,7 +3,7 @@
 The world is the only process that knows the true ground. Machines tell it when
 a pass is complete (`sim/<site>/world/apply`) and it moves the earth; the probe
 asks it for a scan (`sim/<site>/world/scan`) and adds its own noise. Nothing on
-`sim/...` is part of Dirtlathe Wire: it stands in for physics, and a real site has
+`sim/...` is part of dirtlathe Wire: it stands in for physics, and a real site has
 none of it. The controller never subscribes to it.
 
 Soil truth differs from the planner's beliefs exactly as in the reference
@@ -248,7 +248,7 @@ class World:
         return out
 
     def deliver(self, msg: dict) -> None:
-        """A truck has tipped at a stockpile (a Dirtlathe Wire `stockpile` message): the earth is really there.
+        """A truck has tipped at a stockpile (a dirtlathe Wire `stockpile` message): the earth is really there.
         Loose volume is brought to bank volume with the soil's true swell.
         """
         name = msg.get("stockpile")

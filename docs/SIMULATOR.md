@@ -1,6 +1,6 @@
 # Reference simulator: model, assumptions and validation
 
-`dirtlathe/sim.py` runs a checked Dirtlathe program against a simulated site. It exists to
+`dirtlathe/sim.py` runs a checked dirtlathe program against a simulated site. It exists to
 test the language's semantics (closed-loop completion, rules, replanning) and to
 give implementers a conformance target. It is **not** a production planner and
 its soil parameters are illustrative, not calibrated to field data.

@@ -2,7 +2,7 @@
 
 NumPy's generators are fast but their streams are not promised to be stable
 across releases, and no other implementation (e.g. the Assembly port) could
-reproduce them. Dirtlathe uses a counter-based generator instead: every draw is a
+reproduce them. dirtlathe uses a counter-based generator instead: every draw is a
 pure function of (seed, counter), so it is bit-for-bit reproducible in any
 language and vectorizes in NumPy.
 

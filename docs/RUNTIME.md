@@ -1,6 +1,6 @@
 # Running a site: plan, controller, machines, monitor
 
-Dirtlathe goes from the grading file a project manager receives to a monitored site with machines
+dirtlathe goes from the grading file a project manager receives to a monitored site with machines
 taking orders. This page describes the parts, how to run them, and what the end-to-end tests showed.
 
 ```
@@ -15,7 +15,7 @@ taking orders. This page describes the parts, how to run them, and what the end-
  │ dirtlathe/v0/<site>/terrain ▲   safety ▼   estop / detection / weather ▲    │
  └──────┬──────────────┬──────────────┬──────────────┬───────────────────────┘
         │              │              │              │
-     dozer 1        dozer 2        roller         lidar probe        (real machines with a Dirtlathe Wire
+     dozer 1        dozer 2        roller         lidar probe        (real machines with a dirtlathe Wire
      process        process        process        process             adapter, or `dirtlathe simulate-site`)
         └──────────────┴── sim/<site>/world/... ─────┘
                  world process: true ground, soil physics, site sensors, clock
@@ -43,7 +43,7 @@ name (`FG`, `Proposed`, `EG`, `Existing`, ...), or takes `--design` / `--existin
 - marks everything the file cannot tell it, such as fleet, stockpile location and coordinate system,
   with `# CHECK:`, and checks the program before returning.
 
-A fleet file is plain Dirtlathe: `machine` and `probe` declarations. Tasks go to `class dozer` when the fleet has
+A fleet file is plain dirtlathe: `machine` and `probe` declarations. Tasks go to `class dozer` when the fleet has
 one, and otherwise to whatever machines have the capability (`by cap cut`), so a scraper and a grader will do.
 
 With no grading model at all, `dirtlathe level` makes the design from the ground (a plane with a set fall, cut

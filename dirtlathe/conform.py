@@ -1,9 +1,9 @@
-"""`dirtlathe conform`: does a machine keep its side of Dirtlathe Wire?
+"""`dirtlathe conform`: does a machine keep its side of dirtlathe Wire?
 
-Dirtlathe drives any machine that speaks Dirtlathe Wire, whoever built it and however: natively, through one of
-Dirtlathe's bridges (MAVLink, VDA 5050, ROS 2), or through a vendor's own adapter. This is the test a machine has to
+dirtlathe drives any machine that speaks dirtlathe Wire, whoever built it and however: natively, through one of
+dirtlathe's bridges (MAVLink, VDA 5050, ROS 2), or through a vendor's own adapter. This is the test a machine has to
 pass first. It plays the controller for that one machine on the site's broker and checks the promises the rest of
-Dirtlathe relies on:
+dirtlathe relies on:
 
     announces      it says it is online, retained, so a controller that starts later knows
     reports        it sends its state at least once a second, complete and well formed

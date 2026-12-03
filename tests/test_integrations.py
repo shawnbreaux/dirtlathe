@@ -115,10 +115,10 @@ PDAL = os.environ.get("PDAL") or shutil.which("pdal") or next(
 
 @pytest.mark.skipif(PDAL is None, reason="needs PDAL (PDAL=/path/to/pdal)")
 def test_ground_filter_agrees_with_pdal_smrf(tmp_path):
-    """Dirtlathe's ground filter against an independent one: PDAL's Simple Morphological Filter (Pingel et al., 2013).
+    """dirtlathe's ground filter against an independent one: PDAL's Simple Morphological Filter (Pingel et al., 2013).
 
-    One scan of a sloping site with a parked machine, two people and brush is cleaned twice: by Dirtlathe's own filter,
-    and by PDAL, whose ground classification Dirtlathe then reads with `--ground-only`. Both must match the true ground,
+    One scan of a sloping site with a parked machine, two people and brush is cleaned twice: by dirtlathe's own filter,
+    and by PDAL, whose ground classification dirtlathe then reads with `--ground-only`. Both must match the true ground,
     and each other, so a site can use either: the built-in filter with no extra software, or PDAL when a surveyor
     wants a filter with a published record.
     """
@@ -135,7 +135,7 @@ def test_ground_filter_agrees_with_pdal_smrf(tmp_path):
     z[brush] += rng.uniform(0.2, 0.6, brush.sum())
     raw, classified = tmp_path / "scan.las", tmp_path / "classified.las"
     write_las(str(raw), np.column_stack([x, y, z]), classification=1)           # 1 = not yet classified
-    # The same height tolerance as Dirtlathe's filter (0.15 m); the rest are PDAL's defaults.
+    # The same height tolerance as dirtlathe's filter (0.15 m); the rest are PDAL's defaults.
     done = subprocess.run([PDAL, "translate", str(raw), str(classified), "smrf", "--filters.smrf.threshold=0.15"],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
@@ -148,8 +148,8 @@ def test_ground_filter_agrees_with_pdal_smrf(tmp_path):
     both = np.isfinite(ours) & np.isfinite(theirs)
     rms = [float(np.sqrt(np.nanmean(d ** 2))) for d in (ours - truth, theirs - truth, (ours - theirs)[both])]
     print(f"\nground filters on one scan: unfiltered up to {np.nanmax(unfiltered - truth):.2f} m high; "
-          f"Dirtlathe {rms[0] * 1000:.1f} mm RMS from the truth, PDAL SMRF {rms[1] * 1000:.1f} mm, "
-          f"{rms[2] * 1000:.1f} mm between them; cells with ground: Dirtlathe {np.isfinite(ours).sum()}, "
+          f"dirtlathe {rms[0] * 1000:.1f} mm RMS from the truth, PDAL SMRF {rms[1] * 1000:.1f} mm, "
+          f"{rms[2] * 1000:.1f} mm between them; cells with ground: dirtlathe {np.isfinite(ours).sum()}, "
           f"PDAL {np.isfinite(theirs).sum()} of {ours.size}")
     assert np.nanmax(unfiltered - truth) > 0.5                       # the machine is in the raw surface
     assert np.nanmax(np.abs(ours - truth)) < 0.03 and np.nanmax(np.abs(theirs - truth)) < 0.03
@@ -356,8 +356,8 @@ def test_cli_exports(tmp_path):
 
 
 def test_every_install_hint_can_be_followed():
-    """Dirtlathe is not on PyPI, and someone else could take the name there. So no document and no error
-    message may tell a reader to `pip install dirtlathe...` from the index: Dirtlathe comes from a clone (`-e
+    """dirtlathe is not on PyPI, and someone else could take the name there. So no document and no error
+    message may tell a reader to `pip install dirtlathe...` from the index: dirtlathe comes from a clone (`-e
     ".[extra]"`) or from its repository by address. And every extra a hint names is one that pyproject declares."""
     root = Path(__file__).parent.parent
     declared = (root / "pyproject.toml").read_text().split("[project.optional-dependencies]")[1]

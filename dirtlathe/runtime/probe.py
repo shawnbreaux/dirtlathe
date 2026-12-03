@@ -20,7 +20,7 @@ def run_probe(model: Model, base_dir: str, broker: str, seed: int = 11) -> None:
     """Run the simulated probe until the site ends.
 
     On its survey interval it asks the world for the true ground (`sim/<site>/world/scan`), adds measurement noise
-    and publishes the result as a Dirtlathe Wire terrain message, stamped with the time the world took the scan. `seed`
+    and publishes the result as a dirtlathe Wire terrain message, stamped with the time the world took the scan. `seed`
     fixes the noise.
     """
     site = model.site["name"]

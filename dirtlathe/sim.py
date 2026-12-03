@@ -1,7 +1,7 @@
-"""Closed-loop reference simulator for Dirtlathe programs.
+"""Closed-loop reference simulator for dirtlathe programs.
 
 A teaching and conformance tool, not a production planner. It runs a checked
-Dirtlathe program against a gridded site whose soil does not behave the way the
+dirtlathe program against a gridded site whose soil does not behave the way the
 planner assumes, and evaluates the program's `until`, `rule` and `replan`
 conditions on noisy probe measurements of the true ground. `open_loop=True`
 runs the same program with one survey and no feedback, for comparison.
@@ -243,7 +243,7 @@ class Sim(Context):
         return f"{task}-{self.order_tag}{self.order_seq}"
 
     def emit(self, topic: str, msg: dict) -> None:
-        """Record a Dirtlathe Wire message, if a wire log is being written (see `run`)."""
+        """Record a dirtlathe Wire message, if a wire log is being written (see `run`)."""
         if self.wire_out is not None:
             self.wire_out.write(json.dumps({"topic": topic, "payload": msg}) + "\n")
 
@@ -905,7 +905,7 @@ class Sim(Context):
 
     # -- main loop -------------------------------------------------------
     def run(self, wire_path: str | None = None) -> dict[str, Any]:
-        """Run to completion or `max_minutes`. Optionally write Dirtlathe Wire messages as JSON lines."""
+        """Run to completion or `max_minutes`. Optionally write dirtlathe Wire messages as JSON lines."""
         with open(wire_path, "w", encoding="utf-8") if wire_path else contextlib.nullcontext() as f:
             self.wire_out = f
             try:

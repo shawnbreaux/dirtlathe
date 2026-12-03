@@ -1,6 +1,6 @@
-"""A simulated machine: one process per machine, speaking only Dirtlathe Wire to the controller.
+"""A simulated machine: one process per machine, speaking only dirtlathe Wire to the controller.
 
-It behaves like a machine with a Dirtlathe Wire adapter and grade control:
+It behaves like a machine with a dirtlathe Wire adapter and grade control:
 
 * takes one order at a time, drives the work window (and the haul to the
   deposit or from the source), reports state four times a second (wall);
@@ -27,7 +27,7 @@ from ..checker import Model
 from ..units import Quantity
 from .bus import Bus, Clock, tolerant, wait_clock
 
-# A machine stops by itself after this long without the controller's safety heartbeat (the Dirtlathe Wire rule), and
+# A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule), and
 # reports its state this often.
 HEARTBEAT_TIMEOUT_S = 3.0
 STATE_EVERY_S = 0.25
@@ -40,7 +40,7 @@ def _centre(poly: list) -> tuple[float, float]:
 
 
 class MachineSim:
-    """One machine's side of Dirtlathe Wire: its order, its safety state and its position.
+    """One machine's side of dirtlathe Wire: its order, its safety state and its position.
 
     `run_machine` drives it as a simulated machine. The vehicle bridges reuse it for everything that is the same on
     a real machine: reading orders, stop / hold / e-stop handling, the heartbeat watchdog and the state report.

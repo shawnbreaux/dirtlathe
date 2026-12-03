@@ -31,7 +31,7 @@ def test_minimal_program_is_clean():
 def test_version_header():
     """A program must start with `dirtlathe <version>`, and the version must be one this implementation supports."""
     assert parse(MINI).version == "0.0.1"
-    assert any("unsupported Dirtlathe version" in e for e in errors(MINI.replace("dirtlathe 0.0.1", "dirtlathe 0.1")))
+    assert any("unsupported dirtlathe version" in e for e in errors(MINI.replace("dirtlathe 0.0.1", "dirtlathe 0.1")))
     with pytest.raises(DirtlatheSyntaxError, match="must start with"):
         parse("site s { }")
 

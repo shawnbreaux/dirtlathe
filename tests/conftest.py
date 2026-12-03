@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(ROOT, "examples")
 EXAMPLE = os.path.join(EXAMPLES, "pad_north.dirt")
 
-# The smallest complete Dirtlathe program. Tests change one thing in it and look at what the checker says.
+# The smallest complete dirtlathe program. Tests change one thing in it and look at what the checker says.
 MINI = """dirtlathe 0.0.1
 site s { crs "LOCAL:ft"; units ft; design "d.xml" }
 probe p { kind uav; rate 10 min; accuracy 0.1 ft }
@@ -42,7 +42,7 @@ def read(path: str) -> str:
 
 
 def errors(src: str) -> list[str]:
-    """The checker's error messages for a Dirtlathe program given as text."""
+    """The checker's error messages for a dirtlathe program given as text."""
     _, diags = check(parse(src))
     return [d.msg for d in diags if d.level == "error"]
 
@@ -66,7 +66,7 @@ MOSQUITTO = shutil.which("mosquitto") or ("/usr/sbin/mosquitto" if os.path.exist
 
 @functools.cache
 def _wire_validator(kind: str):
-    """A validator for one message kind of the published Dirtlathe Wire JSON Schema (read once per kind)."""
+    """A validator for one message kind of the published dirtlathe Wire JSON Schema (read once per kind)."""
     jsonschema = pytest.importorskip("jsonschema")
     with open(os.path.join(ROOT, "schemas", "wire", "dirtlathe-wire-0.0.1.schema.json"), encoding="utf-8") as f:
         defs = json.load(f)["$defs"]
@@ -75,7 +75,7 @@ def _wire_validator(kind: str):
 
 
 def wire_valid(kind: str, payload: dict) -> None:
-    """Check a message against one definition in the published Dirtlathe Wire JSON Schema; raises if it does not fit."""
+    """Check a message against one definition in the published dirtlathe Wire JSON Schema; raises if it does not fit."""
     _wire_validator(kind).validate(payload)
 
 

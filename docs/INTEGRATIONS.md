@@ -1,19 +1,19 @@
 # Integrations
 
-Dirtlathe's core needs only numpy. Everything below is an optional extra, and every
-dependency is FOSS under an OSI-approved licence. Dirtlathe talks to GPL programs
+dirtlathe's core needs only numpy. Everything below is an optional extra, and every
+dependency is FOSS under an OSI-approved licence. dirtlathe talks to GPL programs
 (ArduPilot, QGIS, RTKLIB's apps) through their file formats and protocols, so it
 never links them.
 
-| Integration | What Dirtlathe does with it | Install | Licence | Tested against |
+| Integration | What dirtlathe does with it | Install | Licence | Tested against |
 | --- | --- | --- | --- | --- |
-| ArduPilot Rover (MAVLink 2) | `dirtlathe mavlink`: a vehicle is a Dirtlathe machine; `--blade-servo` holds its blade to the next-pass surface | `.[mavlink]` | pymavlink LGPL-3.0 | ArduPilot Rover SITL; a fake ArduPilot for the blade |
-| Nav2 (any ROS 2 vehicle) | `dirtlathe nav2`: the vehicle is a Dirtlathe machine | ROS 2 env | Apache-2.0 | Nav2 and ros2_control (as `dirtlathe opera`) |
-| Any machine speaking Dirtlathe Wire | `dirtlathe conform`: eight checks that it keeps its side of the wire | `.[run]` | Apache-2.0 | a conforming bridge, a careless machine, none |
+| ArduPilot Rover (MAVLink 2) | `dirtlathe mavlink`: a vehicle is a dirtlathe machine; `--blade-servo` holds its blade to the next-pass surface | `.[mavlink]` | pymavlink LGPL-3.0 | ArduPilot Rover SITL; a fake ArduPilot for the blade |
+| Nav2 (any ROS 2 vehicle) | `dirtlathe nav2`: the vehicle is a dirtlathe machine | ROS 2 env | Apache-2.0 | Nav2 and ros2_control (as `dirtlathe opera`) |
+| Any machine speaking dirtlathe Wire | `dirtlathe conform`: eight checks that it keeps its side of the wire | `.[run]` | Apache-2.0 | a conforming bridge, a careless machine, none |
 | OPERA (PWRI, ROS 2) | `dirtlathe opera`: IC120 carriers on Nav2, the ZX200 excavator's arm | ROS 2 env | Apache-2.0 | Nav2 and ros2_control |
 | Nav2 Collision Monitor | `dirtlathe opera` reports its stops; the order carries on afterwards | ROS 2 env | Apache-2.0 | Nav2 Jazzy, simulated scanner |
 | Project Chrono | `dirtlathe soil-calibrate`: roller compaction per pass from SCM soil | conda env | BSD-3 | Bekker–Wong closed form |
-| VDA 5050 3.0 robots | `dirtlathe vda5050`: a robot is a Dirtlathe machine | `.[run]` | paho EPL-2.0/BSD-3 | official VDA 5050 3.0 JSON schemas |
+| VDA 5050 3.0 robots | `dirtlathe vda5050`: a robot is a dirtlathe machine | `.[run]` | paho EPL-2.0/BSD-3 | official VDA 5050 3.0 JSON schemas |
 | openTCS | A VDA 5050 fleet control; see below | — | MIT | — |
 | RTKLIB / RTKBase | `dirtlathe nmea tcp://host:port` → Wire states, `--broker` to publish | `.[run]` | BSD-2 (RTKLIB) | RTKLIB `str2str` relay |
 | OpenGrade valve boards (Nano, Teensy) | `dirtlathe blade`: a grade box beside AgOpenGPS; lift and tilt; tunes the board by measuring the valve | `.[serial]` for the Nano | pyserial BSD-3 (firmware GPL-3.0, messages only) | a stand-in for each board from its published firmware, on a real serial port and real UDP |
@@ -42,7 +42,7 @@ never links them.
 | Prometheus / Grafana | `dirtlathe monitor` serves `/metrics` | core | Apache-2.0 / AGPL-3.0 | prometheus_client's parser |
 | chrony + gpsd | Site clocks set from GNSS; the controller checks them | system | GPL-2.0 / BSD-2 (not linked) | controller's clock check |
 
-`pip install -e ".[all]"` in a clone installs every extra. Dirtlathe is not on PyPI; without a clone,
+`pip install -e ".[all]"` in a clone installs every extra. dirtlathe is not on PyPI; without a clone,
 `pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"` does the same.
 
 ## Vehicles
@@ -63,7 +63,7 @@ heartbeat and GNSS rules are therefore the same as for the simulated machines.
 - **Completion.** A pass counts as done only when the vehicle has finished it.
 
 The bridges steer. Blade height stays with the machine's own grade control, which takes the surfaces from
-`dirtlathe export`, except where Dirtlathe holds the blade itself: `dirtlathe mavlink --blade-servo` on a machine with nobody
+`dirtlathe export`, except where dirtlathe holds the blade itself: `dirtlathe mavlink --blade-servo` on a machine with nobody
 aboard, and `dirtlathe blade` beside AgOpenGPS.
 
 ### ArduPilot Rover
@@ -88,7 +88,7 @@ Measured on ArduPilot Rover SITL (skid steer), in
 These figures come from SITL's simulated GPS, not RTK in the field.
 
 **The vehicle protects itself.** Before the first order, `dirtlathe mavlink` sets the vehicle up so that the site's
-limits hold even if Dirtlathe or the radio fails. It prints every parameter it changes; the changes are stored on the
+limits hold even if dirtlathe or the radio fails. It prints every parameter it changes; the changes are stored on the
 vehicle. `--no-vehicle-setup` leaves the vehicle as it is.
 
 - **Fences.** The working area is uploaded as an inclusion fence: the convex hull of the boundary, zones and
@@ -114,10 +114,10 @@ line crosses an exclusion zone:
 dirtlathe vda5050 site.dirt --machine dz1 --manufacturer acme --serial R1 --broker host:1883
 ```
 
-Dirtlathe is the fleet control on `uagv/v3/<manufacturer>/<serial>/...`. The robot's
+dirtlathe is the fleet control on `uagv/v3/<manufacturer>/<serial>/...`. The robot's
 map is the site grid in metres, with `mapId` set to the site name.
 
-- **Orders.** Each order becomes nodes and edges. The work goes on the work edge as a `dirtlathe.<op>` action, carrying the Dirtlathe order id, window and limits.
+- **Orders.** Each order becomes nodes and edges. The work goes on the work edge as a `dirtlathe.<op>` action, carrying the dirtlathe order id, window and limits.
 - **Pause and e-stop.** Pause and resume are `startPause` and `stopPause`. The site e-stop sends `cancelOrder` plus `startPause`.
 - **Robot faults.** The robot's own e-stop, manual mode or a CRITICAL/FATAL error holds the machine.
 
@@ -125,8 +125,8 @@ The test robot checks every message the bridge sends against the official
 schemas, which are vendored in `tests/vda5050` (MIT).
 
 openTCS (from 7.x) is a VDA 5050 fleet control in its own right. A robot answers
-to one fleet control at a time, so take it out of openTCS while Dirtlathe runs the
-job. Dirtlathe and openTCS can share a site and a broker.
+to one fleet control at a time, so take it out of openTCS while dirtlathe runs the
+job. dirtlathe and openTCS can share a site and a broker.
 
 ### OPERA (ROS 2)
 
@@ -152,7 +152,7 @@ dirtlathe opera site.dirt --machine ex1 --namespace zx200 --kind excavator --bro
 
 **Excavators** (the ZX200) cut to the target surface:
 
-- **What the bucket follows:** the order's target surface, which is the latest Dirtlathe terrain survey plus the
+- **What the bucket follows:** the order's target surface, which is the latest dirtlathe terrain survey plus the
   order's planned change per cell, never below design.
 - **How:** in radial strokes across the part of the window within reach.
 - **Joint angles** come from the machine's own URDF (`/<ns>/robot_description`).
@@ -165,7 +165,7 @@ missing or not yet active is waited for and retried, and reported after 10 s (`v
 reported as failed (`vehicleNavFailed`), because Nav2 also aborts while it is still starting up. The map frame is the site grid
 in metres; `--map-offset` and `--map-yaw` place the site in it.
 
-Measured in `tests/test_opera.py`, a site in feet driven over Dirtlathe Wire:
+Measured in `tests/test_opera.py`, a site in feet driven over dirtlathe Wire:
 
 - **ZX200 on OPERA's URDF:** ros2_control's JointTrajectoryController on mock hardware cut a window from 1 ft
   above grade. While dragging, the bucket tip held the design surface to 0.3 mm RMS (under 1 mm worst). It never
@@ -179,7 +179,7 @@ Measured in `tests/test_opera.py`, a site in feet driven over Dirtlathe Wire:
   - **Lost odometry:** reported as stopped.
 
 **Nav2's Collision Monitor** is the machine's own last check against driving into something, fed by its
-scanners. Dirtlathe does not replace it and does not act for it. Give it a `state_topic`, which is off by default, so
+scanners. dirtlathe does not replace it and does not act for it. Give it a `state_topic`, which is off by default, so
 that `dirtlathe opera` can say why the machine stands still:
 
 ```yaml
@@ -208,7 +208,7 @@ where the machine already has it.
 ### AgOpenGPS and its boards
 
 AgOpenGPS steers a tractor with a person aboard. Around it is a family of open boards that share a few simple
-message formats. Dirtlathe speaks those formats (`dirtlathe/aog.py`) and copies none of the family's code.
+message formats. dirtlathe speaks those formats (`dirtlathe/aog.py`) and copies none of the family's code.
 
 - **`dirtlathe blade`** is a grade box of its own beside AgOpenGPS: it reads the blade's antenna, sends an OpenGrade
   valve board how far the cutting edge is from the next-pass surface, and can tune the board by measuring the
@@ -220,7 +220,7 @@ message formats. Dirtlathe speaks those formats (`dirtlathe/aog.py`) and copies 
 
 What was read, and when (November 2026):
 
-| Source | Revision | Licence | What Dirtlathe took from it |
+| Source | Revision | Licence | What dirtlathe took from it |
 | --- | --- | --- | --- |
 | AgOpenGPS (`agopengps-official/AgOpenGPS`) | 6b609b1 | Apache-2.0 | The frame (`0x80 0x81 source pgn length data crc`), ports 8888 and 9999, steer data (0xFE), steer reply (0xFD), guidance context (0xF4), `$PANDA` and `$PAOGI` |
 | OpenGrade3D (`Pat-I/OpenGrade3D`) | 48cbd89 | GPL-3.0 | The messages of its Nano valve board (serial) and its Teensy valve board (network), and what each setting does |
@@ -229,11 +229,11 @@ What was read, and when (November 2026):
 | AOG-Machine (`m-elias/AOG-Machine`) | e69ad2a | no licence file | The same; nothing used |
 | Unicore Reference Commands Manual for N4 products | R1.2 | a manual | The `$--HPR` attitude sentence of the UM982 (section 7.2.11), which `dirtlathe blade` reads for a blade's heading and roll |
 
-Message layouts are facts about an interface, and Dirtlathe's reader and writer for them are its own, under
-Apache-2.0. The GPL firmware's control arithmetic is not ported: Dirtlathe sends the board an error and lets the
+Message layouts are facts about an interface, and dirtlathe's reader and writer for them are its own, under
+Apache-2.0. The GPL firmware's control arithmetic is not ported: dirtlathe sends the board an error and lets the
 board's firmware act on it, and the tests use a stand-in written from the published behaviour.
 
-**What Dirtlathe does not do here.** It does not write to a steer board or a machine board: each obeys whoever
+**What dirtlathe does not do here.** It does not write to a steer board or a machine board: each obeys whoever
 writes to it, and while AgOpenGPS runs that is AgOpenGPS. It does not replace AgIO. Rate and section control
 (AOG_RC) are outside earthmoving. Two Teensy valve boards cannot share a network, because the firmware gives
 every one the same address. Nothing here has been run on hardware, or on Windows.
@@ -271,8 +271,8 @@ micromamba (conda-forge, projectchrono and RoboStack channels). It also builds a
 
 ## Site sensors
 
-`dirtlathe sense` turns what two free programs find into Dirtlathe Wire messages. Both publish on the site's MQTT broker;
-nothing of theirs is linked into Dirtlathe.
+`dirtlathe sense` turns what two free programs find into dirtlathe Wire messages. Both publish on the site's MQTT broker;
+nothing of theirs is linked into dirtlathe.
 
 ```
 dirtlathe sense site.dirt --areas cameras.json --rain --broker mqtts://sensors@site-server
@@ -336,7 +336,7 @@ RTK fixed solution is reported as `degraded`, so the controller holds the
 machine.
 
 - **Base station.** RTKBase (AGPL-3.0) turns a receiver and a Raspberry Pi into an NTRIP base and serves NMEA to
-  `dirtlathe nmea`. Dirtlathe uses it over the network only.
+  `dirtlathe nmea`. dirtlathe uses it over the network only.
 - **Network corrections in Alabama.** ALDOT runs a statewide CORS network. Sources disagree on whether an account
   is free, so ask ALDOT before planning on it.
 - **Clocks.** Every Wire message is stamped with its sender's clock, and scans are matched to finished passes by
@@ -362,14 +362,14 @@ dirtlathe export site.dirt --to landxml -o next.xml --ground odm_project/ --crs 
      --world-origin E,N --world-units usft
 ```
 
-- **OpenDroneMap.** A project folder is read from `odm_dem/dtm.tif`. Without a DTM, Dirtlathe reads `odm_georeferencing/odm_georeferenced_model.laz` and applies the ground filter.
+- **OpenDroneMap.** A project folder is read from `odm_dem/dtm.tif`. Without a DTM, dirtlathe reads `odm_georeferencing/odm_georeferenced_model.laz` and applies the ground filter.
 - **Point clouds.** LAS and LAZ class 2 (`--ground-only`) is used when the cloud is already classified. Otherwise `--ground-filter` applies a progressive morphological filter (Zhang et al. 2003) in two passes: the lowest point per cell gives the ground surface, then only points within 15 cm of it are kept. Ground cells keep their measured heights. Cells holding machines or brush are filled by harmonic infill, so slopes are not biased low.
 - **Machines seen from above.** A scanner also hits a machine's blade and tracks, well below its cab. Around
   every wide object the filter is repeated on its own result until it finds nothing new, so the low parts go
   too. In a trial of 12 dozers parked on rolling ground with a berm, one round left a 0.9 m bump under every
   one; the repeated filter left the ground within 0.1 m under 11, and the 0.9 m bump under the one parked on the
   berm's crest. Bare ground is not changed by the repeats.
-- **Checked against PDAL.** On one scan with a machine, two people and brush, Dirtlathe's filter and PDAL's SMRF
+- **Checked against PDAL.** On one scan with a machine, two people and brush, dirtlathe's filter and PDAL's SMRF
   (Pingel et al. 2013, same 15 cm tolerance) gave surfaces 0.4 mm RMS apart, 0.8 mm and 1.6 mm RMS from the
   true ground (`tests/test_integrations.py::test_ground_filter_agrees_with_pdal_smrf`). To use PDAL's filter
   instead: `pdal translate scan.las ground.las smrf`, then `--ground ground.las --ground-only`.
@@ -418,14 +418,14 @@ permissive schema, so a message that breaks the Wire schema is still recorded.
 ## Left out
 
 - **TimescaleDB.** Its community edition is under the TSL, which is not OSI-approved. Prometheus covers metrics.
-- **EMQX.** From version 5.9 it is under the Business Source License. Mosquitto (EPL-2.0) is the broker Dirtlathe is
+- **EMQX.** From version 5.9 it is under the Business Source License. Mosquitto (EPL-2.0) is the broker dirtlathe is
   tested with.
 - **Foxglove Studio.** Closed since version 2. Lichtblick is its open continuation.
 - **Isaac Sim.** Its source is public but it needs NVIDIA's Omniverse Kit, which is not FOSS. OPERA's own
   simulator (OperaSim-AGX) needs Unity and AGX Dynamics, also not FOSS. PyBullet and Project Chrono cover
   simulation.
-- **Fields2Cover / opennav_coverage** (BSD-3, Apache-2.0). Coverage path planners for fields. Dirtlathe's planner
+- **Fields2Cover / opennav_coverage** (BSD-3, Apache-2.0). Coverage path planners for fields. dirtlathe's planner
   already cuts each task into blade-wide strips over its window, so a second planner would add a C++ dependency
   and nothing else. Worth another look for headland turns.
 - **AgIsoStack++** (MIT). An ISOBUS stack in C++. It would matter for commanding implements behind a tractor;
-  the tractor route goes through AgOpenGPS and OpenGrade3D, which Dirtlathe feeds by file, and through `dirtlathe blade`.
+  the tractor route goes through AgOpenGPS and OpenGrade3D, which dirtlathe feeds by file, and through `dirtlathe blade`.

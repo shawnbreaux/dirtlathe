@@ -85,7 +85,7 @@ def rasterize(pts: np.ndarray, faces: np.ndarray, x0: float, y0: float, cell: fl
     return z
 
 
-# Dirtlathe's unit names to LandXML's.
+# dirtlathe's unit names to LandXML's.
 LINEAR_UNITS = {"ft": "foot", "foot": "foot", "usft": "USSurveyFoot", "m": "meter", "meter": "meter"}
 
 
@@ -140,7 +140,7 @@ def write_grid_tin(path: str, name: str, xs: np.ndarray, ys: np.ndarray, z: np.n
     write_tin(path, name, pts, faces, units)
 
 
-# LandXML's unit names to Dirtlathe's.
+# LandXML's unit names to dirtlathe's.
 UNIT_OF_LINEAR = {"foot": "ft", "USSurveyFoot": "usft", "meter": "m", "metre": "m"}
 
 

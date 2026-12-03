@@ -1,6 +1,6 @@
 """The site height grid shared by the simulator and the field adapters.
 
-A `SiteGrid` is the raster every Dirtlathe surface lives on: cells of `cell` site
+A `SiteGrid` is the raster every dirtlathe surface lives on: cells of `cell` site
 units, centred at `xs[i], ys[j]`, covering the site boundary and every zone
 polygon. Arrays are indexed `[j, i]` (row = y, column = x).
 """

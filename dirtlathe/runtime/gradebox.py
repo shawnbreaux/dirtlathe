@@ -15,7 +15,7 @@ than when it stands upright. The roll comes from a board of the family (`$PAOGI`
 or straight from a two-antenna receiver's `$GNHPR` sentence when its antennas stand side by side across the
 blade (`GradeBox.see`).
 
-**Where it should be.** The next-pass surface is the one the rest of Dirtlathe uses: toward the design by no more
+**Where it should be.** The next-pass surface is the one the rest of dirtlathe uses: toward the design by no more
 than the task's `max_cut`, never past it. The edge is a straight line as long as the machine's `blade`, level or
 at the measured roll, and its middle is held just high enough that no point of it is below what is wanted under
 that point. Where there is nothing to grade the edge is carried clear of the ground.

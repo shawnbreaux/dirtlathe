@@ -1,4 +1,4 @@
-"""Semantic checks for Dirtlathe programs.
+"""Semantic checks for dirtlathe programs.
 
 `check(program)` returns a `Model` (resolved declarations, quantities kept
 with their units) plus a list of diagnostics. A program is valid when no
@@ -354,7 +354,7 @@ class Checker:
         rules, replans), so a task can refer to a zone declared later in the file.
         """
         if self.prog.version not in SUPPORTED_VERSIONS:
-            self.error(f"unsupported Dirtlathe version {self.prog.version}; this checker supports "
+            self.error(f"unsupported dirtlathe version {self.prog.version}; this checker supports "
                        f"{', '.join(sorted(SUPPORTED_VERSIONS))}", A.Pos(1, 1))
         for d in self.prog.decls:
             if d.name in self.names:
@@ -554,7 +554,7 @@ class Checker:
         """A task: an operation on a zone, who does it, its limits, where material goes or comes from, what it waits
         for, and the measured condition that ends it.
 
-        `until` is required: in Dirtlathe a task is finished when the ground says so, not when a planned number of
+        `until` is required: in dirtlathe a task is finished when the ground says so, not when a planned number of
         passes has been made.
         """
         self.unknown_keys(d, {"op", "zone", "by", "max_cut", "lift", "passes", "spoil", "source",

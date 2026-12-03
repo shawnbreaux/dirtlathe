@@ -1,4 +1,4 @@
-"""Recursive-descent parser for Dirtlathe.
+"""Recursive-descent parser for dirtlathe.
 
 Grammar (EBNF; see SPEC.md for the full reference):
 
@@ -121,7 +121,7 @@ class Parser:
         """The whole program: the `dirtlathe <version>` header, then declarations until the end of the file."""
         self.skip_nl()
         if not self.is_kw("dirtlathe"):
-            raise self.err("a Dirtlathe program must start with 'dirtlathe <version>', e.g. 'dirtlathe 0.0.1'")
+            raise self.err("a dirtlathe program must start with 'dirtlathe <version>', e.g. 'dirtlathe 0.0.1'")
         self.advance()
         if self.tok.kind != "NUM":
             raise self.err("expected a version number after 'dirtlathe', e.g. 'dirtlathe 0.0.1'")
@@ -413,7 +413,7 @@ class Parser:
 
 
 def parse(text: str, src: str = "<input>") -> A.Program:
-    """Parse Dirtlathe source text into a Program. Raises DirtlatheSyntaxError."""
+    """Parse dirtlathe source text into a Program. Raises DirtlatheSyntaxError."""
     return Parser(text, src).parse()
 
 

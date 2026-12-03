@@ -459,7 +459,7 @@ def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
 
         def do_POST(self) -> None:
             """An action. Each needs the token; errors come back as `{"error": ...}` with status 400."""
-            if not self._local() or not secrets.compare_digest(self.headers.get("X-Dirtlathe-Token", ""), token):
+            if not self._local() or not secrets.compare_digest(self.headers.get("X-dirtlathe-Token", ""), token):
                 return self._send(403, b"forbidden", "text/plain")
             url = urlsplit(self.path)
             length = int(self.headers.get("Content-Length") or 0)

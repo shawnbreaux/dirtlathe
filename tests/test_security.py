@@ -199,7 +199,7 @@ def lanes(port, out, host="localhost"):
         sup.pub(t("dz2", "order"), {"forged": 5}, qos=1)                     # the supervisor does not plan
         sen.pub(t("dz2", "instantAction"), {"forged": 6}, qos=1)             # a sensor commands nothing
         cam.pub(t("frigate", "state"), {"forged": 7}, qos=1)                 # a role is not a machine
-        cam.pub(t(None, "detection"), {"forged": 8}, qos=1)                  # nor a Dirtlathe sensor
+        cam.pub(t(None, "detection"), {"forged": 8}, qos=1)                  # nor a dirtlathe sensor
         ctl.pub(t("dz2", "order"), {"order": 2}, qos=1)                      # the one genuine order
         assert got(dz2, t("dz2", "order")) == [{"order": 2}]
         time.sleep(0.5)

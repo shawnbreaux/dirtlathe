@@ -1,4 +1,4 @@
-"""The wire formats of the AgOpenGPS family, so that Dirtlathe can work beside it and drive its boards.
+"""The wire formats of the AgOpenGPS family, so that dirtlathe can work beside it and drive its boards.
 
 AgOpenGPS steers a tractor. Around it is a family of open boards and programs that share a few simple formats.
 This module reads and writes those formats and does nothing else: no sockets, no ports, no timing. Each layout
@@ -11,7 +11,7 @@ boards on UDP port 8888 (broadcast on the boards' subnet) and the boards answer 
 **What AgOpenGPS says while it works** (source 0x7F, read from AgOpenGPS `docs/pgn-protocol.md` and its steer
 firmware, November 2026): the guidance context (0xF4: which pass the tractor is on and how far apart the passes
 are), the steer data (0xFE: speed, and whether autosteer is engaged) and the steer board's reply (0xFD: its
-switches). Dirtlathe only listens to these. A steer or machine board obeys whoever writes to it, and while
+switches). dirtlathe only listens to these. A steer or machine board obeys whoever writes to it, and while
 AgOpenGPS is running that is AgOpenGPS.
 
 **Position.** GPS boards of the family send `$PANDA` (one antenna and an inertial unit) or `$PAOGI` (two
@@ -228,7 +228,7 @@ def _state(flags: int, duty: int, cut: int) -> dict:
 
 def nano_status(text: str) -> dict | None:
     """The state in a line the Nano valve board answers with: its status byte, the duty it is driving the valve
-    at (0 to 255) and the cut value it last took, then five numbers Dirtlathe has no use for."""
+    at (0 to 255) and the cut value it last took, then five numbers dirtlathe has no use for."""
     try:
         flags, duty, cut = (int(float(v)) for v in text.strip().split(",")[:3])
     except ValueError:

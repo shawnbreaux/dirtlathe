@@ -36,7 +36,7 @@ from typing import Any, NamedTuple
 try:
     import paho.mqtt.client as mqtt
 except ImportError as e:  # pragma: no cover
-    raise SystemExit("the Dirtlathe runtime needs paho-mqtt: pip install paho-mqtt") from e
+    raise SystemExit("the dirtlathe runtime needs paho-mqtt: pip install paho-mqtt") from e
 
 
 MAX_QUEUED = 2000            # QoS 1 messages kept for sending while the broker is unreachable
@@ -167,7 +167,7 @@ class Bus:
                 if not self.raw:
                     raise
                 payload = msg.payload.decode("utf-8")
-            if isinstance(payload, dict) or self.raw:               # every Dirtlathe message is a JSON object
+            if isinstance(payload, dict) or self.raw:               # every dirtlathe message is a JSON object
                 self.inbox.put((msg.topic, payload))
 
     def start(self, subs: list[str], timeout: float = 10.0) -> Bus:

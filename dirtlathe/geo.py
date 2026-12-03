@@ -1,6 +1,6 @@
 """Placing a site's local grid on the earth.
 
-Dirtlathe programs use site-local coordinates. Field tools want WGS84 latitude and
+dirtlathe programs use site-local coordinates. Field tools want WGS84 latitude and
 longitude (AgOpenGPS, OpenGrade3D, NMEA receivers) or a projected grid
 (UTM, State Plane; lidar clouds and survey exports). A `Frame` ties the two
 together with:

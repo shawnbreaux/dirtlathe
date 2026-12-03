@@ -1,4 +1,4 @@
-"""Write Dirtlathe surfaces and plans in the formats field tools load.
+"""Write dirtlathe surfaces and plans in the formats field tools load.
 
 * LandXML TIN: Cat Grade with 3D (loaded by USB or VisionLink), Trimble,
   Topcon, Leica and most machine-control systems.
@@ -139,7 +139,7 @@ def agopengps(folder: str, grid: SiteGrid, frame: Frame, name: str | None = None
     """Write an AgOpenGPS field folder. Returns what was written.
 
     A task that runs `along` a line gets that line as a curve track. AgOpenGPS lays its parallel passes one
-    implement width apart on both sides of a curve, which are the lanes Dirtlathe plans for a tool of that width.
+    implement width apart on both sides of a curve, which are the lanes dirtlathe plans for a tool of that width.
     """
     lat0, lon0 = frame.wgs84_origin()
     if grid.boundary is None:

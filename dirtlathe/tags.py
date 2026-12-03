@@ -1,6 +1,6 @@
 """People located by what they carry: a phone or a tracker, as circles the machines must keep clear of.
 
-Three free ways to locate a person, each over the site's MQTT broker, none linked into Dirtlathe:
+Three free ways to locate a person, each over the site's MQTT broker, none linked into dirtlathe:
 
 * **OwnTracks** (phone app, open source): the phone's own GPS position and its accuracy, straight to the broker.
 * **Wi-Fi**: the site's access points report how strongly they hear each phone. That gives a distance, roughly, and

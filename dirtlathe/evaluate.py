@@ -1,4 +1,4 @@
-"""Evaluate Dirtlathe conditions against a live site context.
+"""Evaluate dirtlathe conditions against a live site context.
 
 All quantities are compared in SI units. A `Context` supplies the measured
 world: residual grids per zone, probe ages, proximity, weather and task state.

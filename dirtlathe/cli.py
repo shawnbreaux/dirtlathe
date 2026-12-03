@@ -2,7 +2,7 @@
 
     Understand a program     check, explain, compile
     Try it on a model        sim (the reference simulator)
-    Start from a design      plan (LandXML grading model -> Dirtlathe program)
+    Start from a design      plan (LandXML grading model -> dirtlathe program)
     Work with field data     export, terrain, score, nmea
     One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser)
     Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill)
@@ -75,7 +75,7 @@ def main(argv=None) -> None:
     the process arguments; tests pass a list.
     """
     ap = argparse.ArgumentParser(prog="dirtlathe",
-                                 description="Dirtlathe: an open language for programmable earthmoving")
+                                 description="dirtlathe: an open language for programmable earthmoving")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, hlp in (("check", "parse and check a program"), ("explain", "describe a program in plain English"),
                       ("compile", "write the execution manifest as JSON"), ("sim", "run the closed-loop simulator")):
@@ -88,7 +88,7 @@ def main(argv=None) -> None:
             p.add_argument("--no-events", action="store_true", help="no scripted people, outage or rain")
             p.add_argument("--seed", type=int, default=7)
             p.add_argument("--plot", help="write before/after PNG")
-            p.add_argument("--wire", help="write Dirtlathe Wire messages as JSON lines")
+            p.add_argument("--wire", help="write dirtlathe Wire messages as JSON lines")
             p.add_argument("--json", action="store_true", help="print the report as JSON")
             p.add_argument("--quiet", action="store_true", help="no event log")
     add_field_commands(sub)
@@ -258,19 +258,19 @@ def _ground_args(p: argparse.ArgumentParser) -> None:
 
 def add_field_commands(sub) -> None:
     """Declare every sub-command beyond the four basic ones, with its options."""
-    p = sub.add_parser("plan", help="write a Dirtlathe program from a grading model (LandXML existing + design)")
+    p = sub.add_parser("plan", help="write a dirtlathe program from a grading model (LandXML existing + design)")
     p.add_argument("file", help="LandXML file with the design (and usually the existing) surface")
     p.add_argument("-o", "--out", required=True, help="the .dirt program to write")
     p.add_argument("--design", help="design surface name (default: guessed, e.g. FG, Proposed)")
     p.add_argument("--existing", help="existing surface name (default: guessed, e.g. EG, Existing)")
     p.add_argument("--existing-file", help="existing ground in a separate LandXML file")
-    p.add_argument("--fleet", help="Dirtlathe machine and probe declarations (default: 2 dozers, roller, mast lidar)")
+    p.add_argument("--fleet", help="dirtlathe machine and probe declarations (default: 2 dozers, roller, mast lidar)")
     p.add_argument("--tolerance", help="finish tolerance, e.g. '0.1 ft' or '3 cm'")
     p.add_argument("--max-cells", type=int, default=40_000, help="grid size limit (default 40000 cells)")
     p.add_argument("--name", help="site name (default: from the file name)")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("level", help="design a levelled field from its ground (LandXML or GeoTIFF) and write the "
-                                     "Dirtlathe program")
+                                     "dirtlathe program")
     p.add_argument("ground", help="the ground: a LandXML surface, or a GeoTIFF elevation model (USGS 3DEP, drone)")
     p.add_argument("-o", "--out", required=True, help="the .dirt program to write (design files go beside it)")
     p.add_argument("--boundary", help="the field: GeoJSON, KML, KMZ or shapefile (default: all the ground covers)")
@@ -289,13 +289,13 @@ def add_field_commands(sub) -> None:
                    help="unit of a raster's heights, if it differs from its map unit")
     p.add_argument("--compaction", action="store_true",
                    help="roll the fills to 95 %% (a building pad or yard; cropland is left unrolled)")
-    p.add_argument("--fleet", help="Dirtlathe machine and probe declarations (default: 2 dozers, mast lidar)")
+    p.add_argument("--fleet", help="dirtlathe machine and probe declarations (default: 2 dozers, mast lidar)")
     p.add_argument("--tolerance", help="finish tolerance, e.g. '0.1 ft' or '3 cm'")
     p.add_argument("--max-cells", type=int, default=40_000, help="grid size limit (default 40000 cells)")
     p.add_argument("--name", help="site name (default: from the output file name)")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("swale", help="design a drainage swale along a line on its ground (LandXML or GeoTIFF) and "
-                                     "write the Dirtlathe program")
+                                     "write the dirtlathe program")
     p.add_argument("ground", help="the ground: a LandXML surface, or a GeoTIFF elevation model (USGS 3DEP, drone)")
     p.add_argument("-o", "--out", required=True, help="the .dirt program to write (design files go beside it)")
     p.add_argument("--line", help="the centreline: a path drawn in Google Earth (KML, KMZ), a GeoJSON LineString "
@@ -317,7 +317,7 @@ def add_field_commands(sub) -> None:
     p.add_argument("--units", choices=["ft", "usft", "m"], help="length unit, if the ground file does not say")
     p.add_argument("--height-unit", choices=["ft", "usft", "m"],
                    help="unit of a raster's heights, if it differs from its map unit")
-    p.add_argument("--fleet", help="Dirtlathe machine and probe declarations (default: 2 dozers, mast lidar)")
+    p.add_argument("--fleet", help="dirtlathe machine and probe declarations (default: 2 dozers, mast lidar)")
     p.add_argument("--tolerance", help="finish tolerance, e.g. '0.1 ft' or '3 cm'")
     p.add_argument("--max-cells", type=int, default=100_000, help="grid size limit (default 100000 cells)")
     p.add_argument("--name", help="site name (default: from the output file name)")
@@ -379,9 +379,9 @@ def add_field_commands(sub) -> None:
     p.add_argument("--physics", action="store_true", help="drive machines as PyBullet bodies (try --speed 60)")
     p.add_argument("--soil-table", help="roller compaction curves from `dirtlathe soil-calibrate` (Project Chrono)")
     p = sub.add_parser("mavlink",
-                       help="drive an ArduPilot Rover (or any MAVLink ground vehicle) as a Dirtlathe machine")
+                       help="drive an ArduPilot Rover (or any MAVLink ground vehicle) as a dirtlathe machine")
     p.add_argument("file")
-    p.add_argument("--machine", required=True, help="the Dirtlathe machine this vehicle is")
+    p.add_argument("--machine", required=True, help="the dirtlathe machine this vehicle is")
     p.add_argument("--vehicle", required=True, metavar="URL", help="pymavlink connection, e.g. udpin:0.0.0.0:14550, "
                    "tcp:127.0.0.1:5760, /dev/ttyACM0")
     p.add_argument("--broker", default="localhost:1883")
@@ -446,7 +446,7 @@ def add_field_commands(sub) -> None:
                    help="grade only while AgOpenGPS says it is steering (heard on this UDP port, default 8888)")
     p.add_argument("--seconds", type=float, help=argparse.SUPPRESS)        # for tests: stop after this long
     _frame_args(p)
-    p = sub.add_parser("conform", help="check that a machine keeps its side of Dirtlathe Wire (it will drive short "
+    p = sub.add_parser("conform", help="check that a machine keeps its side of dirtlathe Wire (it will drive short "
                                        "passes: clear the area)")
     p.add_argument("file")
     p.add_argument("--machine", required=True, help="the machine to check, as the program names it")
@@ -455,9 +455,9 @@ def add_field_commands(sub) -> None:
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--timeout", type=float, default=120.0, metavar="S", help="how long one pass may take")
     p.add_argument("--json", action="store_true")
-    p = sub.add_parser("vda5050", help="drive a VDA 5050 3.0 mobile robot as a Dirtlathe machine")
+    p = sub.add_parser("vda5050", help="drive a VDA 5050 3.0 mobile robot as a dirtlathe machine")
     p.add_argument("file")
-    p.add_argument("--machine", required=True, help="the Dirtlathe machine this robot is")
+    p.add_argument("--machine", required=True, help="the dirtlathe machine this robot is")
     p.add_argument("--manufacturer", required=True)
     p.add_argument("--serial", required=True, help="the robot's serialNumber")
     p.add_argument("--interface", default="uagv", help="first MQTT topic level (default uagv)")
@@ -525,17 +525,17 @@ def add_field_commands(sub) -> None:
                                         "signal in dBm, one pair per line")
     p.add_argument("walk", help="CSV file: distance_m,rssi_dbm")
     p.add_argument("--json", action="store_true")
-    p = sub.add_parser("nav2", help="drive any ROS 2 vehicle that runs Nav2 as a Dirtlathe machine")
+    p = sub.add_parser("nav2", help="drive any ROS 2 vehicle that runs Nav2 as a dirtlathe machine")
     p.add_argument("file")
-    p.add_argument("--machine", required=True, help="the Dirtlathe machine this is")
+    p.add_argument("--machine", required=True, help="the dirtlathe machine this is")
     p.add_argument("--namespace", required=True, help="the vehicle's ROS namespace")
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--map-offset", default="0,0,0", metavar="X,Y,Z", help="site origin in the map frame (m)")
     p.add_argument("--map-yaw", type=float, default=0.0, help="site +x axis in the map frame (deg)")
     p.add_argument("--sim-world", action="store_true", help="part of `dirtlathe simulate-site`: its clock and world")
-    p = sub.add_parser("opera", help="drive an OPERA (ROS 2) machine as a Dirtlathe machine: IC120 carrier, ZX200")
+    p = sub.add_parser("opera", help="drive an OPERA (ROS 2) machine as a dirtlathe machine: IC120 carrier, ZX200")
     p.add_argument("file")
-    p.add_argument("--machine", required=True, help="the Dirtlathe machine this is")
+    p.add_argument("--machine", required=True, help="the dirtlathe machine this is")
     p.add_argument("--namespace", required=True, help="the machine's ROS namespace, e.g. ic120 or zx200")
     p.add_argument("--kind", choices=["carrier", "excavator"], default="carrier")
     p.add_argument("--broker", default="localhost:1883")
@@ -587,7 +587,7 @@ def add_field_commands(sub) -> None:
 
 
 def cmd_plan(a) -> None:
-    """`dirtlathe plan`: write a Dirtlathe program from a grading model, then check what was written."""
+    """`dirtlathe plan`: write a dirtlathe program from a grading model, then check what was written."""
     from .plan import plan
     try:
         r = plan(a.file, a.out, a.design, a.existing, a.existing_file, a.fleet, a.tolerance, a.max_cells, a.name)
@@ -675,7 +675,7 @@ SCAN_TYPES = (".las", ".laz", ".pcd", ".xyz", ".csv", ".geojson", ".tif", ".tiff
 
 
 def cmd_terrain(model, a) -> None:
-    """`dirtlathe terrain`: grid measured ground onto the site and hand it on as a Dirtlathe Wire terrain message (to a
+    """`dirtlathe terrain`: grid measured ground onto the site and hand it on as a dirtlathe Wire terrain message (to a
     file and/or a broker) and/or a LandXML surface. With `--watch`, do so for every scan that appears in a folder.
     """
     import json as _json
@@ -695,7 +695,7 @@ def cmd_terrain(model, a) -> None:
         z, info = load_ground(path, grid, frame, a)
         if a.objects:
             # The things standing on the ground in this scan, as a sightings picture (see dirtlathe.tags). It goes out
-            # with the terrain message, on its own topic, and is not part of Dirtlathe Wire.
+            # with the terrain message, on its own topic, and is not part of dirtlathe Wire.
             info["sightings"] = (f"sightings/{probe}", {"t": os.path.getmtime(path), "objects": [
                 {k: o[k] for k in ("x", "y", "r")} for o in info.get("objects", [])]})
         return z, info, wire.terrain(site, probe, seq, (grid.x0, grid.y0), grid.cell, grid.shape,
@@ -918,7 +918,7 @@ def cmd_mavlink(model, a) -> None:
 
 
 def cmd_conform(model, a) -> None:
-    """`dirtlathe conform`: play the controller for one machine and check that it keeps its side of Dirtlathe Wire.
+    """`dirtlathe conform`: play the controller for one machine and check that it keeps its side of dirtlathe Wire.
     Exits with status 1 unless every check passed."""
     from .conform import conform
     quiet = (lambda line: None) if a.json else print
@@ -1091,7 +1091,7 @@ def cmd_broker(model, a) -> None:
 
 
 def cmd_sense(model, a) -> None:
-    """`dirtlathe sense`: republish people seen by Frigate's cameras and rain measured by an rtl_433 gauge as Dirtlathe
+    """`dirtlathe sense`: republish people seen by Frigate's cameras and rain measured by an rtl_433 gauge as dirtlathe
     Wire detection and weather messages, until stopped.
     """
     from .sensors import load_areas, run_sense

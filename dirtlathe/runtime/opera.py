@@ -1,4 +1,4 @@
-"""OPERA machines (PWRI's Open Platform for Earthwork with Robotics Autonomy, ROS 2) as Dirtlathe machines.
+"""OPERA machines (PWRI's Open Platform for Earthwork with Robotics Autonomy, ROS 2) as dirtlathe machines.
 
 `dirtlathe opera` runs one bridge per machine inside a ROS 2 environment. Its safety
 loop is the same as for MAVLink and VDA 5050 (see `bridge.py`). It drives two
@@ -11,7 +11,7 @@ kinds of OPERA machine:
   vessel is raised and lowered (com3_msgs `SetDumpAngle`) at the deposit. Odometry
   comes from `/<ns>/odom`.
 * Excavators: the ZX200. The bucket tip follows the order's target surface: the
-  latest Dirtlathe terrain survey plus the order's planned change per cell, never
+  latest dirtlathe terrain survey plus the order's planned change per cell, never
   below design. It does this in radial strokes across the part of the window in
   reach. Joint angles come from the machine's own URDF (`/<ns>/robot_description`
   or `--urdf`). The trajectory goes to the arm's ros2_control
@@ -234,7 +234,7 @@ class Ros:
             raise ValueError("OPERA machines need ROS 2 (rclpy): run inside a ROS 2 Humble/Jazzy environment") from e
         self.rclpy = rclpy
         if not rclpy.ok():
-            try:                               # Dirtlathe handles SIGINT/SIGTERM: the vehicle is held on the way out
+            try:                               # dirtlathe handles SIGINT/SIGTERM: the vehicle is held on the way out
                 from rclpy.signals import SignalHandlerOptions
                 rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
             except (ImportError, TypeError):   # older rclpy
@@ -624,7 +624,7 @@ class Excavator:
     def __init__(self, ros: Ros, ns: str, frame: MapFrame, model: Model, base_dir: str, broker: str,
                  urdf: str | None = None, step_m: float = 0.1, lift_m: float = 0.6, speed_scale: float = 0.5,
                  joint_speed: dict[str, float] | None = None):
-        """Create the arm's trajectory client, listen to joint states, odometry and Dirtlathe terrain surveys, and load
+        """Create the arm's trajectory client, listen to joint states, odometry and dirtlathe terrain surveys, and load
         the design surface.
 
         `step_m` is the spacing of the bucket-tip points along a stroke. `lift_m` is how far above the surface the
@@ -650,7 +650,7 @@ class Excavator:
                                          lambda m: setattr(self, "urdf", m.data), qos)
         self.g = SiteGrid(model, base_dir)
         self.design = self.g.surface(model.site["design"], allow_gaps=True)
-        self.ground: np.ndarray | None = None                  # latest Dirtlathe terrain survey, site units
+        self.ground: np.ndarray | None = None                  # latest dirtlathe terrain survey, site units
         self.bus = Bus(broker, f"dirtlathe-opera-{self.ns}-terrain-{time.time():.3f}").start(
             [wire.topic(model.site["name"], None, "terrain")])
         self.step, self.lift, self.scale = step_m / frame.u, lift_m, speed_scale
@@ -940,7 +940,7 @@ class Excavator:
 def run_opera(model: Model, name: str, broker: str, ns: str, kind: str, map_offset=(0.0, 0.0, 0.0),
               map_yaw_deg: float = 0.0, base_dir: str = ".", dump: bool = False, urdf: str | None = None,
               sim_world: bool = False, max_wall_s: float | None = None):
-    """Bridge one OPERA machine as Dirtlathe machine `name` (see `bridge.run_bridge`)."""
+    """Bridge one OPERA machine as dirtlathe machine `name` (see `bridge.run_bridge`)."""
     from ..units import length_unit_si
     frame = MapFrame(length_unit_si(model.site.get("units", "ft")), map_offset, map_yaw_deg)
     ros = Ros(f"dirtlathe_{name}")

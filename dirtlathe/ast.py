@@ -1,4 +1,4 @@
-"""AST node types for Dirtlathe."""
+"""AST node types for dirtlathe."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -155,7 +155,7 @@ class Program:
 
 
 def render(node) -> str:
-    """Turn an expression node back into Dirtlathe source text."""
+    """Turn an expression node back into dirtlathe source text."""
     if isinstance(node, Num):
         return f"{node.value:g}"
     if isinstance(node, Qty):

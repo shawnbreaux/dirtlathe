@@ -901,7 +901,7 @@ def test_dirtlathe_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
         slope = -tilt.z / 5.0
         assert slope == pytest.approx(0.1, abs=0.01)                            # the edge lies on the slope
         assert lift.z == pytest.approx(100.0 + 5 * (0.1 - slope), abs=0.06)     # and its middle on the design
-        # Told the antennas are the other way round, Dirtlathe reads the roll reversed. The tilt then seems to go the
+        # Told the antennas are the other way round, dirtlathe reads the roll reversed. The tilt then seems to go the
         # wrong way, and the error names that cause beside the wiring.
         with pytest.raises(ValueError, match=r"wrong way.*coils are swapped.*--heading-offset 90 in place of -90"):
             run_blade(Surface(SiteGrid(load(program), str(tmp_path)), 10.0), FRAME, benches[0].valve, benches[0].gnss,

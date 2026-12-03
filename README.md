@@ -1,9 +1,9 @@
-# Dirtlathe
+# dirtlathe
 
 **An open language for programmable, closed-loop earthmoving.**
 
-Dirtlathe is to a job site roughly what G-code is to a CNC machine, with one difference that drives the whole
-design: soil is not a rigid workpiece. A Dirtlathe program states the finished ground, the machines, the
+dirtlathe is to a job site roughly what G-code is to a CNC machine, with one difference that drives the whole
+design: soil is not a rigid workpiece. A dirtlathe program states the finished ground, the machines, the
 sensors and the safety rules, and says *when the work is done* in terms of **measured** ground. A runtime
 turns it into passes for each machine and keeps checking the real ground, for example from a tethered
 drone, until the site is in tolerance.
@@ -38,18 +38,18 @@ replan drift { when deviation() > 0.15 ft }
 
 | Document | Contents |
 | --- | --- |
-| [SPEC.md](SPEC.md) | Language, execution semantics, Dirtlathe Wire messages, safety model |
+| [SPEC.md](SPEC.md) | Language, execution semantics, dirtlathe Wire messages, safety model |
 | [docs/RUNTIME.md](docs/RUNTIME.md) | Running a site: plan, controller, simulated site, secured broker, monitor; what the system tests showed |
 | [docs/FIELD.md](docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; what cannot be connected |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Every integration, its licence and what it was tested against; what was left out and why |
 | [docs/SIMULATOR.md](docs/SIMULATOR.md) | Reference simulator: model, equations, invariants, limitations |
 | [results/study.md](results/study.md) | Monte Carlo study, 420 seeded runs |
-| [schemas/wire](schemas/wire) | JSON Schema for Dirtlathe Wire (controller ↔ machines ↔ probes over MQTT) |
+| [schemas/wire](schemas/wire) | JSON Schema for dirtlathe Wire (controller ↔ machines ↔ probes over MQTT) |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
 
 ## Quick start
 
-Dirtlathe is not on PyPI yet. Install it from a clone, or straight from GitHub with
+dirtlathe is not on PyPI yet. Install it from a clone, or straight from GitHub with
 `pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`.
 
 ```bash
@@ -122,8 +122,8 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe run` | The site controller: orders, replans and safety rules over MQTT |
 | `dirtlathe simulate-site` | A simulated site to run the controller against: world, lidar probe, one process per machine, scripted faults |
 | `dirtlathe monitor` | Live web dashboard, Prometheus metrics, replay pages, MCAP recording |
-| `dirtlathe mavlink`, `vda5050`, `nav2`, `opera` | Drive a real vehicle as a Dirtlathe machine: ArduPilot Rover (with its blade, if nobody is aboard), VDA 5050 robots, any ROS 2 vehicle on Nav2, OPERA machines |
-| `dirtlathe conform` | Check that a machine keeps its side of Dirtlathe Wire, whoever built it |
+| `dirtlathe mavlink`, `vda5050`, `nav2`, `opera` | Drive a real vehicle as a dirtlathe machine: ArduPilot Rover (with its blade, if nobody is aboard), VDA 5050 robots, any ROS 2 vehicle on Nav2, OPERA machines |
+| `dirtlathe conform` | Check that a machine keeps its side of dirtlathe Wire, whoever built it |
 | `dirtlathe nmea` | Publish an RTK receiver's position as a machine's state (GGA, or an AgOpenGPS GPS board's `$PANDA` and `$PAOGI`) |
 | `dirtlathe blade` | A grade box beside AgOpenGPS: hold a blade, and its tilt, to the next-pass surface through OpenGrade valve boards; tune a board by measuring its valve |
 | `dirtlathe terrain` | Grid a lidar scan onto the site; publish scans as they are written (`--watch`), with the person-sized things in them (`--objects`) |
@@ -139,7 +139,7 @@ These are results of a simplified model with assumed soil factors, not field mea
 ## From a grading file to a running site
 
 `dirtlathe plan` turns the LandXML a project manager receives (existing and finished-grade surfaces) into a
-checked site program. `dirtlathe run` is the site controller: it sends Dirtlathe Wire orders over MQTT, reads
+checked site program. `dirtlathe run` is the site controller: it sends dirtlathe Wire orders over MQTT, reads
 terrain and machine state, replans, and enforces the safety rules. `dirtlathe simulate-site` starts a world,
 a lidar probe and one process per machine to test it against, with scripted faults, and
 `dirtlathe monitor` is a live web dashboard. See [docs/RUNTIME.md](docs/RUNTIME.md).
@@ -299,13 +299,13 @@ dirtlathe estop   job.dirt                            --broker mqtts://superviso
 dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://supervisor@site-server
 ```
 
-- **Any machine that is open can be driven.** ArduPilot, ROS 2 with Nav2, VDA 5050, or Dirtlathe Wire spoken
+- **Any machine that is open can be driven.** ArduPilot, ROS 2 with Nav2, VDA 5050, or dirtlathe Wire spoken
   directly. `dirtlathe conform` checks a machine before it is trusted. For a machine with nobody aboard,
   `dirtlathe mavlink --blade-servo` also holds the blade to the next-pass surface, level across its width and
   never deeper at either end than that end's ground allows. See "Connecting a machine" in
   [docs/FIELD.md](docs/FIELD.md), which also lists which machines on the market are open and which are not.
 - **Machines protect themselves.** `dirtlathe mavlink` uploads the site boundary and exclusion zones to the vehicle
-  as fences and switches on its failsafe, so it holds if Dirtlathe or the radio dies. `dirtlathe opera` reports stops by
+  as fences and switches on its failsafe, so it holds if dirtlathe or the radio dies. `dirtlathe opera` reports stops by
   Nav2's Collision Monitor and carries on when the way is clear.
 - **What cannot be seen is unsafe.** A blind camera, a silent camera system or a stopped sensor program counts
   as a person there. A machine whose clock is more than 2 s off gets no orders. Stale survey data holds
@@ -318,7 +318,7 @@ dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://superviso
 - **Nothing depends on one message.** A machine announces itself again after every reconnect, sensors repeat
   what they see, and the e-stop is retained, so a dropped radio link or a restarted broker heals by itself.
 
-Dirtlathe works with the equipment through files and simple streams, with no vendor SDKs: LandXML next-pass
+dirtlathe works with the equipment through files and simple streams, with no vendor SDKs: LandXML next-pass
 surfaces for **Cat Grade with 3D** (and Trimble, Topcon, Leica), `.agd` design grids for **OpenGrade3D**,
 field folders for **AgOpenGPS** (boundary, AB lines, and a curve track for every line a task runs along),
 survey points from **Emlid Reach**, **QField** and **QGIS**, NMEA from any
@@ -367,7 +367,7 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
   arm cutting to grade). Tested against ArduPilot SITL, the official VDA 5050 schemas, Nav2 and ros2_control.
 - **AgOpenGPS and its boards:** field folders with AB lines and curve tracks (`dirtlathe export`), GPS boards'
   `$PANDA` and `$PAOGI` sentences (`dirtlathe nmea`, `dirtlathe blade`), and both OpenGrade valve boards (`dirtlathe blade`).
-  Dirtlathe speaks their message formats and copies none of their code.
+  dirtlathe speaks their message formats and copies none of their code.
 - **Site sensors:** people from Frigate's cameras and rain from an rtl_433 gauge (`dirtlathe sense`); lidar scans as
   they are written (`dirtlathe terrain --watch`).
 - **Broker:** Mosquitto with TLS, set up by `dirtlathe broker`; tested in CI on Ubuntu's packaged, AppArmor-confined
@@ -397,7 +397,7 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/ui.py`, `dirtlathe/ui.html` | `dirtlathe ui`: the one-page site console and its server |
 | `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from |
 | `dirtlathe/rng.py` | Specified counter-based RNG, reproducible in any language |
-| `dirtlathe/wire.py` | Dirtlathe Wire message builders |
+| `dirtlathe/wire.py` | dirtlathe Wire message builders |
 | `dirtlathe/grid.py`, `dirtlathe/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
 | `dirtlathe/pointcloud.py` | Streaming LAS/LAZ and PCD readers (DJI L2, Livox Mid-360), gridding, ground filter |
 | `dirtlathe/surfaces.py` | IFC 4.3 and GeoTIFF surfaces; GeoJSON, KML and shapefile areas; GeoTIFF and GeoJSON export |
@@ -406,10 +406,10 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/level.py` | `dirtlathe level`: a levelling design (best-fit plane, slope limits, cut/fill balance) from the ground alone |
 | `dirtlathe/swale.py`, `dirtlathe/line.py` | `dirtlathe swale`: a channel that drains, designed along a line; stations and offsets along a line, for tasks that run `along` one |
 | `dirtlathe/runtime/` | Controller over MQTT, simulated world, machines (optionally PyBullet physics) and probe |
-| `dirtlathe/runtime/bridge.py`, `mavlink.py`, `vda5050.py`, `opera.py` | Real vehicles as Dirtlathe machines: one safety loop, three protocols |
+| `dirtlathe/runtime/bridge.py`, `mavlink.py`, `vda5050.py`, `opera.py` | Real vehicles as dirtlathe machines: one safety loop, three protocols |
 | `dirtlathe/runtime/blade.py` | A blade held to the next-pass surface by the bridge, for a machine with nobody aboard |
 | `dirtlathe/runtime/gradebox.py`, `dirtlathe/aog.py` | `dirtlathe blade`: the grade box, its valve calibration, and the AgOpenGPS family's message formats |
-| `dirtlathe/conform.py` | `dirtlathe conform`: the eight checks a machine must pass to be driven by Dirtlathe |
+| `dirtlathe/conform.py` | `dirtlathe conform`: the eight checks a machine must pass to be driven by dirtlathe |
 | `dirtlathe/sensors.py` | `dirtlathe sense`: people from Frigate (placed on the ground by calibrated cameras), rain from rtl_433, as Wire messages |
 | `dirtlathe/tags.py` | People located by phone, Wi-Fi and tracker; matching them with what lidar and cameras see; the Wi-Fi model learnt on site |
 | `dirtlathe/wirelog.py` | MCAP recorder for Wire messages |
@@ -438,12 +438,12 @@ tests against it, and runs lint, type checks and a reproducibility check of the 
 
 ## Status and safety
 
-v0.0.12 is an early draft; the language and wire format will change. Releases are pre-releases on
-[GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](CHANGELOG.md) says what each one changed. **Dirtlathe does not make a
-machine safe.** Machines directed by Dirtlathe need their own certified safety systems and a site risk
+v0.0.13 is an early draft; the language and wire format will change. Releases are pre-releases on
+[GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](CHANGELOG.md) says what each one changed. **dirtlathe does not make a
+machine safe.** Machines directed by dirtlathe need their own certified safety systems and a site risk
 assessment (ISO 17757). The reference simulator is a test tool, not a planner for real equipment.
 
 ## License
 
 Code: [Apache 2.0](LICENSE), which includes an explicit patent grant. Specification: [CC BY 4.0](LICENSE-SPEC).
-If you use Dirtlathe in research, please cite it (see [CITATION.cff](CITATION.cff)).
+If you use dirtlathe in research, please cite it (see [CITATION.cff](CITATION.cff)).

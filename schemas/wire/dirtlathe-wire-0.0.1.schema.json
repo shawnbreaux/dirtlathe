@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.org/dirtlathe/wire/0.0.1/schema.json",
-  "title": "Dirtlathe Wire 0.0.1 messages",
+  "title": "dirtlathe Wire 0.0.1 messages",
   "description": "Positions are in the site CRS (site units). Every other quantity is SI: metres, seconds, m/s, cubic metres.",
   "$defs": {
     "order": {

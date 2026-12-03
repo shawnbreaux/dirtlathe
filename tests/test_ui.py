@@ -62,7 +62,7 @@ class Page:
              host: str | None = None) -> tuple[int, dict]:
         """POST to the page's server: (status, JSON answer, or {} for a plain one)."""
         data = body if isinstance(body, bytes) else json.dumps(body or {}).encode()
-        headers = {"X-Dirtlathe-Token": self.token if token is None else token}
+        headers = {"X-dirtlathe-Token": self.token if token is None else token}
         if host:
             headers["Host"] = host
         req = urllib.request.Request(self.url.rstrip("/") + path, data=data, headers=headers)
@@ -237,7 +237,7 @@ def test_a_simulated_site_runs_on_the_page_with_its_own_broker(tmp_path, mqtt_br
         while time.time() < t_end:
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{mport}/", timeout=2) as r:
-                    assert b"Dirtlathe" in r.read()
+                    assert b"dirtlathe" in r.read()
                 break
             except OSError:
                 time.sleep(0.5)

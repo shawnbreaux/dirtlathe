@@ -38,7 +38,7 @@ for ax, key, label in ((axes[1], "open", "Open loop: one survey, no feedback"),
 fig.colorbar(im, ax=axes[1:], label="ft from design (red high, blue low)", shrink=0.85)
 for ax in axes:
     ax.set_xlabel("ft")
-fig.suptitle("Same Dirtlathe program, same machines, same soil: feedback is what gets the pad to grade", fontsize=12)
+fig.suptitle("Same dirtlathe program, same machines, same soil: feedback is what gets the pad to grade", fontsize=12)
 out = os.path.join(here, "pad_north_compare.png")
 fig.savefig(out, dpi=120)
 print(f"wrote {out}")

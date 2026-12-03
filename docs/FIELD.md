@@ -1,54 +1,54 @@
 # Field tools
 
-Dirtlathe talks to field equipment through files and simple streams, so it works with the tools you already have and does not need anyone's SDK. This page shows what each tool exchanges with Dirtlathe and the commands that do it.
+dirtlathe talks to field equipment through files and simple streams, so it works with the tools you already have and does not need anyone's SDK. This page shows what each tool exchanges with dirtlathe and the commands that do it.
 
 ## Compatibility
 
-| Tool | What it does on the test site | How Dirtlathe connects | Command |
+| Tool | What it does on the test site | How dirtlathe connects | Command |
 |---|---|---|---|
-| **Cat Grade with 3D** (dozers) | Holds the blade to a design surface | Dirtlathe writes the next-pass surface as LandXML; load it by USB or VisionLink | `dirtlathe export --to landxml` |
+| **Cat Grade with 3D** (dozers) | Holds the blade to a design surface | dirtlathe writes the next-pass surface as LandXML; load it by USB or VisionLink | `dirtlathe export --to landxml` |
 | Trimble, Topcon, Leica machine control | Same | LandXML, as above | `dirtlathe export --to landxml` |
-| **OpenGrade3D** | Open-source blade control on a tractor | Dirtlathe writes the next-pass surface as an `.agd` design grid | `dirtlathe export --to agd` |
-| **AgOpenGPS** | Open-source autosteer | Dirtlathe writes a field folder: origin, boundary, exclusion zones, one AB line per work zone, one curve per task that runs `along` a line | `dirtlathe export --to agopengps` |
-| **OpenGrade valve boards** (Nano on USB, Teensy on Ethernet) | Move a blade's hydraulic valve | Dirtlathe is the grade box: it sends the board how far the edge is from the next-pass surface, and can tune the board by measuring the valve | `dirtlathe blade` |
-| **Two-antenna RTK receivers** (Unicore UM982: GGA with `$GNHPR`) | A blade's position, heading and roll, with no board between | Dirtlathe reads both sentences and works the roll out from how the antennas are mounted | `dirtlathe blade --gnss … --heading-offset -90` |
-| **AgOpenGPS GPS boards** (`$PANDA`, `$PAOGI`) | Position, heading and roll | Dirtlathe reads their sentences from serial, TCP or the UDP port they broadcast to | `dirtlathe blade --gnss`, `dirtlathe nmea udp://:9999` |
-| **Emlid Reach RS3** (rover) | Truth surveys | Dirtlathe reads Emlid Flow CSV exports (All columns, PNEZD, PENZD) | `dirtlathe score`, `--ground survey.csv` |
-| Emlid Reach (or any RTK receiver) on a machine | Live position | Dirtlathe reads NMEA GGA (file, stdin, TCP or UDP) and emits Wire `state` messages | `dirtlathe nmea` |
-| **QField** (phone or tablet) or QGIS | Survey points | Dirtlathe reads GeoJSON points | `dirtlathe score`, `--ground points.geojson` |
-| **Livox Mid-360** on a mast | Overhead scans | Record with livox_ros_driver2 and save PCD (or LAS); Dirtlathe grids each scan as it is written | `dirtlathe terrain --watch`, `--ground scan.pcd` |
-| IP cameras with **Frigate** | Sees people on the site; calibrated to the ground, says where each one stands | Dirtlathe reads Frigate's MQTT messages | `dirtlathe sense --areas` |
-| Phones with **OwnTracks** | Each person's GPS position | Dirtlathe reads OwnTracks' MQTT messages | `dirtlathe sense --tags` |
-| Wi-Fi access points (**OpenWrt**, others) | Which phones are on the site, and near which access point | Dirtlathe reads hostapd's client table, or single signal readings | `dirtlathe sense --tags`, `dirtlathe wifi-fit` |
-| **Meshtastic** trackers | A person's position where there is no phone signal | Dirtlathe reads the gateway's JSON over MQTT | `dirtlathe sense --tags` |
-| **USGS 3DEP**, OpenDroneMap, any DEM | The ground of a field | Dirtlathe reads the GeoTIFF | `dirtlathe level`, `--ground dem.tif` |
-| **Google Earth**, FSA field boundaries, **farmOS** | The field's boundary, or the line of a swale | Dirtlathe reads KML, KMZ, shapefile, GeoJSON | `dirtlathe level --boundary`, `dirtlathe swale --line` |
-| Wireless rain gauge with **rtl_433** | Rain rate | Dirtlathe reads rtl_433's MQTT events | `dirtlathe sense --rain` |
-| **DJI Zenmuse L2** | Drone scans | Process in DJI Terra, export LAS; Dirtlathe grids it | `dirtlathe terrain`, `--ground scan.las` |
+| **OpenGrade3D** | Open-source blade control on a tractor | dirtlathe writes the next-pass surface as an `.agd` design grid | `dirtlathe export --to agd` |
+| **AgOpenGPS** | Open-source autosteer | dirtlathe writes a field folder: origin, boundary, exclusion zones, one AB line per work zone, one curve per task that runs `along` a line | `dirtlathe export --to agopengps` |
+| **OpenGrade valve boards** (Nano on USB, Teensy on Ethernet) | Move a blade's hydraulic valve | dirtlathe is the grade box: it sends the board how far the edge is from the next-pass surface, and can tune the board by measuring the valve | `dirtlathe blade` |
+| **Two-antenna RTK receivers** (Unicore UM982: GGA with `$GNHPR`) | A blade's position, heading and roll, with no board between | dirtlathe reads both sentences and works the roll out from how the antennas are mounted | `dirtlathe blade --gnss … --heading-offset -90` |
+| **AgOpenGPS GPS boards** (`$PANDA`, `$PAOGI`) | Position, heading and roll | dirtlathe reads their sentences from serial, TCP or the UDP port they broadcast to | `dirtlathe blade --gnss`, `dirtlathe nmea udp://:9999` |
+| **Emlid Reach RS3** (rover) | Truth surveys | dirtlathe reads Emlid Flow CSV exports (All columns, PNEZD, PENZD) | `dirtlathe score`, `--ground survey.csv` |
+| Emlid Reach (or any RTK receiver) on a machine | Live position | dirtlathe reads NMEA GGA (file, stdin, TCP or UDP) and emits Wire `state` messages | `dirtlathe nmea` |
+| **QField** (phone or tablet) or QGIS | Survey points | dirtlathe reads GeoJSON points | `dirtlathe score`, `--ground points.geojson` |
+| **Livox Mid-360** on a mast | Overhead scans | Record with livox_ros_driver2 and save PCD (or LAS); dirtlathe grids each scan as it is written | `dirtlathe terrain --watch`, `--ground scan.pcd` |
+| IP cameras with **Frigate** | Sees people on the site; calibrated to the ground, says where each one stands | dirtlathe reads Frigate's MQTT messages | `dirtlathe sense --areas` |
+| Phones with **OwnTracks** | Each person's GPS position | dirtlathe reads OwnTracks' MQTT messages | `dirtlathe sense --tags` |
+| Wi-Fi access points (**OpenWrt**, others) | Which phones are on the site, and near which access point | dirtlathe reads hostapd's client table, or single signal readings | `dirtlathe sense --tags`, `dirtlathe wifi-fit` |
+| **Meshtastic** trackers | A person's position where there is no phone signal | dirtlathe reads the gateway's JSON over MQTT | `dirtlathe sense --tags` |
+| **USGS 3DEP**, OpenDroneMap, any DEM | The ground of a field | dirtlathe reads the GeoTIFF | `dirtlathe level`, `--ground dem.tif` |
+| **Google Earth**, FSA field boundaries, **farmOS** | The field's boundary, or the line of a swale | dirtlathe reads KML, KMZ, shapefile, GeoJSON | `dirtlathe level --boundary`, `dirtlathe swale --line` |
+| Wireless rain gauge with **rtl_433** | Rain rate | dirtlathe reads rtl_433's MQTT events | `dirtlathe sense --rain` |
+| **DJI Zenmuse L2** | Drone scans | Process in DJI Terra, export LAS; dirtlathe grids it | `dirtlathe terrain`, `--ground scan.las` |
 | Any lidar or photogrammetry tool | Scans | LAS 1.0–1.4 (uncompressed), PCD, or x y z text | same |
 
-### What Dirtlathe cannot connect to
+### What dirtlathe cannot connect to
 
-These have no public interface that third-party software can use to command the machine, so Dirtlathe can only feed them design files:
+These have no public interface that third-party software can use to command the machine, so dirtlathe can only feed them design files:
 
-- **Cat Command** (remote control). It is a closed radio link between Cat's console or station and the machine. Dirtlathe cannot send it steering commands.
-- **Teleo** retrofit kits are closed. **Bluelight** kits (rollers and haul trucks) are closed too, but its maker says it will write an integration and an API for a customer. Dirtlathe Wire and `dirtlathe conform` are what to hand them.
+- **Cat Command** (remote control). It is a closed radio link between Cat's console or station and the machine. dirtlathe cannot send it steering commands.
+- **Teleo** retrofit kits are closed. **Bluelight** kits (rollers and haul trucks) are closed too, but its maker says it will write an integration and an API for a customer. dirtlathe Wire and `dirtlathe conform` are what to hand them.
 - **Bobcat** remote control (the radio kit and the MaxControl iPhone app) and the handsets of remote trench rollers. Built to run with nobody aboard, and closed.
-- **DJI flight control.** Fly with DJI's own apps; Dirtlathe only reads the scans.
-- **Livox SDK2 live stream.** Dirtlathe reads recordings (PCD/LAS), not the live UDP stream. `dirtlathe terrain --watch` publishes each recording as soon as it is written.
+- **DJI flight control.** Fly with DJI's own apps; dirtlathe only reads the scans.
+- **Livox SDK2 live stream.** dirtlathe reads recordings (PCD/LAS), not the live UDP stream. `dirtlathe terrain --watch` publishes each recording as soon as it is written.
 - **Cat VisionLink API.** It carries machine hours, location and fuel (ISO 15143-3), not control. A reader is possible later; it isn't needed for grading.
 
 ## Connecting a machine
 
-Dirtlathe drives any machine that is open to being driven. There are four ways in, and a test that tells you whether
+dirtlathe drives any machine that is open to being driven. There are four ways in, and a test that tells you whether
 a machine is through.
 
-| The machine has | Use | What Dirtlathe needs from it |
+| The machine has | Use | What dirtlathe needs from it |
 |---|---|---|
 | An **ArduPilot** (or other MAVLink) autopilot | `dirtlathe mavlink` | Position, missions, HOLD and AUTO. With `--blade-servo`, one servo output for the blade |
 | **ROS 2 with Nav2** | `dirtlathe nav2` | A `navigate_through_poses` action, odometry, a `map` frame |
 | A **VDA 5050** interface (factory and yard robots) | `dirtlathe vda5050` | VDA 5050 3.0 over MQTT |
-| Its **own controller**, by you or its maker | Speak Dirtlathe Wire directly | JSON over MQTT, as [SPEC.md](../SPEC.md) and the JSON Schema define it |
+| Its **own controller**, by you or its maker | Speak dirtlathe Wire directly | JSON over MQTT, as [SPEC.md](../SPEC.md) and the JSON Schema define it |
 
 The fourth is the general one. A machine subscribes to its orders, reports its state four times a second, and
 obeys the stops. The reference is `dirtlathe/runtime/machine.py`, a few hundred lines.
@@ -64,7 +64,7 @@ well-formed state at least once a second, reports itself ready, works an order a
 runs an order twice, stops within 2 s of a stop and goes on after a resume, stops by itself within 5 s when the
 controller falls silent, and stops on the e-stop without restarting when it is released. **The machine drives
 short passes across the window, so clear the area**, and run it with no other controller on the broker. Any
-maker can run it against their own machine; passing it is what "works with Dirtlathe" means.
+maker can run it against their own machine; passing it is what "works with dirtlathe" means.
 
 ### A blade with nobody aboard
 
@@ -126,7 +126,7 @@ dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --orig
 
 | Part | Which | Link |
 |---|---|---|
-| Valve board | OpenGrade's Nano board (USB) | `--valve serial:PORT` (needs pyserial: `pip install -e ".[serial]"` in a clone of Dirtlathe) |
+| Valve board | OpenGrade's Nano board (USB) | `--valve serial:PORT` (needs pyserial: `pip install -e ".[serial]"` in a clone of dirtlathe) |
 | Valve board | OpenGrade3D's Teensy board (Ethernet), with the blade's antennas on it | `--valve udp://ADDRESS --gnss board` |
 | Blade antenna | Any AgOpenGPS GPS board (`$PANDA`, `$PAOGI`), or any receiver that sends GGA | `--gnss serial:PORT`, `tcp://HOST:PORT`, `udp://:PORT` or `udp://SENDER:PORT` |
 | Blade antennas, two | A two-antenna receiver with no board, such as a Unicore UM982: GGA and its own `$GNHPR` | The same links, with `--heading-offset -90` or `90` |
@@ -172,7 +172,7 @@ Nano on the tilt.
   line from its first antenna to its second: that line's heading, and how steeply it rises. Set the receiver to
   send both ten times a second. `--heading-offset` says how the antennas are mounted: `-90` with the second
   antenna to the right of the first (looking the way the machine travels), `90` with it to the left. From that
-  Dirtlathe knows the direction of travel and which way round the roll is. With one antenna behind the other the
+  dirtlathe knows the direction of travel and which way round the roll is. With one antenna behind the other the
   sentence gives a heading but no roll. Only an RTK-fixed attitude is used.
 - **An AgOpenGPS two-antenna board**, which sends `$PAOGI` with heading and roll in it.
 - **OpenGrade3D's Teensy valve board** (`--gnss board`), which reads the same `$GNHPR` itself.
@@ -203,14 +203,14 @@ with `--zero` given an elevation a foot too low.
 
 Checked in November 2026. "Open" means outside software can command it without the maker's private agreement.
 
-| Machine | Nobody aboard? | Open to Dirtlathe? | Way in |
+| Machine | Nobody aboard? | Open to dirtlathe? | Way in |
 |---|---|---|---|
 | A hydrostatic two-lever machine with an ArduPilot and servos on its levers (the zero-turn mower conversions of the ArduPilot community) | Yes | Yes | `dirtlathe mavlink` |
 | **Amiga** robots (farm-ng, now Bonsai Robotics) | Yes | Yes: a published SDK and API | Its SDK or ROS bridge; `dirtlathe nav2` once Nav2 runs on it |
 | **AgileX Bunker Pro** tracked chassis | Yes | Yes: CAN protocol, open-source ROS 2 driver | `dirtlathe nav2` |
 | OPERA machines (PWRI, Japan) | Yes | Yes | `dirtlathe opera` |
-| Cat soil compactor with a **Bluelight** kit | Yes | On request: its maker says it will write an integration and an API | Their API to Dirtlathe Wire |
-| Dozers with the **Polymath Robotics** and Hard-Line kit | Yes | A commercial SDK and API | Their API to Dirtlathe Wire |
+| Cat soil compactor with a **Bluelight** kit | Yes | On request: its maker says it will write an integration and an API | Their API to dirtlathe Wire |
+| Dozers with the **Polymath Robotics** and Hard-Line kit | Yes | A commercial SDK and API | Their API to dirtlathe Wire |
 | **Bobcat** loaders with the Radio Remote Control kit or MaxControl | Yes | No: a closed radio link and an iPhone app | None |
 | **Cat Command**, **Teleo** | Yes | No | None |
 | Remote trench rollers (Wacker Neuson RTLx-SC3, Bomag BMP 8500) | Yes | No: an infrared or radio handset | None |
@@ -221,7 +221,7 @@ aboard are closed, except where a kit maker opens an API.
 
 ## Placing the site on the earth
 
-Dirtlathe programs use site-local coordinates. Every field command takes the same options to tie them to real coordinates:
+dirtlathe programs use site-local coordinates. Every field command takes the same options to tie them to real coordinates:
 
 | Option | Meaning |
 |---|---|
@@ -239,7 +239,7 @@ Latitude and longitude use the same local tangent plane as AgOpenGPS, so an AgOp
 
 ## The closed loop with a grade-control system
 
-A grade-control system holds the blade to whatever surface it has loaded. Dirtlathe closes the loop around it by computing what the *next* pass should leave, from the latest measured ground:
+A grade-control system holds the blade to whatever surface it has loaded. dirtlathe closes the loop around it by computing what the *next* pass should leave, from the latest measured ground:
 
 ```
 dirtlathe export site.dirt --to landxml -o next.xml --ground scan.las --world-origin 600000,3812000
@@ -438,7 +438,7 @@ measured ground still says how deep each pass cuts and when the swale is done.
   terrace.
 
 For AgOpenGPS, `dirtlathe export --to agopengps` writes the line as a curve track. AgOpenGPS lays its passes one
-implement width apart on both sides of a curve, which are the lanes Dirtlathe plans for a tool of that width.
+implement width apart on both sides of a curve, which are the lanes dirtlathe plans for a tool of that width.
 
 ## Commands
 
@@ -478,7 +478,7 @@ Reading and gridding stream in chunks of 250,000 points, so memory stays near 25
 
 ## File formats
 
-Formats were taken from each tool's own source code, and the tests parse Dirtlathe's output with line-for-line restatements of those parsers:
+Formats were taken from each tool's own source code, and the tests parse dirtlathe's output with line-for-line restatements of those parsers:
 
 - **AgOpenGPS** (`github.com/agopengps-official/AgOpenGPS`): `Field.txt` (`StartFix` origin), `Boundary.txt` (outer ring, then exclusion zones as inner rings; easting, northing, heading in radians), `TrackLines.txt` (AB tracks, mode 2; curve tracks, mode 4, written as AgOpenGPS writes a curve drawn on its own map: points at most a metre apart, a straight tail of 99 one-metre points at each end, each point's heading from its two neighbours).
 - **OpenGrade3D** (`github.com/Pat-I/OpenGrade3D`): `.agd` rows `lat,lon,existing,proposed,cutfill,code` with codes `MB` (master benchmark), `2PER` (perimeter) and `3GRD` (grid). Heights are metres. `cutfill` is proposed minus existing (positive = fill); OpenGrade3D steers on the proposed height. A blank proposed height means "no design here". The grid is thinned to about 1 m spacing, as OpenGrade3D recommends.

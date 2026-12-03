@@ -242,7 +242,7 @@ def level(ground: str, out: str, surface: str | None = None, boundary: str | Non
           cut_fill: float = CUT_FILL, edge: str | None = None, fleet: str | None = None,
           tolerance: str | None = None, max_cells: int = 40_000, name: str | None = None,
           compaction: bool = False) -> dict:
-    """Design a levelled field from `ground` and write the Dirtlathe program for it to `out`. Returns a summary.
+    """Design a levelled field from `ground` and write the dirtlathe program for it to `out`. Returns a summary.
 
     Slopes are in percent. `edge` is a width such as "20 ft". The design and (for a raster ground) the ground
     are written as LandXML next to `out`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a whole simulated Dirtlathe site as on a real one, and watch what each process does to the computer.
+"""Run a whole simulated dirtlathe site as on a real one, and watch what each process does to the computer.
 
 A broker, `dirtlathe simulate-site` (world, lidar probe, one process per machine), `dirtlathe run` (the controller) and
 `dirtlathe monitor` (dashboard, metrics, MCAP log) are started as separate processes. While the job runs, every

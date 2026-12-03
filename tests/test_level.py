@@ -368,7 +368,7 @@ def test_area_files_in_a_program_may_be_shapefiles_but_not_kml(tmp_path):
 
 
 def test_a_fleet_without_dozers_gets_its_tasks_by_capability(tmp_path, capsys):
-    """A tractor-drawn scraper and a land plane (a grader, to Dirtlathe) do a farm's levelling. The tasks are then
+    """A tractor-drawn scraper and a land plane (a grader, to dirtlathe) do a farm's levelling. The tasks are then
     given by capability, the stale rule follows the fleet's own probe, and the job still finishes. A pad is
     levelled with compaction on request."""
     _ground(tmp_path / "ground.xml")

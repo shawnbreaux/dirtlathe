@@ -1,13 +1,13 @@
-"""A VDA 5050 3.0 mobile robot as a Dirtlathe machine.
+"""A VDA 5050 3.0 mobile robot as a dirtlathe machine.
 
 `dirtlathe vda5050` plays the fleet-control side of VDA 5050 for one robot, on
 `<interface>/v3/<manufacturer>/<serialNumber>/{order,instantActions,state,connection}`.
 Positions are metres and radians on the map whose `mapId` is the site name,
 with the same axes as the site grid.
 
-* A Dirtlathe order becomes a VDA order: one node per path point, edges with the
+* A dirtlathe order becomes a VDA order: one node per path point, edges with the
   order's `maximumSpeed`, and the work as a `dirtlathe.<op>` action (blocking type
-  NONE) on the work edge, its parameters carrying the Dirtlathe order id, op,
+  NONE) on the work edge, its parameters carrying the dirtlathe order id, op,
   window and limits, so a robot's own tool control can run it.
 * Pause → `startPause`, resume → `stopPause`, e-stop → `cancelOrder` plus
   `startPause`. VDA 5050 has no remote e-stop; a robot's own e-stop shows in
@@ -171,7 +171,7 @@ class Robot:
 
 def vda_order(msg, order: dict, path: list[tuple[float, float]], map_id: str, u: float,
               max_speed_ms: float | None) -> dict:
-    """A Dirtlathe order and its path (site units) as a VDA 5050 order (metres). Node 0 is where the robot is;
+    """A dirtlathe order and its path (site units) as a VDA 5050 order (metres). Node 0 is where the robot is;
     the work is an action on the first edge that crosses the work window."""
     nodes = [{"nodeId": f"{order['orderId']}-n{i}", "sequenceId": 2 * i, "released": True,
               "nodePosition": {"x": round(x * u, 4), "y": round(y * u, 4), "mapId": map_id}, "actions": []}
@@ -198,7 +198,7 @@ def vda_order(msg, order: dict, path: list[tuple[float, float]], map_id: str, u:
 
 def run_vda5050(model: Model, name: str, broker: str, manufacturer: str, serial: str,
                 interface: str = "uagv", sim_world: bool = False, max_wall_s: float | None = None):
-    """Bridge one VDA 5050 robot as Dirtlathe machine `name` (see `bridge.run_bridge`)."""
+    """Bridge one VDA 5050 robot as dirtlathe machine `name` (see `bridge.run_bridge`)."""
     u = Quantity(1, model.site.get("units", "ft")).si
     robot = Robot(broker, manufacturer, serial, model.site["name"], u, interface)
     return run_bridge(model, name, broker, robot, sim_world, max_wall_s)

@@ -1,4 +1,4 @@
-"""Vehicle bridges: VDA 5050 3.0 robots and MAVLink (ArduPilot Rover) vehicles as Dirtlathe machines.
+"""Vehicle bridges: VDA 5050 3.0 robots and MAVLink (ArduPilot Rover) vehicles as dirtlathe machines.
 
 The VDA 5050 robot here is a small protocol-faithful stand-in. Every message the
 bridge sends it is checked against the official VDA 5050 3.0 JSON schemas
@@ -166,7 +166,7 @@ class VdaRobot(threading.Thread):
 
 
 class Controller:
-    """Plays the Dirtlathe controller's part of the Wire: heartbeats, orders, actions, e-stop."""
+    """Plays the dirtlathe controller's part of the Wire: heartbeats, orders, actions, e-stop."""
 
     def __init__(self, broker, site, machine):
         """Connect, listen to the machine's state and start the heartbeat."""
@@ -222,12 +222,12 @@ class Controller:
 
 
 def dirtlathe_order(site, machine, oid, window, speed=None):
-    """A Dirtlathe cut order over `window`, optionally with a speed limit (m/s)."""
+    """A dirtlathe cut order over `window`, optionally with a speed limit (m/s)."""
     return wire.order(site, machine, 1, oid, 0, "cut", "cut", window, {}, {"maxSpeed": speed} if speed else {})
 
 
 def test_vda_order_matches_the_schema(model):
-    """A Dirtlathe order converts to a valid VDA 5050 order: even sequence numbers on nodes, odd on edges, positions in
+    """A dirtlathe order converts to a valid VDA 5050 order: even sequence numbers on nodes, odd on edges, positions in
     metres, and the work as an action on the work edge. A one-point path puts the action on the node.
     """
     v = schemas()
@@ -249,7 +249,7 @@ def test_vda5050_robot_runs_dirtlathe_orders(model, mqtt_broker, monkeypatch):
     """The VDA 5050 bridge from end to end against the stand-in robot.
 
     In order: an order is driven and reported done; a robot that ignores an order fails it instead of hanging; stop
-    pauses and resume continues; the robot's own e-stop holds the Dirtlathe machine; the site e-stop cancels the order
+    pauses and resume continues; the robot's own e-stop holds the dirtlathe machine; the site e-stop cancels the order
     on the robot; a dropped robot link is reported. Every message in both directions must be valid VDA 5050.
     """
     monkeypatch.setattr("dirtlathe.runtime.vda5050.ORDER_ACK_S", 2.0)
@@ -504,7 +504,7 @@ STR2STR = os.environ.get("STR2STR") or shutil.which("str2str") or next(
 @pytest.mark.skipif(STR2STR is None, reason="needs RTKLIB str2str (STR2STR)")
 def test_rtklib_stream_to_wire(model, mqtt_broker, tmp_path):
     """GNSS positions flow from a receiver, through RTKLIB's `str2str` relay, into `dirtlathe nmea`, and out as
-    Dirtlathe Wire state.
+    dirtlathe Wire state.
 
     The receiver here is a socket sending NMEA GGA sentences for eight known points; the positions that arrive must
     match within 0.05 ft.

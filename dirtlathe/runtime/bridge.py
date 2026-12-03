@@ -1,6 +1,6 @@
-"""The part every vehicle bridge shares: Dirtlathe Wire in, a vehicle protocol out.
+"""The part every vehicle bridge shares: dirtlathe Wire in, a vehicle protocol out.
 
-A bridge makes a real (or protocol-simulated) vehicle a Dirtlathe machine. This
+A bridge makes a real (or protocol-simulated) vehicle a dirtlathe machine. This
 loop owns the Wire side and the safety rules, so they are the same for every
 protocol and the same as the simulated machines:
 

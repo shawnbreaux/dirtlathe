@@ -41,7 +41,7 @@ def test_tin_errors(tmp_path):
 
 
 def _validate(kind, payload):
-    """Check a message against one definition in the published Dirtlathe Wire JSON Schema."""
+    """Check a message against one definition in the published dirtlathe Wire JSON Schema."""
     jsonschema = pytest.importorskip("jsonschema")
     with open(SCHEMA, encoding="utf-8") as f:
         defs = json.load(f)["$defs"]

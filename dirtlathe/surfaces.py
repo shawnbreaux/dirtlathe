@@ -111,13 +111,13 @@ def raster_crs(path: str) -> str | None:
         return src.crs.to_string() if src.crs else None
 
 
-# The names GDAL gives a projected CRS's length unit, to Dirtlathe's.
+# The names GDAL gives a projected CRS's length unit, to dirtlathe's.
 RASTER_UNITS = {"metre": "m", "meter": "m", "m": "m", "us survey foot": "usft", "foot_us": "usft", "foot": "ft"}
 
 
 def raster_info(path: str) -> dict:
     """What an elevation raster says about itself: `crs` (string or None), `epsg` (or None), `geographic` (its
-    coordinates are longitude and latitude), `unit` of a projected CRS in Dirtlathe's names (or None), `bounds`
+    coordinates are longitude and latitude), `unit` of a projected CRS in dirtlathe's names (or None), `bounds`
     (west, south, east, north) and `res` (the larger side of a pixel), both in its own coordinates."""
     try:
         import rasterio

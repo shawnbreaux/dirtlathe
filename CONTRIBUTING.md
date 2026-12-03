@@ -1,6 +1,6 @@
-# Contributing to Dirtlathe
+# Contributing to dirtlathe
 
-Thanks for helping. Dirtlathe aims to be small, correct and easy to review, so changes are judged on those terms.
+Thanks for helping. dirtlathe aims to be small, correct and easy to review, so changes are judged on those terms.
 
 ## Ground rules
 
@@ -17,7 +17,7 @@ Thanks for helping. Dirtlathe aims to be small, correct and easy to review, so c
 - **Code is written to be read by people outside the project.** Every module, class and function has
   a docstring that says what it is for; units are stated; trade terms (bank volume, lift, windrow)
   are explained where they first appear. Comments say why, not what.
-- **Safety-relevant changes** (rules, holds, Dirtlathe Wire stop and heartbeat semantics) need a second
+- **Safety-relevant changes** (rules, holds, dirtlathe Wire stop and heartbeat semantics) need a second
   reviewer and must never weaken an existing guarantee.
 
 ## Before you open a pull request
