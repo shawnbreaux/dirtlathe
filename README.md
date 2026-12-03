@@ -49,9 +49,8 @@ replan drift { when deviation() > 0.15 ft }
 
 ## Quick start
 
-Dirtlathe is not on PyPI. Install it from a clone, or straight from GitHub with
-`pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`. The package named `dirtlathe` on PyPI is a
-different project.
+Dirtlathe is not on PyPI yet. Install it from a clone, or straight from GitHub with
+`pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`.
 
 ```bash
 git clone https://github.com/shawnbreaux/dirtlathe && cd dirtlathe
@@ -63,6 +62,29 @@ dirtlathe compile examples/pad_north.dirt -o plan.json    # execution manifest a
 dirtlathe sim     examples/pad_north.dirt --wire messages.jsonl --plot result.png
 dirtlathe sim     examples/pad_north.dirt --open-loop     # same program, one survey, no feedback
 ```
+
+## One page for the whole site
+
+```bash
+pip install -e ".[all]"
+dirtlathe ui                               # opens http://127.0.0.1:8090/ in the browser
+```
+
+Everything on one screen, served from your own computer:
+
+- **Import.** Drop the files that came with the job onto the page: the `.dirt` program and the surface files it
+  names, a `.zip` of them, or only a grading LandXML (a program is planned from it). The page lists any file the
+  program names that has not been dropped yet; drop it and the site turns ready.
+- **Check.** Errors with their line, and what the program does in plain English.
+- **Simulate.** The job run in the simulator, with the result and a before-and-after picture of the ground.
+- **Run.** *Simulated site* runs the job on simulated machines and shows it on the live map; it starts its own
+  broker if none is running. *Real machines* starts the controller on the site's broker; it asks for a second press.
+- **E-stop, Release, Resume** are always at the top of the page. **Fill delivered** books what the trucks tipped
+  at a stockpile.
+
+Each site is kept in its own folder under `~/dirtlathe-sites`. The page answers only this computer and only
+itself: another web site open in the browser cannot press its buttons. Its e-stop is the same software stop as
+`dirtlathe estop` and does not replace the hard-wired stop on each machine.
 
 ## What the simulation shows
 
@@ -107,6 +129,7 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe terrain` | Grid a lidar scan onto the site; publish scans as they are written (`--watch`), with the person-sized things in them (`--objects`) |
 | `dirtlathe sense` | People from Frigate cameras, from their phones and trackers, and the two matched; rain from an rtl_433 gauge |
 | `dirtlathe wifi-fit` | Measure a site's Wi-Fi signal model from a walk, for locating phones |
+| `dirtlathe ui` | The whole site on one local web page: import, check, simulate, run, live map, e-stop, fill |
 | `dirtlathe estop`, `resume` | Press or release the site e-stop; restart machines after a stop |
 | `dirtlathe deliver` | Tell the controller that fill has been tipped at a stockpile, or how much the stockpile holds now |
 | `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
@@ -371,6 +394,7 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/compiler.py` | JSON manifest and plain-English explanation |
 | `dirtlathe/landxml.py` | LandXML TIN reader/writer and rasterizer |
 | `dirtlathe/sim.py` | Closed-loop reference simulator with a volume ledger |
+| `dirtlathe/ui.py`, `dirtlathe/ui.html` | `dirtlathe ui`: the one-page site console and its server |
 | `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from |
 | `dirtlathe/rng.py` | Specified counter-based RNG, reproducible in any language |
 | `dirtlathe/wire.py` | Dirtlathe Wire message builders |
@@ -396,13 +420,13 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/monitor.py`, `dirtlathe/monitor.html` | Live dashboard and replay pages |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 315 tests: language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 325 tests: the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 315 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 325 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe

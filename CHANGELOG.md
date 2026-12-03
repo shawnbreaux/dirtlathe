@@ -6,6 +6,14 @@ before 1.0 any minor release may change the language.
 ## [Unreleased]
 
 Added
+- **`dirtlathe ui`: the whole site on one page.** A local web page for everything the commands do one at a time.
+  Drop a job's files on it (a `.dirt` program and its surfaces, a `.zip`, or a grading LandXML alone, which is
+  planned into a program); it shows the errors, the files still missing and what the program does. From the same
+  page: simulate with the result and a before-and-after picture; run a simulated site (starting its own Mosquitto
+  if none answers) or the real machines (two presses), with the live map in the page; e-stop, release and resume
+  in the header; book fill deliveries. It listens on 127.0.0.1 only; every change needs the token the page was
+  served with and a Host header naming this computer, so another web site cannot press its buttons. Zips may not
+  write outside their site's folder or hold links. Stopping a run, or `dirtlathe ui` itself, ends every child.
 - **Fill the program does not ask for is placed anyway.** When a site is set up, a fill or finish zone that lies
   under design by more than finishing makes up (deeper than 0.3 ft, 5 m³ or more), and that no fill task covers,
   gets a `fill_<zone>` task: any machine that can spread, loaded at the stockpiles, after the cuts that feed the
@@ -54,8 +62,8 @@ Changed
 
 Fixed
 - **Install lines that could not be followed.** The README, the field guide and two error messages said
-  `pip install "dirtlathe[...]"` or `pip install dirtlathe[run]`. Dirtlathe is not on PyPI, and the name `dirtlathe` there
-  belongs to another project. They now give the lines that work: `pip install -e ".[extra]"` in a clone, or
+  `pip install "dirtlathe[...]"` or `pip install dirtlathe[run]`. Dirtlathe is not on PyPI (the old name `loam` there
+  belongs to another project). They now give the lines that work: `pip install -e ".[extra]"` in a clone, or
   `pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`. A test keeps it so.
 
 ## [0.0.11] - 2026-11-28

@@ -42,7 +42,7 @@ dirtlathe = "dirtlathe.cli:main"
 packages = ["dirtlathe", "dirtlathe.runtime"]
 
 [tool.setuptools.package-data]
-dirtlathe = ["monitor.html"]
+dirtlathe = ["monitor.html", "ui.html"]
 
 [tool.pytest.ini_options]
 markers = ["slow: runs the simulator"]

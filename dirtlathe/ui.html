@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--
+  The Dirtlathe page: one screen for a whole site. Served by `dirtlathe ui` (see dirtlathe/ui.py), which writes its
+  token into the page; no libraries and no requests except to that server and to the live map it starts.
+
+  Left: import, the program's check, the run controls, fill deliveries, the log. Right: the live map of a run, or the
+  result of the last simulation. The e-stop sits in the header and is always on screen.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dirtlathe</title>
+<style>
+:root {
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e2e2de; --text-primary: #191919; --text-secondary: #666666;
+  --accent: #257de0; --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --drop: #eef4fc;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --surface-0: #111111; --surface-1: #191919; --line: #2c2c2c; --text-primary: #efefef;
+          --text-secondary: #9c9c9c; --accent: #338ced; --drop: #16212e; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+       background: var(--surface-0); color: var(--text-primary); display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; background: var(--surface-1);
+         border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0 6px 0 0; }
+header .grow { flex: 1; }
+select, input { font: inherit; color: inherit; background: var(--surface-1); border: 1px solid var(--line);
+                border-radius: 8px; padding: 7px 9px; }
+button { font: inherit; font-weight: 600; border-radius: 8px; padding: 9px 14px; cursor: pointer;
+         border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary); }
+button:hover:not(:disabled) { border-color: var(--text-secondary); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { background: var(--critical); border-color: var(--critical); color: #fff; }
+#estop { font-size: 17px; padding: 11px 22px; letter-spacing: .03em; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
+        font-size: 13px; font-weight: 600; border: 1px solid var(--line); white-space: nowrap; }
+.chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--text-secondary); }
+.chip.good i { background: var(--good); } .chip.warn i { background: var(--warning); }
+.chip.bad i { background: var(--critical); }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 14px;
+       padding: 14px 18px; }
+@media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+#side { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.card h2 { font-size: 12px; margin: 0 0 10px; color: var(--text-secondary); text-transform: uppercase;
+           letter-spacing: .05em; }
+#drop { border: 2px dashed var(--line); border-radius: 12px; padding: 26px 14px; text-align: center;
+        cursor: pointer; transition: background .15s, border-color .15s; }
+#drop.over { background: var(--drop); border-color: var(--accent); }
+#drop b { display: block; font-size: 16px; margin-bottom: 4px; }
+#drop span { color: var(--text-secondary); font-size: 13px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row + .row { margin-top: 8px; }
+.muted { color: var(--text-secondary); font-size: 13px; }
+ul.msgs { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+ul.msgs li.error { color: var(--critical); }
+details summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); margin-top: 8px; }
+pre { white-space: pre-wrap; font-size: 12.5px; margin: 8px 0 0; }
+#log { height: 190px; overflow-y: auto; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+       white-space: pre-wrap; color: var(--text-secondary); }
+#view { position: relative; min-height: 420px; background: var(--surface-1); border: 1px solid var(--line);
+        border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; }
+#view iframe { border: 0; flex: 1; width: 100%; }
+#result { padding: 18px 22px; overflow-y: auto; }
+#result img { max-width: 100%; border-radius: 8px; margin-top: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.kpi { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.kpi .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.kpi .l { font-size: 12px; color: var(--text-secondary); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 10px 16px;
+         border-radius: 10px; background: var(--text-primary); color: var(--surface-0); font-size: 14px;
+         display: none; max-width: 80vw; z-index: 5; }
+.empty { margin: auto; text-align: center; color: var(--text-secondary); padding: 40px; }
+.empty b { display: block; color: var(--text-primary); font-size: 18px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dirtlathe</h1>
+  <select id="sites" aria-label="Site"></select>
+  <span class="chip" id="brokerChip"><i></i><span>broker</span></span>
+  <span class="chip" id="runChip"><i></i><span>idle</span></span>
+  <span class="grow"></span>
+  <button id="resume" title="Restart machines after a stop or a released e-stop">Resume</button>
+  <button id="release" title="Release the e-stop; machines stay stopped until Resume">Release</button>
+  <button id="estop" class="danger" title="Stop every machine at once">E-STOP</button>
+</header>
+
+<main>
+  <section id="side">
+    <div class="card">
+      <h2>Import</h2>
+      <div id="drop" tabindex="0" role="button" aria-label="Import files">
+        <b>Drop the site's files here</b>
+        <span>a .dirt program with its surface files, a .zip, or a grading LandXML on its own.<br>
+        Or click to choose them.</span>
+      </div>
+      <input type="file" id="pick" multiple hidden>
+    </div>
+
+    <div class="card" id="progCard">
+      <h2>Program</h2>
+      <div id="prog" class="muted">No site yet. Import one above.</div>
+    </div>
+
+    <div class="card">
+      <h2>Run</h2>
+      <div class="row">
+        <button id="simulate" class="primary" title="Run the job in the simulator here, then show the result">Simulate</button>
+        <button id="runSim" title="A simulated site: world, lidar and machines as separate processes, on the live map">Simulated site</button>
+        <button id="runReal" title="Drive the real machines on the site's broker">Real machines</button>
+        <button id="stop">Stop run</button>
+      </div>
+      <p class="muted" id="runNote" style="margin:10px 0 0"></p>
+    </div>
+
+    <div class="card" id="fillCard">
+      <h2>Fill delivered</h2>
+      <div class="row">
+        <select id="pile" aria-label="Stockpile"></select>
+        <input id="vol" type="number" min="0" step="any" placeholder="amount" style="width:100px" aria-label="Amount">
+        <select id="unit" aria-label="Unit"><option>yd3</option><option>m3</option><option>ft3</option></select>
+      </div>
+      <div class="row">
+        <label class="muted"><input type="checkbox" id="loose" checked> loose (truck count)</label>
+        <label class="muted"><input type="checkbox" id="total"> new total</label>
+        <span class="grow"></span>
+        <button id="deliver">Book it</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Log</h2>
+      <div id="log"></div>
+    </div>
+  </section>
+
+  <section id="view">
+    <div class="empty" id="empty"><b>Nothing running</b>Import a site, then Simulate or start a run.</div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+let S = null, logAfter = 0, viewKind = "", confirmReal = 0, busy = false;
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+function toast(msg, ms = 4000) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), ms);
+}
+
+// Every change goes through here: the token proves the request comes from this page.
+async function post(path, body, raw = false) {
+  const r = await fetch(path, {method: "POST", body: raw ? body : JSON.stringify(body || {}),
+                               headers: {"X-Dirtlathe-Token": TOKEN}});
+  const j = await r.json().catch(() => ({error: `HTTP ${r.status}`}));
+  if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+async function act(path, body, okMsg) {
+  try { await post(path, body); if (okMsg) toast(okMsg); } catch (e) { toast(e.message, 7000); }
+  refresh();
+}
+
+// -- import ------------------------------------------------------------------------------------------------------
+// A drop with a program or a zip makes a new site. Files alone go into the chosen site when its program is waiting
+// for them; otherwise they make a new site, and a LandXML with no program is planned into one.
+async function importFiles(files) {
+  files = [...files];
+  if (!files.length || busy) return;
+  busy = true;
+  const rank = (f) => /\.dirt$/i.test(f.name) ? 0 : /\.zip$/i.test(f.name) ? 1 : 2;
+  files.sort((a, b) => rank(a) - rank(b));
+  const fresh = files.some((f) => rank(f) < 2);
+  let site = !fresh && S && S.site && S.site.program && S.site.missing.length ? S.site.name : null;
+  try {
+    for (const f of files) {
+      toast(`Importing ${f.name}…`, 60000);
+      const q = `name=${encodeURIComponent(f.name)}` + (site ? `&site=${encodeURIComponent(site)}` : "");
+      site = (await post(`/api/upload?${q}`, f, true)).site;
+    }
+    await refresh();
+    if (S.site && !S.site.program && S.site.designs.length) {
+      toast(`Planning a program from ${S.site.designs[0]}…`, 60000);
+      await post("/api/plan", {site, design: S.site.designs[0]});
+    }
+    toast(`Imported into site ${site}`);
+  } catch (e) { toast(e.message, 8000); }
+  busy = false;
+  refresh();
+}
+const drop = $("drop");
+drop.onclick = () => $("pick").click();
+drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") $("pick").click(); };
+$("pick").onchange = (e) => { importFiles(e.target.files); e.target.value = ""; };
+["dragenter", "dragover"].forEach((k) => drop.addEventListener(k, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((k) => drop.addEventListener(k, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => importFiles(e.dataTransfer.files));
+// Files dropped anywhere else on the page are imported too, rather than opened by the browser.
+window.addEventListener("dragover", (e) => e.preventDefault());
+window.addEventListener("drop", (e) => { e.preventDefault(); if (e.target !== drop) importFiles(e.dataTransfer.files); });
+
+// -- controls ----------------------------------------------------------------------------------------------------
+$("sites").onchange = (e) => act("/api/select", {site: e.target.value});
+$("estop").onclick = () => act("/api/estop", {}, "E-stop pressed: every machine stops");
+$("release").onclick = () => act("/api/estop", {release: true}, "E-stop released. Machines stay stopped until Resume");
+$("resume").onclick = () => act("/api/resume", {}, "Resume sent");
+$("simulate").onclick = () => act("/api/simulate", {}, "Simulating…");
+$("runSim").onclick = () => act("/api/start", {mode: "simulated"}, "Starting a simulated site…");
+$("stop").onclick = () => act("/api/stop", {}, "Run stopped");
+// Real machines move earth: the button asks for a second press within 5 s.
+$("runReal").onclick = () => {
+  if (Date.now() - confirmReal > 5000) {
+    confirmReal = Date.now(); $("runReal").textContent = "Press again to start"; $("runReal").className = "danger";
+    setTimeout(() => { $("runReal").textContent = "Real machines"; $("runReal").className = ""; }, 5000);
+    return;
+  }
+  confirmReal = 0; $("runReal").textContent = "Real machines"; $("runReal").className = "";
+  act("/api/start", {mode: "real"}, "Starting the controller for the real machines…");
+};
+$("deliver").onclick = () => {
+  const v = parseFloat($("vol").value);
+  if (!(v >= 0)) return toast("Enter the amount delivered");
+  act("/api/deliver", {stockpile: $("pile").value, volume: v, unit: $("unit").value,
+                       loose: $("loose").checked, total: $("total").checked}, "Delivery booked");
+  $("vol").value = "";
+};
+
+// -- drawing the state -------------------------------------------------------------------------------------------
+function chip(id, cls, text) { $(id).className = `chip ${cls}`; $(id).lastElementChild.textContent = text; }
+
+function drawProgram(s) {
+  if (!s) return ($("prog").innerHTML = "No site yet. Import one above.");
+  if (!s.program) {
+    return ($("prog").innerHTML = `<b>${esc(s.name)}</b>: no program yet.` +
+      (s.designs.length ? "" : ` <span class="muted">Drop a .dirt file, or a grading LandXML to plan one from.</span>`));
+  }
+  const errs = s.diagnostics.filter((d) => d.level === "error").length;
+  let h = `<div class="row"><b>${esc(s.program)}</b>` +
+    (s.ok ? `<span class="chip good"><i></i>ready</span>`
+          : `<span class="chip bad"><i></i>${errs ? `${errs} error${errs > 1 ? "s" : ""}` : "files missing"}</span>`) +
+    `</div>`;
+  if (s.missing.length) {
+    h += `<p class="muted" style="margin:8px 0 0">Still needed: drop these here.</p><ul class="msgs">` +
+      s.missing.map((f) => `<li class="error">${esc(f)}</li>`).join("") + "</ul>";
+  }
+  if (s.diagnostics.length) {
+    h += `<ul class="msgs">` + s.diagnostics.map((d) => `<li class="${d.level}">${esc(d.level)}: ${esc(d.text)}</li>`).join("") + "</ul>";
+  }
+  if (s.explain) h += `<details><summary>What this program does</summary><pre>${esc(s.explain)}</pre></details>`;
+  h += `<details><summary>${s.files.length} files in this site</summary><pre>${esc(s.files.join("\n"))}</pre></details>`;
+  $("prog").innerHTML = h;
+}
+
+function drawResult(sim) {
+  const r = sim.report, tg = r.true_ground;
+  const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  let h = `<h2 style="margin:0 0 12px">Simulation of ${esc(sim.site)}: ${r.finished ? "finished" : "not finished"}</h2>` +
+    `<div class="kpis">` + k(`${tg.within_tolerance_pct}%`, "of the finish zone in tolerance") +
+    k(`${tg.p95_abs} ${esc(r.units)}`, "95% of cells within") + k(`${(r.minutes / 60).toFixed(1)} h`, "site time") +
+    k(`${r.cut_bank_yd3} yd³`, "cut (bank)") + k(`${r.imported_bank_yd3} yd³`, "brought in from stockpiles") +
+    k(`${r.replans}`, "replans") + `</div>`;
+  h += `<table><tr><th>Task</th><th>Passes</th><th>Started</th><th>Done</th></tr>` +
+    Object.entries(r.tasks).map(([n, t]) => `<tr><td>${esc(n)}</td><td>${t.passes}</td>` +
+      `<td>${t.started_min == null ? "–" : (t.started_min / 60).toFixed(1) + " h"}</td>` +
+      `<td>${t.done_min == null ? "not done" : (t.done_min / 60).toFixed(1) + " h"}</td></tr>`).join("") + `</table>`;
+  if (sim.plot) h += `<img alt="Ground minus design, before and after" src="/simulation.png?t=${Date.now()}">`;
+  return h;
+}
+
+// The right side shows the live map while a run goes, otherwise the last simulation, otherwise a prompt.
+function drawView(s) {
+  const v = $("view");
+  const want = s.running.includes("monitor") ? "map" : s.sim.state === "done" ? `sim${s.sim.site}${s.sim.report.minutes}`
+             : s.sim.state === "running" ? "simrun" : s.sim.state === "failed" ? "simfail" : "empty";
+  if (want === viewKind) return;
+  viewKind = want;
+  if (want === "map") {
+    // The monitor needs a moment to start: load it after 2 s, and again if it was not up yet.
+    v.innerHTML = `<div class="empty"><b>Starting the live map…</b></div>`;
+    setTimeout(() => { if (viewKind === "map") v.innerHTML = `<iframe title="Live site map" src="http://127.0.0.1:${s.monitor_port}/"></iframe>`; }, 2500);
+  } else if (want.startsWith("sim") && s.sim.state === "done") {
+    v.innerHTML = `<div id="result">${drawResult(s.sim)}</div>`;
+  } else if (want === "simrun") {
+    v.innerHTML = `<div class="empty"><b>Simulating ${esc(s.sim.site)}…</b>Follow it in the log.</div>`;
+  } else if (want === "simfail") {
+    v.innerHTML = `<div class="empty"><b>The simulation failed</b>${esc(s.sim.error)}</div>`;
+  } else {
+    v.innerHTML = `<div class="empty"><b>Nothing running</b>Import a site, then Simulate or start a run.</div>`;
+  }
+}
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch(`/api/state?after=${logAfter}`)).json(); }
+  catch (e) { chip("runChip", "bad", "page server stopped"); return; }
+  S = s;
+  const sel = $("sites"), cur = s.site ? s.site.name : "";
+  const opts = s.sites.map((x) => `<option value="${esc(x.name)}"${x.name === cur ? " selected" : ""}>${esc(x.name)}${x.ok ? "" : " (not ready)"}</option>`).join("");
+  if (sel.innerHTML !== opts) sel.innerHTML = opts || `<option>no sites</option>`;
+  chip("brokerChip", s.broker_up ? "good" : "warn", s.broker_up ? `broker ${s.broker}` : `no broker at ${s.broker}`);
+  const run = s.running.length > 0;
+  chip("runChip", run ? (s.mode === "real" ? "bad" : "good") : s.sim.state === "running" ? "warn" : "",
+       run ? (s.mode === "real" ? "REAL MACHINES RUNNING" : "simulated site running")
+           : s.sim.state === "running" ? "simulating" : "idle");
+  drawProgram(s.site);
+  const ready = !!(s.site && s.site.ok);
+  $("simulate").disabled = !ready || s.sim.state === "running";
+  $("runSim").disabled = $("runReal").disabled = !ready || run;
+  $("stop").disabled = !run;
+  ["estop", "release", "resume"].forEach((id) => ($(id).disabled = !(s.site && s.site.program)));
+  $("runNote").textContent = !s.site ? "" : !ready ? "Fix the program and import every file it names to run it." :
+    run ? `Running: ${s.running.join(", ")}.` : s.broker_up ? "" :
+    "No broker answers: a simulated site starts its own; real machines need the site's broker.";
+  const piles = s.site ? s.site.stockpiles : [];
+  $("fillCard").style.display = piles.length ? "" : "none";
+  const po = piles.map((p) => `<option>${esc(p)}</option>`).join("");
+  if ($("pile").innerHTML !== po) $("pile").innerHTML = po;
+  if (s.log.length) {
+    const box = $("log"), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+    box.textContent = (box.textContent + s.log.map((x) => x[1]).join("\n") + "\n").split("\n").slice(-500).join("\n");
+    logAfter = s.log[s.log.length - 1][0];
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+  drawView(s);
+}
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

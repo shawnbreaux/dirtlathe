@@ -356,7 +356,7 @@ def test_cli_exports(tmp_path):
 
 
 def test_every_install_hint_can_be_followed():
-    """Dirtlathe is not on PyPI, and the name `dirtlathe` there belongs to another project. So no document and no error
+    """Dirtlathe is not on PyPI, and someone else could take the name there. So no document and no error
     message may tell a reader to `pip install dirtlathe...` from the index: Dirtlathe comes from a clone (`-e
     ".[extra]"`) or from its repository by address. And every extra a hint names is one that pyproject declares."""
     root = Path(__file__).parent.parent

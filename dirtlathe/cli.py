@@ -4,6 +4,7 @@
     Try it on a model        sim (the reference simulator)
     Start from a design      plan (LandXML grading model -> Dirtlathe program)
     Work with field data     export, terrain, score, nmea
+    One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser)
     Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill)
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
@@ -51,8 +52,8 @@ def load(path: str):
 
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
-LONG_RUNNING = {"run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea", "sense",
-                "terrain", "blade"}
+LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
+                "sense", "terrain", "blade"}
 
 
 def _stop_cleanly_on_sigterm() -> None:
@@ -93,6 +94,8 @@ def main(argv=None) -> None:
     add_field_commands(sub)
     a = ap.parse_args(argv)
     if a.cmd in STANDALONE:                      # commands that do not start from a program
+        if a.cmd in LONG_RUNNING:
+            _stop_cleanly_on_sigterm()
         try:
             STANDALONE[a.cmd](a)
         except (ValueError, OSError) as e:
@@ -466,6 +469,13 @@ def add_field_commands(sub) -> None:
     p.add_argument("--reason", default="resumed by operator")
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("ui", help="the whole site on one local web page: import, check, simulate, run, e-stop")
+    p.add_argument("--dir", default="~/dirtlathe-sites", help="the work folder, one folder per site "
+                   "(default ~/dirtlathe-sites)")
+    p.add_argument("--broker", default="localhost:1883", help="the site's MQTT broker, for runs")
+    p.add_argument("--port", type=int, default=8090, help="the page's port on this computer (default 8090)")
+    p.add_argument("--monitor-port", type=int, default=8091, help="the live map's port during a run (default 8091)")
+    p.add_argument("--no-browser", action="store_true", help="do not open the page in a browser")
     p = sub.add_parser("deliver", help="tell the controller that fill has been tipped at a stockpile")
     p.add_argument("file")
     p.add_argument("stockpile", help="the stockpile's name in the program")
@@ -1032,6 +1042,12 @@ def cmd_deliver(model, a) -> None:
            "measure": "loose" if a.loose else "bank"}, a.json)
 
 
+def cmd_ui(a) -> None:
+    """`dirtlathe ui`: serve the one-page site console on this computer until stopped."""
+    from .ui import run_ui
+    run_ui(a.dir, a.broker, a.port, a.monitor_port, not a.no_browser)
+
+
 def cmd_estop(model, a) -> None:
     """`dirtlathe estop`: press or release the site e-stop over the broker.
 
@@ -1158,7 +1174,7 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
 
 
 # Sub-commands that take something other than a program.
-STANDALONE = {"plan": cmd_plan, "level": cmd_level, "swale": cmd_swale, "wifi-fit": cmd_wifi_fit}
+STANDALONE = {"plan": cmd_plan, "level": cmd_level, "swale": cmd_swale, "wifi-fit": cmd_wifi_fit, "ui": cmd_ui}
 
 
 def print_report(r: dict) -> None:
