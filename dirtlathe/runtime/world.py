@@ -247,6 +247,17 @@ class World:
         self.applied += 1
         return out
 
+    def deliver(self, msg: dict) -> None:
+        """A truck has tipped at a stockpile (a Dirtlathe Wire `stockpile` message): the earth is really there.
+        Loose volume is brought to bank volume with the soil's true swell.
+        """
+        name = msg.get("stockpile")
+        if name not in self.stock:
+            return
+        v = float(msg["holds" if "holds" in msg else "delivered"]) / self.g.u ** 3
+        v /= self.soil.swell if msg.get("measure") == "loose" else 1.0
+        self.stock[name] = v if "holds" in msg else self.stock[name] + v
+
     def truth(self) -> dict:
         """Ground-truth score of the finish zones, for the test report only."""
         res: dict[str, Any] = {}
@@ -276,7 +287,7 @@ def run_world(model: Model, base_dir: str, broker: str, speed: float, faults: di
     site = model.site["name"]
     w = World(model, base_dir, seed, compaction=compaction)
     bus = Bus(broker, f"dirtlathe-world-{site}").start([f"sim/{site}/world/#", f"dirtlathe/v0/{site}/+/state",
-                                                     f"sim/{site}/end"])
+                                                     wire.topic(site, None, "stockpile"), f"sim/{site}/end"])
     clock = Clock(time.time() + 3.0, speed, 1796108400.0)  # starts in 3 s, at 2026-12-01 07:00 UTC
     bus.pub(f"sim/{site}/clock", clock.msg(), retain=True, qos=1)
     bus.pub(f"sim/{site}/faults", faults, retain=True, qos=1)
@@ -300,6 +311,8 @@ def run_world(model: Model, base_dir: str, broker: str, speed: float, faults: di
                         res = w.apply(msg["order"])
                         res["t"] = t
                         bus.pub(f"sim/{site}/world/applied/{msg['machine']}", res, qos=1)
+                    elif topic == wire.topic(site, None, "stockpile"):
+                        w.deliver(msg)
                     elif topic == f"sim/{site}/world/scan":
                         bus.pub(f"sim/{site}/world/scan/{msg['probe']}",
                                 {"data": wire.encode_heights(w.z), "shape": list(w.g.shape), "t": t}, qos=1)

@@ -124,7 +124,8 @@ class Frames:
             if msg.get("replans", 0) > prev.get("replans", 0):
                 self.event(ts, f"replan #{msg['replans']}")
             s["status"] = {k: msg.get(k) for k in ("t", "tasks", "machines", "rules", "estop", "replans", "surveys",
-                                                    "probe_age_min", "abandoned", "soil", "measured", "done")}
+                                                    "probe_age_min", "abandoned", "soil", "measured", "done",
+                                                    "stockpiles", "fill")}
             return "status"
         if kind == "connection":
             self.event(ts, f"{msg['machine']}: {msg['connectionState']}",

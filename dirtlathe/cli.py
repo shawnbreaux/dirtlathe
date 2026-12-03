@@ -4,7 +4,7 @@
     Try it on a model        sim (the reference simulator)
     Start from a design      plan (LandXML grading model -> Dirtlathe program)
     Work with field data     export, terrain, score, nmea
-    Run a site               run (controller), monitor (dashboard), estop, resume (after a stop)
+    Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill)
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire)
@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import math
 import os
 import sys
 import time
@@ -463,6 +464,17 @@ def add_field_commands(sub) -> None:
     p.add_argument("file")
     p.add_argument("--machine", help="one machine (default: the whole site)")
     p.add_argument("--reason", default="resumed by operator")
+    p.add_argument("--broker", default="localhost:1883")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("deliver", help="tell the controller that fill has been tipped at a stockpile")
+    p.add_argument("file")
+    p.add_argument("stockpile", help="the stockpile's name in the program")
+    p.add_argument("volume", type=float, help="how much, in --unit")
+    p.add_argument("--unit", default="yd3", help="yd3 (default), m3 or ft3")
+    p.add_argument("--total", action="store_true",
+                   help="the volume is all the stockpile now holds (after measuring it), not an addition")
+    p.add_argument("--loose", action="store_true",
+                   help="the volume is as it lies in the truck or the pile, not bank volume")
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("estop", help="press (or release) the site e-stop from the supervisor's computer")
@@ -987,6 +999,39 @@ def cmd_resume(model, a) -> None:
     _show({"resumed": a.machine or "site", "reason": a.reason}, a.json)
 
 
+def cmd_deliver(model, a) -> None:
+    """`dirtlathe deliver`: tell the running controller that fill has been tipped at a stockpile, or, with
+    `--total`, how much the stockpile holds now.
+
+    The controller counts what each stockpile holds: what the program says is `available`, less every load it
+    has ordered out, plus every delivery reported here. Fill tasks waiting for earth go on as soon as it is
+    booked. Volumes are bank volume (as the earth will lie in the ground) unless `--loose`. A restarted controller
+    starts again from the program's `available`: correct it with `--total`.
+    """
+    from . import wire
+    from .runtime.bus import Bus
+    from .units import Quantity
+    site = model.site["name"]
+    if a.stockpile not in model.stockpiles:
+        sys.exit(f"dirtlathe: the program declares no stockpile '{a.stockpile}'"
+                 + (f" (it has {', '.join(model.stockpiles)})" if model.stockpiles else ""))
+    if not (math.isfinite(a.volume) and a.volume >= 0):
+        sys.exit("dirtlathe: the volume must be 0 or more")
+    try:
+        m3 = Quantity(a.volume, a.unit).to("m3")
+    except ValueError:
+        sys.exit(f"dirtlathe: '{a.unit}' is not a unit of volume; use yd3, m3 or ft3")
+    bus = Bus(a.broker, f"dirtlathe-deliver-{os.getpid()}").start([])
+    try:
+        bus.pub(wire.topic(site, None, "stockpile"),
+                wire.stockpile(site, int(time.time() * 1000) % 2 ** 31, a.stockpile, m3, a.total, a.loose,
+                               ts=time.time()), qos=1, wait=5.0)
+    finally:
+        bus.stop()
+    _show({"stockpile": a.stockpile, "holds" if a.total else "delivered": f"{a.volume:g} {a.unit}",
+           "measure": "loose" if a.loose else "bank"}, a.json)
+
+
 def cmd_estop(model, a) -> None:
     """`dirtlathe estop`: press or release the site e-stop over the broker.
 
@@ -1106,8 +1151,8 @@ def cmd_role(model, a) -> None:
 # traceback.
 FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink, "vda5050": cmd_vda5050,
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
-                  "resume": cmd_resume, "estop": cmd_estop, "sense": cmd_sense, "broker": cmd_broker,
-                  "conform": cmd_conform, "nav2": cmd_nav2, "blade": cmd_blade,
+                  "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "sense": cmd_sense,
+                  "broker": cmd_broker, "conform": cmd_conform, "nav2": cmd_nav2, "blade": cmd_blade,
                   "_role": cmd_role, "monitor": cmd_monitor,
                   "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea}
 

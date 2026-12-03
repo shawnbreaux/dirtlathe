@@ -86,6 +86,7 @@ class Controller(Sim):
         self.people: dict[str, tuple[float, float, float]] = {}   # per sensor: x, y and how well they are known
         self.rain = 0.0
         self.estop = False
+        self.last_delivery: tuple | None = None                    # the delivery message booked last
         # Order ids must not repeat when the controller is restarted in the middle of a job: a machine (or the
         # simulated world) that has already done "strip_A-5" would take a new order of that name for the old one
         # and report it finished without working. So every run of the controller tags its ids with its start time.
@@ -166,6 +167,15 @@ class Controller(Sim):
                 self.people[msg["sensor"]] = (float(msg["x"]), float(msg["y"]), float(msg.get("radius") or 0.0))
         elif kind == "weather":
             self.rain = float(msg.get("rain", 0.0))
+        elif kind == "stockpile":
+            # Fill tipped at a stockpile. A message the broker delivers twice must not be booked twice.
+            key = (msg.get("headerId"), msg.get("timestamp"), msg.get("stockpile"))
+            if key != self.last_delivery:
+                self.last_delivery = key
+                total = "holds" in msg
+                if not self.deliver(str(msg.get("stockpile")), float(msg["holds" if total else "delivered"]),
+                                    total, msg.get("measure") == "loose"):
+                    self.log(f"delivery ignored: the program declares no stockpile '{msg.get('stockpile')}'")
         elif kind == "estop":
             if bool(msg["pressed"]) != self.estop:
                 self.log("SITE E-STOP pressed" if msg["pressed"] else "site e-stop released")
@@ -315,8 +325,8 @@ class Controller(Sim):
 
     # -- reporting ---------------------------------------------------------------------------
     def status(self) -> dict:
-        """The site status message: tasks, machines, active rules, survey age and the measured score. The dashboard
-        and `dirtlathe status` show this.
+        """The site status message: tasks, machines, active rules, survey age, what each stockpile holds, which
+        fill tasks are short of earth, and the measured score. The dashboard and `dirtlathe status` show this.
         """
         return {
             "t": round(self.t, 3),
@@ -332,6 +342,8 @@ class Controller(Sim):
             "probe_age_min": round(self.t - self.last_probe, 2) if self.has_survey else None,
             "abandoned": self.abandoned,
             "soil": {"swell": round(self.est_swell, 3), "keep": round(self.est_keep, 3)},
+            "stockpiles": {n: round(v * self.u ** 3, 2) for n, v in self.stock.items()},
+            "fill": self.fill_short(),
             "measured": self._measured(),
             "done": all(v is not None for v in self.done_at.values()),
         }

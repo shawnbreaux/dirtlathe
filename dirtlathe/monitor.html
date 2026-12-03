@@ -205,7 +205,12 @@ function draw() {
   }
   const ink = css("--zone"), sec = css("--text-secondary");
   Object.entries(site.zones).forEach(([n, z]) => poly(z.polygon, z.role === "exclusion" ? [2, 3] : [], z.role === "finish" ? ink : sec, z.role === "finish" ? 1.5 : 1));
-  Object.entries(site.stockpiles).forEach(([n, p]) => { poly(p, [], sec, 1); label(n, p[0][0], p[0][1], sec, 0, 14); });
+  // A stockpile is labelled with what the controller counts in it (bank volume), once a status has said.
+  const held = (view.status || {}).stockpiles || {};
+  Object.entries(site.stockpiles).forEach(([n, p]) => {
+    poly(p, [], sec, 1);
+    label(held[n] === undefined ? n : `${n}: ${Math.round(held[n])} m³`, p[0][0], p[0][1], sec, 0, 14);
+  });
   Object.entries(view.orders).forEach(([m, o]) => {
     const live = view.machines[m] && view.machines[m].order === o.id;
     if (!live) return;

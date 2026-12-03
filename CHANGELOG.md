@@ -5,7 +5,28 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Added
+- **Fill the program does not ask for is placed anyway.** When a site is set up, a fill or finish zone that lies
+  under design by more than finishing makes up (deeper than 0.3 ft, 5 m³ or more), and that no fill task covers,
+  gets a `fill_<zone>` task: any machine that can spread, loaded at the stockpiles, after the cuts that feed the
+  same ground and before its finishing. If the program rolls none of that ground and the fleet has a roller, a
+  `roll_<zone>` task is added with it. A finish task over added fill that names no `source` tops up from the
+  stockpiles. Every addition is logged with the volume behind it; with no stockpile or no spreader the log says
+  what is missing.
+- **Several stockpiles, the nearest first.** A fill task with no `source` takes from every stockpile of the
+  site, the nearest to its zone first, and moves to the next when one is empty. A named `source` list is used
+  in the order written, as before.
+- **`dirtlathe deliver` and the `stockpile` message.** `dirtlathe deliver job.dirt sp1 12 --loose` tells the
+  running controller that 12 loose yards were tipped at `sp1`; `--total` sets what the stockpile holds. The
+  controller books each delivery once, the simulated world books it too, and under `dirtlathe broker`'s access
+  rules only the supervisor may send one.
+- **Running out of fill is reported, not replanned.** A fill task whose stockpiles hold less than its zone
+  needs is listed in the status message (`fill`: need, hold, short, in bank m³) beside what each stockpile holds
+  (`stockpiles`). Once the stockpiles are empty the log says how much is missing, once per change, where it used
+  to count a replan at every survey. The dashboard labels each stockpile with its count.
+
 Changed
+- A finishing order names the first of its sources that still holds earth, not always the first one listed.
 - **The project is now called Dirtlathe.** Through 0.0.12 it was called Loam; too many other things share that
   name. Everything that carried the old name carries the new one: the command is `dirtlathe`, the Python package
   is `dirtlathe`, site programs end in `.dirt` in place of `.loam`, the MQTT topics begin `dirtlathe/v0/`, the

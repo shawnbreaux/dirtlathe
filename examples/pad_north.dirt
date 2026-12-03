@@ -35,7 +35,8 @@ zone A    { role cut;     area rect (0, 0) (85, 100);    tolerance ±0.1 ft }
 zone C    { role fill;    area rect (85, 0) (160, 100);  tolerance ±0.1 ft
             lift 8 in;   compaction 95 % proctor }
 
-# Fill kept beside the pad, measured in the pile.
+# Fill kept beside the pad. Volumes are bank volume: the room the earth takes once it is in the ground.
+# A site can have several stockpiles; `dirtlathe deliver` books what the trucks bring.
 stockpile sp1 { area rect (170, 0) (200, 40);  available 600 yd3;  material "select fill" }
 
 # Tasks are goals with limits, not step-by-step instructions. The planner splits each into as many

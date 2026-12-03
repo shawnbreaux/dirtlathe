@@ -58,7 +58,7 @@ carries the path and the tool width, and a pattern that is zero outside the lane
 | Op | Planning | Landing |
 | --- | --- | --- |
 | cut | Best 30 ft × blade window by positive residual; depth ≤ `max_cut` | Lower `z`; place spoil in the lowest cells of each `spoil` destination in order, one lift at most; any surplus goes to a stockpile or a windrow |
-| fill | Load ≤ ½ blade × segment from the first `source` stockpile with material; place in the lowest cells | Raise `z` and `loose` by the true loose volume |
+| fill | Load ≤ ½ blade × segment from the first `source` stockpile with material (with no `source`: the nearest stockpile with material); place in the lowest cells | Raise `z` and `loose` by the true loose volume |
 | compact | Window over cells whose fill has landed | Truth: `z −= loose(1 − k)`; belief likewise with `est_keep`. Recomputed at landing from the fill actually present |
 | finish | Window by \|residual\| > ½ tolerance; step ≤ 0.3 ft per cell | Cuts go to a windrow; fills draw from the windrow, then from the task's `source`. Fill is reduced if material runs short |
 

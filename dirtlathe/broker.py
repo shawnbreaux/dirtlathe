@@ -44,12 +44,13 @@ ACL = """\
 user controller
 topic readwrite dirtlathe/v0/#
 
-# The supervisor's laptop (dashboard, `dirtlathe resume`, `dirtlathe estop`).
+# The supervisor's laptop (dashboard, `dirtlathe resume`, `dirtlathe estop`, `dirtlathe deliver`).
 user supervisor
 topic read dirtlathe/v0/#
 topic write dirtlathe/v0/+/safety
 topic write dirtlathe/v0/+/+/instantAction
 topic write dirtlathe/v0/+/estop
+topic write dirtlathe/v0/+/stockpile
 
 # Site sensors (`dirtlathe sense`, `dirtlathe terrain`, the e-stop radio) report; they command nothing.
 # They read the camera system's and the weather receiver's own topics.

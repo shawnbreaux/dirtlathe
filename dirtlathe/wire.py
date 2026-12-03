@@ -13,6 +13,7 @@ Topics (all JSON, UTF-8):
     dirtlathe/v0/<site>/estop                    e-stop radio -> all (pressed / released)
     dirtlathe/v0/<site>/detection                site sensors -> controller (people, vehicles)
     dirtlathe/v0/<site>/weather                  site sensors -> controller
+    dirtlathe/v0/<site>/stockpile                supervisor -> controller (fill delivered to a stockpile)
     dirtlathe/v0/<site>/status                   controller -> monitors (task progress, holds)
 """
 from __future__ import annotations
@@ -176,6 +177,19 @@ def estop(site: str, seq: int, pressed: bool, reason: str = "", ts: float = 0) -
     """The site e-stop: pressed (every machine stops at once) or released (nothing restarts until a resume)."""
     msg = header(seq, ts)
     msg.update({"site": site, "pressed": pressed, "reason": reason})
+    return msg
+
+
+def stockpile(site: str, seq: int, name: str, volume_m3: float, total: bool = False, loose: bool = False,
+              ts: float = 0) -> dict:
+    """Fill tipped at a stockpile: `delivered` cubic metres more, or, with `total`, all it now `holds`.
+
+    The volume is bank volume unless `loose` (as it lies in the truck or the pile). The message is not retained:
+    a delivery is an event, and one kept by the broker would be booked again by every controller that starts.
+    """
+    msg = header(seq, ts)
+    msg.update({"site": site, "stockpile": name, "holds" if total else "delivered": volume_m3,
+                "measure": "loose" if loose else "bank"})
     return msg
 
 

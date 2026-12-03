@@ -106,7 +106,10 @@
                 },
                 "shape": {
                   "type": "array",
-                  "items": {"type": "integer", "minimum": 1},
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
                   "minItems": 2,
                   "maxItems": 2
                 }
@@ -188,7 +191,10 @@
             },
             "shape": {
               "type": "array",
-              "items": {"type": "integer", "minimum": 1},
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
               "minItems": 2,
               "maxItems": 2
             },
@@ -358,12 +364,36 @@
           "type": "object",
           "description": "What the receiver said about its fix, when the state comes from one",
           "properties": {
-            "fix": {"type": "string", "description": "rtk-fixed, rtk-float, dgps, gps, dead-reckoning, invalid, or the receiver's own quality number"},
-            "sats": {"type": ["integer", "null"], "minimum": 0},
-            "hdop": {"type": ["number", "null"], "minimum": 0},
-            "age": {"type": ["number", "null"], "minimum": 0, "description": "Seconds since the last correction"}
+            "fix": {
+              "type": "string",
+              "description": "rtk-fixed, rtk-float, dgps, gps, dead-reckoning, invalid, or the receiver's own quality number"
+            },
+            "sats": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "hdop": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "age": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Seconds since the last correction"
+            }
           },
-          "required": ["fix"],
+          "required": [
+            "fix"
+          ],
           "additionalProperties": false
         },
         "errors": {
@@ -668,155 +698,241 @@
         "pressed"
       ]
     },
-      "status": {
-        "type": "object",
-        "description": "dirtlathe/v0/<site>/status \u2014 the controller's summary for monitors (retained). Fields may be added.",
-        "properties": {
-          "version": {
-            "type": "string",
-            "const": "0.0.1"
-          },
-          "headerId": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "timestamp": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "site": {
+    "stockpile": {
+      "type": "object",
+      "description": "dirtlathe/v0/<site>/stockpile \u2014 fill tipped at a stockpile, reported by the supervisor (`dirtlathe deliver`). Exactly one of 'delivered' (more) and 'holds' (all it now holds). Not retained.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "0.0.1"
+        },
+        "headerId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "site": {
+          "type": "string"
+        },
+        "stockpile": {
+          "type": "string",
+          "description": "A stockpile the site program declares"
+        },
+        "delivered": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Cubic metres added"
+        },
+        "holds": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Cubic metres now in the stockpile"
+        },
+        "measure": {
+          "enum": [
+            "bank",
+            "loose"
+          ],
+          "description": "bank: as it will lie in the ground (default). loose: as it lies in the truck or the pile; the controller converts with its swell estimate"
+        }
+      },
+      "required": [
+        "version",
+        "headerId",
+        "timestamp",
+        "stockpile"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "delivered"
+          ]
+        },
+        {
+          "required": [
+            "holds"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "description": "dirtlathe/v0/<site>/status \u2014 the controller's summary for monitors (retained). Fields may be added.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "0.0.1"
+        },
+        "headerId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "site": {
+          "type": "string"
+        },
+        "t": {
+          "type": "number",
+          "description": "Site time in minutes"
+        },
+        "tasks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "started": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "done": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "passes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "started",
+              "done",
+              "passes"
+            ]
+          }
+        },
+        "machines": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "conn": {
+                "type": "string"
+              },
+              "safety": {
+                "type": "string"
+              },
+              "ready": {
+                "type": "boolean"
+              },
+              "clock_skew_s": {
+                "type": "number"
+              },
+              "order": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "conn",
+              "safety",
+              "ready"
+            ]
+          }
+        },
+        "rules": {
+          "type": "array",
+          "items": {
             "type": "string"
           },
-          "t": {
-            "type": "number",
-            "description": "Site time in minutes"
-          },
-          "tasks": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "started": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "done": {
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                },
-                "passes": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "started",
-                "done",
-                "passes"
-              ]
-            }
-          },
-          "machines": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "conn": {
-                  "type": "string"
-                },
-                "safety": {
-                  "type": "string"
-                },
-                "ready": {
-                  "type": "boolean"
-                },
-                "clock_skew_s": {
-                  "type": "number"
-                },
-                "order": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                }
-              },
-              "required": [
-                "conn",
-                "safety",
-                "ready"
-              ]
-            }
-          },
-          "rules": {
-            "type": "array",
-            "items": {
-              "type": "string"
+          "description": "Rules and built-in holds in force"
+        },
+        "estop": {
+          "type": "boolean"
+        },
+        "replans": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "surveys": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "probe_age_min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "abandoned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "soil": {
+          "type": "object",
+          "properties": {
+            "swell": {
+              "type": "number"
             },
-            "description": "Rules and built-in holds in force"
-          },
-          "estop": {
-            "type": "boolean"
-          },
-          "replans": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "surveys": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "probe_age_min": {
+            "keep": {
+              "type": "number"
+            }
+          }
+        },
+        "measured": {
+          "type": "object",
+          "additionalProperties": {
             "type": [
               "number",
               "null"
             ]
           },
-          "abandoned": {
-            "type": "integer",
-            "minimum": 0
+          "description": "Per finish zone: percent of measured cells within tolerance"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "stockpiles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
           },
-          "soil": {
+          "description": "Per stockpile: bank cubic metres the controller counts in it"
+        },
+        "fill": {
+          "type": "object",
+          "description": "Per fill task short of earth: bank cubic metres",
+          "additionalProperties": {
             "type": "object",
             "properties": {
-              "swell": {
+              "need": {
                 "type": "number"
               },
-              "keep": {
+              "hold": {
+                "type": "number"
+              },
+              "short": {
                 "type": "number"
               }
             }
-          },
-          "measured": {
-            "type": "object",
-            "additionalProperties": {
-              "type": [
-                "number",
-                "null"
-              ]
-            },
-            "description": "Per finish zone: percent of measured cells within tolerance"
-          },
-          "done": {
-            "type": "boolean"
           }
-        },
-        "required": [
-          "version",
-          "headerId",
-          "timestamp",
-          "site",
-          "t",
-          "tasks",
-          "machines",
-          "rules",
-          "estop",
-          "done"
-        ],
-        "additionalProperties": true
-      }
+        }
+      },
+      "required": [
+        "version",
+        "headerId",
+        "timestamp",
+        "site",
+        "t",
+        "tasks",
+        "machines",
+        "rules",
+        "estop",
+        "done"
+      ],
+      "additionalProperties": true
+    }
   }
 }

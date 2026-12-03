@@ -39,7 +39,7 @@ A Dirtlathe program is a set of declarations. Order in the file doesn't matter; 
 | `probe` | A source of measured ground surface | `kind`, `sensor`, `rate`, `accuracy`, `coverage`, `stale_after`, `endpoint` |
 | `machine` | One physical machine and what it can do | `class`, `caps`, tool size (`blade`, `bucket`, `drum`, `capacity`, `width`), `max_speed`, `endpoint` |
 | `zone` | An area of the site with a role | `role` (cut, fill, finish, exclusion), `area`, `tolerance`, `lift`, `compaction`, `buffer` |
-| `stockpile` | A place to put or take material | `area`, `capacity`, `available`, `material` |
+| `stockpile` | A place where spoil is put or fill is tipped and loaded; a site may have several | `area`, `capacity`, `available` (bank volume it holds at the start), `material` |
 | `task` | Work to be done, ending on a measured condition | `op`, `zone`, `by`, `max_cut`, `lift`, `passes`, `depth`, `along`, `spoil`, `source`, `after`, `until`, `priority` |
 | `rule` | A site-level safety or quality condition and its response | `when`, `do` |
 | `replan` | When the planner must recompute passes | `when` |
@@ -133,6 +133,8 @@ Rules run before anything else in each cycle, so a safety stop is never queued b
 4. **Replan on stall.** If a task is eligible and not done, but the planner has no work for it, the runtime must rebase on the latest survey before trying again. This is built in and needs no declaration. A survey taken before the last pass finished does not show that pass and must not be rebased on: the runtime waits for the next one.
 5. **Stale data stops work.** If no probe has delivered within its `stale_after` time (default 3 × `rate`), a conforming runtime must hold new orders, whether or not the program has a rule for it.
 6. **Orders are small.** Each order covers one pass in one work window (a strip, or a piece of a lane along a task's line), so a replan never has to unwind a long queued sequence.
+7. **The design is filled whether or not the program says so.** Where a fill or finish zone starts under design by more than finishing passes make up, and no `fill` or `spread` task covers it, the runtime adds one (`fill_<zone>`, `by cap spread`), after the cuts that place spoil in that ground and before its finishing, and a rolling task if the program has none there and a machine can compact. It reports every task it adds.
+8. **Fill comes from stockpiles, counted.** A fill order names the stockpile to load at and the bank volume to take. A task's `source` list is tried in the order written; a task with no `source` takes from every stockpile, the nearest to its zone first. The runtime keeps each stockpile's count (`available`, less what it ordered out, plus `stockpile` messages). A fill task whose stockpiles hold less than its zone needs waits without replanning, and the status says how much is short.
 
 ## Dirtlathe Wire: machine messages
 
@@ -149,7 +151,8 @@ Dirtlathe Wire is the JSON-over-MQTT layer that carries orders to machines and s
 | `dirtlathe/v0/<site>/estop` | e-stop radio → all | `pressed` true/false, retained so that a machine connecting later still gets it. Machines stop at once without waiting for the controller. Releasing it restarts nothing: machines stay stopped (`estopReset`) until a `resume` (ISO 13850) |
 | `dirtlathe/v0/<site>/detection` | site sensors → controller | A person or vehicle seen at (x, y), per `sensor`. With `radius`, anywhere in that circle: distances are measured from its edge. `kind: "unknown"` means the sensor cannot see its area and counts as a person; `kind: "clear"` ends a sensor's detection. Feeds `proximity()` |
 | `dirtlathe/v0/<site>/weather` | site sensors → controller | Rain rate (m/s). Feeds `weather(rain)` |
-| `dirtlathe/v0/<site>/status` | controller → monitors | Tasks, machines, active rules, replans, measured % in tolerance (retained) |
+| `dirtlathe/v0/<site>/stockpile` | supervisor → controller | Fill tipped at a stockpile: `delivered` m³ more, or all it now `holds`; `measure` is `bank` (default) or `loose`. Not retained: a delivery is an event |
+| `dirtlathe/v0/<site>/status` | controller → monitors | Tasks, machines, active rules, replans, what each stockpile holds, fill tasks short of earth, measured % in tolerance (retained) |
 
 Conventions:
 

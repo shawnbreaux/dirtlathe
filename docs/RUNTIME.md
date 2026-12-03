@@ -63,6 +63,7 @@ and safety logic is the same code, `Sim.step`. What changes:
 | Measured surface | simulated scan | `terrain` messages |
 | A pass lands | after its planned duration | when the machine reports `progress: 1.0` |
 | People, rain, e-stop | scripted | `detection`, `weather`, `estop` messages, from `dirtlathe sense` and `dirtlathe estop` or your own sensors |
+| Fill arriving | the program's `available` only | `stockpile` messages, from `dirtlathe deliver` |
 | Clocks | one clock | a machine whose clock is more than 2 s off the controller's gets no orders |
 | A machine drops off | n/a | pass withdrawn; the machine gets no orders until it is back online, fresh, and `safetyState: ok` |
 | A machine stays unsafe | n/a | after 30 site minutes not `ok` (outside an e-stop) its pass is withdrawn, e.g. after a rollover |
@@ -77,6 +78,27 @@ Two details matter on a real network.
   end-to-end tests found.
 - **Done means done.** A task whose `until` already holds on measured ground gets no new passes, so
   its last passes can land and it can close.
+
+### Fill and stockpiles
+
+At start-up the controller compares the design with the existing ground and adds a `fill_<zone>` task
+(and a `roll_<zone>` task, if the program rolls none of that ground) wherever a fill or finish zone needs
+earth that no task of the program places. Each added task is logged with the volume that led to it.
+
+Every fill order carries `deposit.source`, the stockpile to load at, and `deposit.bank`, the volume to
+take. The controller keeps the count of each stockpile and publishes it in `status.stockpiles` (bank m³).
+When a fill task's stockpiles hold less than its zone still needs, `status.fill.<task>` gives `need`,
+`hold` and `short`, and once they are empty the log says `waiting for fill` once per change. Report a
+delivery, and the work goes on at the next survey:
+
+```bash
+dirtlathe deliver job.dirt sp1 12 --loose --broker site-server:1883    # 12 loose yd3 tipped at sp1
+dirtlathe deliver job.dirt sp1 40 --unit m3 --total                    # the pile was measured: 40 m3 bank
+```
+
+The count lives in the running controller. A restarted controller starts from the program's `available`;
+set it right with `--total`. Under `dirtlathe broker`'s access rules only the supervisor may report a
+delivery.
 
 ## 3. Simulated site: `dirtlathe simulate-site`
 

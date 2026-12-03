@@ -108,6 +108,7 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe sense` | People from Frigate cameras, from their phones and trackers, and the two matched; rain from an rtl_433 gauge |
 | `dirtlathe wifi-fit` | Measure a site's Wi-Fi signal model from a walk, for locating phones |
 | `dirtlathe estop`, `resume` | Press or release the site e-stop; restart machines after a stop |
+| `dirtlathe deliver` | Tell the controller that fill has been tipped at a stockpile, or how much the stockpile holds now |
 | `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
 | `dirtlathe export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
 | `dirtlathe soil-calibrate` | Roller compaction curves from Project Chrono's soil model |
@@ -131,6 +132,37 @@ dirtlathe run job.dirt
 In end-to-end runs on real design surfaces, with a person near a machine, a lidar outage, rain, GNSS
 float, a lost radio, a site e-stop and a crashed dozer, every fault was handled and the jobs finished
 with 95.8–97.6 % of cells in tolerance on the simulated true ground.
+
+## Fill from stockpiles
+
+A `stockpile` is a place where fill is tipped and machines load: an area, and how much it holds. A site can have
+several. The controller counts what each one holds, and every fill order names the stockpile to load at and the
+volume to take.
+
+```
+stockpile north { area rect (170, 0) (200, 40);    available 600 yd3 }
+stockpile gate  { area rect (-60, 80) (-30, 110);  available 0 yd3 }      # empty until the trucks come
+```
+
+- **Fill the program forgot is still placed.** When a site is set up, the design is compared with the ground.
+  Where a fill or finish zone lies under design by more than finishing can make up (deeper than 0.3 ft, 5 m³ or
+  more) and no task of the program fills it, a `fill_<zone>` task is added: any machine that can spread, in
+  lifts, until the measured ground is up to design. It runs after the cuts that place spoil in the same ground and
+  before the finishing of it. If the program rolls none of that ground and the fleet has a roller, a
+  `roll_<zone>` task is added too. The log says what was added and why.
+- **The nearest stockpile with earth in it is used.** A task that names its `source` takes from those
+  stockpiles in the order written. A task that names none, as an added task does, takes from every stockpile of
+  the site, the nearest to its zone first, and moves on to the next when one is empty.
+- **When the earth runs out the work waits and says what is missing.** The log and the status message give
+  the volume each waiting task still needs and what its stockpiles hold. The dashboard shows each stockpile's
+  count on the map.
+- **A delivery starts it again.** `dirtlathe deliver job.dirt gate 12 --loose` books 12 loose yards tipped at
+  `gate`; `--total` sets the count after someone has measured the pile.
+
+Stockpile volumes are bank volume: the room the earth takes once it is in the ground. A loose volume is
+converted with the swell the controller has measured on this site so far. The count is kept by the running
+controller and starts again from the program's `available` when the controller is restarted; nothing measures the
+pile itself yet.
 
 ## A field or a swale with no design
 
@@ -239,6 +271,9 @@ dirtlathe sense   job.dirt --areas cameras.json --tags people.json --rain --orig
 dirtlathe run     job.dirt --real-time --broker mqtts://controller@site-server
 dirtlathe monitor job.dirt --mcap run.mcap            --broker mqtts://supervisor@site-server
 dirtlathe estop   job.dirt                            --broker mqtts://supervisor@site-server
+
+# 5. A truck has tipped 12 loose yards at stockpile sp1
+dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://supervisor@site-server
 ```
 
 - **Any machine that is open can be driven.** ArduPilot, ROS 2 with Nav2, VDA 5050, or Dirtlathe Wire spoken
@@ -336,6 +371,7 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/compiler.py` | JSON manifest and plain-English explanation |
 | `dirtlathe/landxml.py` | LandXML TIN reader/writer and rasterizer |
 | `dirtlathe/sim.py` | Closed-loop reference simulator with a volume ledger |
+| `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from |
 | `dirtlathe/rng.py` | Specified counter-based RNG, reproducible in any language |
 | `dirtlathe/wire.py` | Dirtlathe Wire message builders |
 | `dirtlathe/grid.py`, `dirtlathe/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
@@ -360,13 +396,13 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/monitor.py`, `dirtlathe/monitor.html` | Live dashboard and replay pages |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 303 tests: language, I/O, simulator invariants, field adapters, planner, field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 315 tests: language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 303 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 315 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe

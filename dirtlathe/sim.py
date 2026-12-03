@@ -31,7 +31,7 @@ from typing import IO, Any
 import numpy as np
 from numpy.typing import NDArray
 
-from . import line, wire
+from . import fill, line, wire
 from .checker import OP_CAP, Model
 from .evaluate import Context, evaluate
 from .grid import SiteGrid, polygon_mask  # noqa: F401  (polygon_mask re-exported)
@@ -201,6 +201,13 @@ class Sim(Context):
         self.touched_other = np.zeros_like(self.z, bool)
         self.loose_rolled_pred, self.dep_pred = zeros(), zeros()
         self.excl = self._exclusion()
+        # Fill the design needs and the program does not ask for becomes a task of its own (see fill.py).
+        fill.imply(model, self.design * self.u, self.z * self.u, self.masks, self.excl, self.area * self.u ** 2,
+                   self.cfg.finish_step_m, self.log)
+        for name, t in model.tasks.items():
+            if t.get("top_up") and not t.get("source"):      # finishing over added fill tops up from the stockpiles
+                t["source"] = self.sources(name)
+        self.short_note: tuple | None = None         # the fill shortage last reported
         # bookkeeping
         self.started: dict[str, float | None] = dict.fromkeys(model.tasks)
         self.done_at: dict[str, float | None] = dict.fromkeys(model.tasks)
@@ -462,6 +469,47 @@ class Sim(Context):
             return bool(by["class"] == m.cls)
         return (by.get("cap") or OP_CAP.get(self.m.tasks[name]["op"])) in m.caps
 
+    def sources(self, name: str) -> list[str]:
+        """The stockpiles a fill task loads at, in the order to try them (see `fill.sources`)."""
+        cells = np.flatnonzero(self.mask(self.m.tasks[name]["zone"]))
+        centre = self._centre(cells) if cells.size else (self.x0, self.y0)
+        return fill.sources(self.m.tasks[name], self.stock_xy, centre)
+
+    def fill_short(self) -> dict[str, dict[str, float]]:
+        """For each fill task that may run now and whose stockpiles hold less than its zone still needs: the
+        bank volume `need`ed, what its stockpiles `hold` and how much is `short`, in cubic metres.
+
+        The need is worked out from the surface the program's conditions see and the soil factors as estimated so
+        far, so it moves a little from survey to survey. Stockpiles shared by two tasks are counted for both.
+        """
+        out: dict[str, dict[str, float]] = {}
+        m3 = self.u ** 3
+        for name, t in self.m.tasks.items():
+            if t["op"] not in fill.FILLS or not self.eligible(name, set()):
+                continue
+            low = np.clip(self.design - self.checked_surface(), 0, None)[self.mask(t["zone"]) & ~self.excl]
+            need = float(low.sum() * self.area) / max(self.est_swell * self.est_keep, 1e-3)
+            hold = sum(self.stock.get(s, 0.0) for s in self.sources(name))
+            if need - hold > fill.SHORT_M3 / m3:
+                out[name] = {"need": round(need * m3, 2), "hold": round(hold * m3, 2),
+                             "short": round((need - hold) * m3, 2)}
+        return out
+
+    def deliver(self, stockpile: str, volume: float, total: bool = False, loose: bool = False) -> bool:
+        """Book fill tipped at a stockpile: `volume` cubic metres more, or, with `total`, `volume` as all it now
+        holds. With `loose` the volume is as it lies in the truck or the pile, and is brought to bank volume with
+        the swell estimated so far. Returns False for a stockpile the program does not declare.
+        """
+        if stockpile not in self.stock or not np.isfinite(volume) or volume < 0:
+            return False
+        bank = volume / self.u ** 3 / (self.est_swell if loose else 1.0)
+        self.stock[stockpile] = bank if total else self.stock[stockpile] + bank
+        self.short_note = None
+        yd3 = (3 * FT / self.u) ** 3
+        self.log(f"stockpile {stockpile}: {'now holds' if total else 'delivered'} {bank / yd3:.1f} yd3 (bank)"
+                 + ("" if total else f"; holds {self.stock[stockpile] / yd3:.1f} yd3"))
+        return True
+
     def check_done(self) -> None:
         """A task is done once it is eligible to run and its `until` holds, even if it never ran."""
         if not self.has_survey:
@@ -682,7 +730,7 @@ class Sim(Context):
             lift = (t.get("lift") or Quantity(self._zone_lift(zone), self.unit)).to(self.unit)
             if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.05 * m.width * seg:
                 return False
-            src = next((s for s in t.get("source") or [] if self.stock.get(s, 0) > 0), None)
+            src = next((s for s in self.sources(name) if self.stock.get(s, 0) > 0), None)
             if src is None:
                 return False
             # One load: what the machine carries per trip, in bank (in-the-ground) volume.
@@ -740,8 +788,9 @@ class Sim(Context):
             fill_t *= draw / need if need > 1e-12 else 0.0
             parts.append((widx, fill_t - cut_t, -step, np.zeros(widx.size), np.zeros(widx.size)))
             limits["step"] = round(self.cfg.finish_step_m, 4)
-            if t.get("source"):
-                deposit_msg = {"source": t["source"][0]}
+            if t.get("source"):             # tell the machine the stockpile that still has earth
+                deposit_msg = {"source": next((s for s in t["source"] if self.stock.get(s, 0) > 1e-9),
+                                              t["source"][0])}
         else:
             return False
         target: dict[str, Any] = {"surface": "design", "tolerance": round(thr * self.u, 4)}
@@ -921,7 +970,20 @@ class Sim(Context):
             held_up = sorted(n for n in eff["paused"] if self.done_at[n] is None)
             if not held_up:
                 self.idle_note = None
-            if pending and all(self.started[n] is None for n in pending):
+            short = {n: v for n, v in self.fill_short().items() if n in pending}
+            if short:
+                # A fill task is waiting for earth and nothing else has work: nothing to plan until some arrives.
+                # Say what is missing once per change, and keep the prediction on the latest survey.
+                note = tuple(sorted((n, round(v["short"])) for n, v in short.items()))
+                if note != self.short_note:
+                    self.short_note = note
+                    for n, v in short.items():
+                        self.log(f"waiting for fill: {n} needs about {v['need']:.0f} m3 (bank) and "
+                                 f"{', '.join(self.sources(n)) or 'no stockpile'} holds {v['hold']:.0f} m3: "
+                                 f"{v['short']:.0f} m3 short. Report a delivery with `dirtlathe deliver`")
+                self.pred[:] = self.meas
+                self.last_rebase = self.last_probe
+            elif pending and all(self.started[n] is None for n in pending):
                 # The tasks before these have just finished: plan them from the ground as it now is.
                 self.replan(reason=f"{', '.join(pending)} can start: planning from the latest survey")
             elif pending and held_up:
