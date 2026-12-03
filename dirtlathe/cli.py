@@ -5,7 +5,8 @@
     Start from a design      plan (LandXML grading model -> dirtlathe program)
     Work with field data     export, terrain, score, nmea
     One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser)
-    Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill)
+    Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill),
+                             delay (stop work for a cause), schedule (files for project managers)
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire)
@@ -368,6 +369,23 @@ def add_field_commands(sub) -> None:
     p.add_argument("--record", help="write every message the controller sends as JSON lines")
     p.add_argument("--real-time", action="store_true", help="no simulated clock: run at wall-clock speed")
     p.add_argument("--max-minutes", type=float, default=48 * 60)
+    p.add_argument("--status-dir", metavar="DIR", help="keep the schedule files (MS Project XML, P6 XER, CSV, "
+                   "calendar, PDF, JSON) current in DIR, for project managers' software")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("schedule", help="write the planned schedule (MS Project XML, P6 XER, CSV, calendar, PDF) "
+                                        "from the program run in the simulator")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", required=True, help="the folder to write the files into")
+    p.add_argument("--start", help="when the job starts, local time 'YYYY-MM-DD HH:MM' (default: now)")
+    p.add_argument("--baseline-only", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("delay", help="stop the work for a cause (cave-in, weather, rock, ...) and record it for the "
+                                     "schedule; `dirtlathe resume` ends it")
+    p.add_argument("file")
+    p.add_argument("cause", help="weather, cave-in, material, rock, utility, water, equipment, safety, inspection, "
+                                 "survey, or other")
+    p.add_argument("--note", default="", help="what happened, in a few words")
+    p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("simulate-site", help="start a simulated world, probe and machines as separate processes")
     p.add_argument("file")
@@ -864,10 +882,59 @@ def cmd_run(model, a) -> None:
     """`dirtlathe run`: run the site controller against the machines on an MQTT broker until every task is done."""
     from .runtime.controller import run_controller
     r = run_controller(model, os.path.dirname(os.path.abspath(a.file)), a.broker, a.record, a.max_minutes,
-                       wait_for_clock=not a.real_time)
+                       wait_for_clock=not a.real_time, status_dir=a.status_dir, program=a.file)
     r.pop("log", None)
     if a.json:
         print(json.dumps(r, indent=2))
+
+
+def cmd_schedule(model, a) -> None:
+    """`dirtlathe schedule`: the planned schedule, from the program run in the simulator with nothing going wrong,
+    written in every format project managers' software imports. Its task IDs are the ones a run's status files use,
+    so a tool that imported the plan updates the same activities.
+    """
+    from . import schedule as sch
+    base = os.path.dirname(os.path.abspath(a.file))
+    key = sch.program_key(a.file, model)
+    plan = sch.baseline_minutes(model, base)
+    os.makedirs(a.out, exist_ok=True)
+    cache = os.path.join(a.out, f".baseline-{key}.json")
+    with open(cache + ".part", "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+    os.replace(cache + ".part", cache)
+    if a.baseline_only:
+        return
+    start = time.mktime(time.strptime(a.start, "%Y-%m-%d %H:%M")) if a.start else time.time()
+    from .sim import Sim
+    Sim(model, base, log=lambda s: None)            # adds the fill the program left out, as the run will
+    s = sch.build(model, start, start, {}, {}, {}, plan, [], "planned")
+    paths = sch.write_all(s, a.out)
+    _show({"tasks": len(s.tasks), "start": sch._local(s.start), "finish": sch._local(s.finish),
+           "files": paths}, a.json)
+
+
+def cmd_delay(model, a) -> None:
+    """`dirtlathe delay`: stop the work for a cause. Every machine stops at once (a site stop on the safety topic,
+    as `dirtlathe estop` does, without the e-stop's latch), and the controller records the stoppage with its cause
+    and note in the schedule files. `dirtlathe resume` restarts the work and ends the stoppage.
+    """
+    from . import wire
+    from .runtime.bus import Bus
+    from .schedule import CAUSES
+    cause = a.cause.lower()
+    if cause not in CAUSES:
+        sys.exit(f"dirtlathe: the cause is one of {', '.join(CAUSES)}")
+    site = model.site["name"]
+    bus = Bus(a.broker, f"dirtlathe-delay-{os.getpid()}").start([])
+    try:
+        seq, now = int(time.time()), time.time()
+        reason = f"{CAUSES[cause]}" + (f": {a.note}" if a.note else "")
+        bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "stop", reason, ts=now), qos=1)
+        bus.pub(wire.topic(site, None, "delay"), wire.delay(site, seq, cause, a.note, True, ts=now), qos=1,
+                retain=True, wait=5.0)
+    finally:
+        bus.stop()
+    _show({"stopped": CAUSES[cause], "note": a.note, "resume with": f"dirtlathe resume {a.file}"}, a.json)
 
 
 def cmd_simulate_site(model, a) -> None:
@@ -1008,6 +1075,7 @@ def cmd_resume(model, a) -> None:
         else:
             bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "resume", a.reason, ts=time.time()),
                     qos=1)
+            bus.clear(wire.topic(site, None, "delay"))   # a work stoppage, if there was one, is over
         time.sleep(0.3)                                  # let the QoS 1 publish complete
     finally:
         bus.stop()
@@ -1172,7 +1240,8 @@ def cmd_role(model, a) -> None:
 # traceback.
 FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink, "vda5050": cmd_vda5050,
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
-                  "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "sense": cmd_sense,
+                  "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "delay": cmd_delay,
+                  "schedule": cmd_schedule, "sense": cmd_sense,
                   "broker": cmd_broker, "conform": cmd_conform, "nav2": cmd_nav2, "blade": cmd_blade,
                   "_role": cmd_role, "monitor": cmd_monitor,
                   "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea}

@@ -759,6 +759,45 @@
       ],
       "additionalProperties": false
     },
+    "delay": {
+      "type": "object",
+      "description": "dirtlathe/v0/<site>/delay \u2014 work stopped for a cause (`dirtlathe delay`), retained; sent with a site stop on the safety topic. active=false, or a site resume, ends it.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "0.0.1"
+        },
+        "headerId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "site": {
+          "type": "string"
+        },
+        "cause": {
+          "type": "string",
+          "description": "One of weather, cave-in, material, rock, utility, water, equipment, safety, inspection, survey, other, or any other word"
+        },
+        "note": {
+          "type": "string"
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "version",
+        "headerId",
+        "timestamp",
+        "cause",
+        "active"
+      ],
+      "additionalProperties": false
+    },
     "status": {
       "type": "object",
       "description": "dirtlathe/v0/<site>/status \u2014 the controller's summary for monitors (retained). Fields may be added.",
@@ -914,6 +953,27 @@
                 "type": "number"
               },
               "short": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "stopped": {
+          "type": "array",
+          "description": "Stoppages open now",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cause": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "since": {
                 "type": "number"
               }
             }

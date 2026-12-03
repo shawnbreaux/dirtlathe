@@ -14,6 +14,7 @@ Topics (all JSON, UTF-8):
     dirtlathe/v0/<site>/detection                site sensors -> controller (people, vehicles)
     dirtlathe/v0/<site>/weather                  site sensors -> controller
     dirtlathe/v0/<site>/stockpile                supervisor -> controller (fill delivered to a stockpile)
+    dirtlathe/v0/<site>/delay                    supervisor -> controller (work stopped for a cause)
     dirtlathe/v0/<site>/status                   controller -> monitors (task progress, holds)
 """
 from __future__ import annotations
@@ -190,6 +191,15 @@ def stockpile(site: str, seq: int, name: str, volume_m3: float, total: bool = Fa
     msg = header(seq, ts)
     msg.update({"site": site, "stockpile": name, "holds" if total else "delivered": volume_m3,
                 "measure": "loose" if loose else "bank"})
+    return msg
+
+
+def delay(site: str, seq: int, cause: str, note: str = "", active: bool = True, ts: float = 0) -> dict:
+    """Work stopped for a cause (`active`), or that stop over. Sent with a site `stop` on the safety topic, which is
+    what stops the machines; this message is the record of why. Retained, so a controller that starts during the
+    stop knows of it."""
+    msg = header(seq, ts)
+    msg.update({"site": site, "cause": cause, "note": note, "active": active})
     return msg
 
 

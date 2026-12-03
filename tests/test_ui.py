@@ -280,3 +280,35 @@ def test_stopping_kills_a_child_that_ignores_sigterm(tmp_path):
     for i in range(ui.LOG_LINES + 50):
         kids.say("x", str(i))
     assert len(kids.lines(0)) == ui.LOG_LINES                       # the log never grows past its bound
+
+
+def test_schedule_files_and_stopping_work_from_the_page(page, mqtt_broker):
+    """The page writes the planned schedule and offers each file for download (and only those files); Stop work
+    sends the delay with its cause."""
+    from dirtlathe.runtime.bus import Bus
+    p, ws = page
+    ws.broker = mqtt_broker
+    p.upload("job.zip", zipped({f: read(f) for f in FILES}))
+    assert p.post("/api/schedule")[0] == 200
+    t_end = time.time() + 120
+    while not p.state()["site"]["schedule"] and time.time() < t_end:
+        time.sleep(0.5)
+    files = p.state()["site"]["schedule"]
+    assert sorted(f.rsplit(".", 1)[1] for f in files) == ["csv", "ics", "json", "pdf", "xer", "xml"]
+    assert all(f.startswith("plan/pad_north.") for f in files)
+    with urllib.request.urlopen(p.url + "files/plan/pad_north.xer") as r:
+        assert r.read().startswith(b"ERMHDR") and "attachment" in r.headers["Content-Disposition"]
+    for bad in ("files/plan/../job.zip", "files/pad_north.dirt", "files/plan/.baseline-x.json"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(p.url + bad)
+        e.value.close()
+        assert e.value.code == 404
+    bus = Bus(mqtt_broker, "test-ui-delay").start(["dirtlathe/v0/pad_north/delay"])
+    try:
+        assert p.post("/api/delay", {"cause": "rock", "note": "geode"})[0] == 200
+        got = bus.drain(5.0)
+        assert got and got[0][1]["cause"] == "rock" and got[0][1]["note"] == "geode"
+        assert "the cause is one of" in p.post("/api/delay", {"cause": "aliens"})[1]["error"]
+    finally:
+        bus.stop()
+    ws.kids.stop()

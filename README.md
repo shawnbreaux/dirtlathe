@@ -131,6 +131,8 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe wifi-fit` | Measure a site's Wi-Fi signal model from a walk, for locating phones |
 | `dirtlathe ui` | The whole site on one local web page: import, check, simulate, run, live map, e-stop, fill |
 | `dirtlathe estop`, `resume` | Press or release the site e-stop; restart machines after a stop |
+| `dirtlathe delay` | Stop the work for a cause (cave-in, rock, weather, ...) and record it in the schedule |
+| `dirtlathe schedule` | The planned schedule as MS Project XML, P6 XER, CSV, calendar and PDF; `run --status-dir` keeps it current |
 | `dirtlathe deliver` | Tell the controller that fill has been tipped at a stockpile, or how much the stockpile holds now |
 | `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
 | `dirtlathe export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
@@ -186,6 +188,43 @@ Stockpile volumes are bank volume: the room the earth takes once it is in the gr
 converted with the swell the controller has measured on this site so far. The count is kept by the running
 controller and starts again from the program's `available` when the controller is restarted; nothing measures the
 pile itself yet.
+
+## Schedules for project managers
+
+The job's schedule and every work stoppage, as files project managers' software imports:
+
+```bash
+dirtlathe schedule job.dirt -o plan --start "2026-12-07 07:00"     # the plan, before the job
+dirtlathe run      job.dirt --status-dir status --broker ...        # kept current while it runs
+dirtlathe delay    job.dirt cave-in --note "east wall sloughed"     # stop the work for a cause
+dirtlathe resume   job.dirt                                         # restart it; the stoppage ends
+```
+
+| File | For |
+| --- | --- |
+| `<site>.xml` | Microsoft Project XML: Microsoft Project, Procore, Autodesk Construction Cloud, Primavera P6 |
+| `<site>.xer` | Primavera P6, Procore, Autodesk Construction Cloud |
+| `<site>.csv` | Excel; Buildertrend (it documents no schedule file import: enter from the sheet, or through its API) |
+| `<site>.ics` | Outlook, Google and other calendars: each task and stoppage as an event |
+| `<site>.pdf` | A status sheet for Bluebeam Revu (markup, Studio sessions) and for print |
+| `<site>.json` | Everything, for scripts and integrations |
+
+- **Planned, actual and forecast dates.** The plan (the baseline) is the program run in the simulator. A run adds
+  actual starts and finishes, percent complete measured from the latest survey, and forecasts from the pace so
+  far, with the time stopped taken out.
+- **Every stoppage, with its cause.** `dirtlathe delay` stops every machine at once and records why: weather,
+  cave-in, material, rock (a boulder or a geode), utility, water, equipment, safety, inspection, survey or other,
+  with a note. The site e-stop and the program's rules (rain, people near machines, no recent survey) are
+  recorded too. Each is an activity under "Work stoppages", and a task it interrupted carries MS Project's Stop
+  and Resume dates and a note.
+- **The same IDs every time.** A task's ID comes from its name, so re-importing a newer file updates the same
+  activities (Procore's lookaheads stay linked) instead of adding new ones.
+- **Always whole.** Each file is written beside the old one and renamed over it, on every task start and finish
+  and every stoppage, and every minute otherwise. Point the tool, or a synced folder (OneDrive, Google Drive,
+  Procore Drive), at the folder.
+
+The one-page console has the same: a **Stop work** control with the causes, and the files to download. The files
+are tested by reading them back with MPXJ, the open-source reader of Microsoft Project and Primavera files.
 
 ## A field or a swale with no design
 
@@ -403,6 +442,7 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/wire.py` | dirtlathe Wire message builders |
 | `dirtlathe/grid.py`, `dirtlathe/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
 | `dirtlathe/pointcloud.py` | Streaming LAS/LAZ and PCD readers (DJI L2, Livox Mid-360), gridding, ground filter |
+| `dirtlathe/schedule.py` | Schedules and stoppages as MS Project XML, P6 XER, CSV, iCalendar, PDF and JSON |
 | `dirtlathe/cadfiles.py` | DXF 3D faces, polylines and DXF export; survey points and their Delaunay triangulation; ESRI ASCII grids |
 | `dirtlathe/surfaces.py` | IFC 4.3 and GeoTIFF surfaces; GeoJSON, KML and shapefile areas; GeoTIFF and GeoJSON export |
 | `dirtlathe/survey.py` | Emlid/RTK survey CSV, NMEA GGA to Wire state, scoring against design |
@@ -424,13 +464,13 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/monitor.py`, `dirtlathe/monitor.html` | Live dashboard and replay pages |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 334 tests: surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 344 tests: schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 334 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 344 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe

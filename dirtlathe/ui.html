@@ -121,6 +121,33 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
       <p class="muted" id="runNote" style="margin:10px 0 0"></p>
     </div>
 
+    <div class="card">
+      <h2>Stop work</h2>
+      <div class="row">
+        <select id="cause" aria-label="Cause">
+          <option value="cave-in">Cave-in or slope failure</option><option value="rock">Rock, boulder or geode</option>
+          <option value="material">Material problem</option><option value="utility">Utility found or struck</option>
+          <option value="water">Water or flooding</option><option value="weather">Weather</option>
+          <option value="equipment">Equipment breakdown</option><option value="safety">Safety</option>
+          <option value="inspection">Inspection or hold point</option><option value="survey">Survey or design question</option>
+          <option value="other">Other</option>
+        </select>
+        <button id="stopWork" class="danger">Stop work</button>
+      </div>
+      <div class="row"><input id="note" placeholder="what happened (optional)" style="flex:1" aria-label="Note"></div>
+      <p class="muted" style="margin:8px 0 0">Every machine stops and the cause goes into the schedule files.
+        <b>Resume</b> at the top restarts the work.</p>
+    </div>
+
+    <div class="card">
+      <h2>Schedule files</h2>
+      <div id="files" class="muted">None yet.</div>
+      <div class="row" style="margin-top:8px"><button id="planSched">Write planned schedule</button></div>
+      <p class="muted" style="margin:8px 0 0">For Microsoft Project, Procore, Autodesk Construction Cloud and Primavera
+        P6 (.xml, .xer), Excel and Buildertrend (.csv), calendars (.ics), Bluebeam and print (.pdf). A run keeps them
+        current.</p>
+    </div>
+
     <div class="card" id="fillCard">
       <h2>Fill delivered</h2>
       <div class="row">
@@ -229,6 +256,13 @@ $("runReal").onclick = () => {
   confirmReal = 0; $("runReal").textContent = "Real machines"; $("runReal").className = "";
   act("/api/start", {mode: "real"}, "Starting the controller for the real machines…");
 };
+$("stopWork").onclick = () => {
+  act("/api/delay", {cause: $("cause").value, note: $("note").value}, "Work stopped: every machine stops");
+  $("note").value = "";
+};
+$("planSched").onclick = () => act("/api/schedule", {}, "Writing the planned schedule…");
+const FILE_KIND = {xml: "MS Project XML", xer: "Primavera P6", csv: "Excel / CSV", ics: "Calendar", pdf: "PDF status",
+                   json: "JSON"};
 $("deliver").onclick = () => {
   const v = parseFloat($("vol").value);
   if (!(v >= 0)) return toast("Enter the amount delivered");
@@ -323,6 +357,13 @@ async function refresh() {
   $("runNote").textContent = !s.site ? "" : !ready ? "Fix the program and import every file it names to run it." :
     run ? `Running: ${s.running.join(", ")}.` : s.broker_up ? "" :
     "No broker answers: a simulated site starts its own; real machines need the site's broker.";
+  const files = (s.site && s.site.schedule) || [];
+  const fl = files.length ? (files[0].startsWith("status/") ? "Current, from the run:" : "Planned:") + "<br>" +
+    files.map((f) => `<a href="/files/${esc(f)}" download>${esc(FILE_KIND[f.split(".").pop()] || f)}</a>`).join(" · ")
+    : "None yet.";
+  if ($("files").innerHTML !== fl) $("files").innerHTML = fl;
+  $("planSched").disabled = !ready;
+  $("stopWork").disabled = !(s.site && s.site.program);
   const piles = s.site ? s.site.stockpiles : [];
   $("fillCard").style.display = piles.length ? "" : "none";
   const po = piles.map((p) => `<option>${esc(p)}</option>`).join("");

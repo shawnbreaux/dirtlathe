@@ -360,22 +360,56 @@ class Workspace:
         rec = os.path.join(folder, f"orders-{time.strftime('%Y%m%d-%H%M%S')}.jsonl")
         self.kids.start("monitor", [*cli, "monitor", prog, "--broker", self.broker, "--port",
                                     str(self.monitor_port)], folder)
+        status = ["--status-dir", os.path.join(folder, "status")]
         if mode == "simulated":
             faults = os.path.join(folder, ".no-faults.json")
             with open(faults, "w", encoding="utf-8") as f:
                 f.write("{}\n")
             self.kids.start("site", [*cli, "simulate-site", prog, "--broker", self.broker, "--faults", faults],
                             folder)
-            self.kids.start("controller", [*cli, "run", prog, "--broker", self.broker, "--record", rec], folder)
+            self.kids.start("controller", [*cli, "run", prog, "--broker", self.broker, "--record", rec, *status],
+                            folder)
         else:
             self.kids.start("controller", [*cli, "run", prog, "--broker", self.broker, "--real-time",
-                                           "--record", rec], folder)
+                                           "--record", rec, *status], folder)
         self.mode = mode
 
     def stop(self) -> None:
         """End the run: every child process."""
         self.kids.stop()
         self.mode = None
+
+    def schedule_files(self, site: str) -> list[str]:
+        """The schedule files a site has: those a run keeps current, or the planned ones."""
+        from .schedule import WRITERS
+        folder, name = self.folder(site), self._site_name(site)
+        if name is None:
+            return []
+        for sub in ("status", "plan"):
+            names = [f"{sub}/{name}.{fmt}" for fmt in WRITERS
+                     if os.path.isfile(os.path.join(folder, sub, f"{name}.{fmt}"))]
+            if names:
+                return names
+        return []
+
+    def _site_name(self, site: str) -> str | None:
+        """The name the site program gives its site (the schedule files are named after it)."""
+        prog = self.program(site)
+        if prog is None:
+            return None
+        with contextlib.suppress(DirtlatheSyntaxError, OSError):
+            m, diags = check(parse_file(prog))
+            if not has_errors(diags):
+                return str(m.site["name"])
+        return None
+
+    def plan_schedule(self, site: str) -> None:
+        """Write the planned schedule files for a site (`dirtlathe schedule`), in a child process."""
+        prog = self.program(site)
+        if prog is None or not self.inspect(site)["ok"]:
+            raise ValueError("the program must check, with every file it names present, first")
+        self.kids.start("schedule", [sys.executable, "-m", "dirtlathe.cli", "schedule", prog, "-o",
+                                     os.path.join(self.folder(site), "plan")], self.folder(site))
 
     def command(self, site: str, argv: list[str]) -> str:
         """Run a short `dirtlathe` command on the site's program (e-stop, resume, deliver) and return what it
@@ -401,6 +435,8 @@ class Workspace:
                 site = self.inspect(self.site)
         running = self.kids.running()
         sim = dict(self.sim)
+        if site is not None:
+            site["schedule"] = self.schedule_files(site["name"])
         return {"sites": self.sites(), "site": site, "broker": self.broker, "running": running,
                 "mode": self.mode if running else None, "monitor_port": self.monitor_port,
                 "broker_up": broker_answers(self.broker, 0.2), "sim": sim,
@@ -452,6 +488,23 @@ def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
             if url.path == "/api/state":
                 after = int((parse_qs(url.query).get("after") or ["0"])[0] or 0)
                 return self._json(ws.state(after))
+            if url.path.startswith("/files/") and ws.site:
+                # A schedule file of the chosen site, and nothing else: the name must be one the site has.
+                rel = url.path[len("/files/"):]
+                if rel in ws.schedule_files(ws.site):
+                    with open(os.path.join(ws.folder(ws.site), rel), "rb") as f:
+                        data = f.read()
+                    kind = {"xml": "application/xml", "json": "application/json", "pdf": "application/pdf",
+                            "csv": "text/csv", "ics": "text/calendar"}.get(rel.rsplit(".", 1)[-1],
+                                                                          "application/octet-stream")
+                    self.send_response(200)
+                    self.send_header("Content-Type", kind)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(rel)}"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return None
             if url.path == "/simulation.png" and ws.sim.get("plot"):
                 with open(os.path.join(ws.folder(ws.sim["site"]), "simulation.png"), "rb") as f:
                     return self._send(200, f.read(), "image/png")
@@ -488,6 +541,10 @@ def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
                     ws.command(site, ["estop", *(["--release"] if a.get("release") else [])])
                 elif url.path == "/api/resume":
                     ws.command(site, ["resume"])
+                elif url.path == "/api/delay":
+                    ws.command(site, ["delay", str(a["cause"]), "--note", str(a.get("note") or "")[:200]])
+                elif url.path == "/api/schedule":
+                    ws.plan_schedule(site)
                 elif url.path == "/api/deliver":
                     ws.command(site, ["deliver", str(a["stockpile"]), str(float(a["volume"])),
                                       "--unit", str(a.get("unit") or "yd3"),

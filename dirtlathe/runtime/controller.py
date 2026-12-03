@@ -13,11 +13,20 @@ task, rule, replan and safety logic (see `Sim.step`), but
 
 The controller never sees the `sim/...` physics topics, so it runs unchanged
 against real machines.
+
+It also keeps the record project managers need: when each task started and
+finished, how far along it is, and every stoppage with its cause (a `delay`
+message from `dirtlathe delay`, the site e-stop, or a rule). With a status
+folder it writes them as schedule files (see `dirtlathe.schedule`).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
+import os
+import subprocess
+import sys
 import time
 from typing import Any
 
@@ -25,6 +34,7 @@ import numpy as np
 
 from .. import wire
 from ..checker import Model
+from ..schedule import CAUSES, Stoppage
 from ..sim import Events, Sim
 from .bus import Bus, Clock, tolerant
 
@@ -94,6 +104,12 @@ class Controller(Sim):
         self.abandoned = 0
         self.status_seq = 0
         self.t = clock.minutes()
+        # The record for the schedule: every stoppage, the one each source has open, and how much work each task
+        # had left when it was first measured after it started (its progress is measured against that).
+        self.stoppages: list[Stoppage] = []
+        self.open_stop: dict[str, Stoppage] = {}            # "delay", "estop", or "rule:<name>"
+        self.work_at_start: dict[str, float] = {}
+        self.events = 0                                      # counts what the schedule files must show at once
 
     # -- outgoing -------------------------------------------------------------------------
     def emit(self, topic: str, msg: dict) -> None:
@@ -167,6 +183,18 @@ class Controller(Sim):
                 self.people[msg["sensor"]] = (float(msg["x"]), float(msg["y"]), float(msg.get("radius") or 0.0))
         elif kind == "weather":
             self.rain = float(msg.get("rain", 0.0))
+        elif kind == "delay":
+            # Work stopped for a cause (`dirtlathe delay`): the site is stopped until a resume.
+            if msg.get("active", True):
+                cause = str(msg.get("cause") or "other")
+                self.log(f"WORK STOPPED: {CAUSES.get(cause, cause)}" + (f" ({msg['note']})" if msg.get("note") else ""))
+                self._open("delay", cause, str(msg.get("note") or ""), "delay")
+            else:
+                self._close("delay")
+        elif kind == "safety" and msg.get("command") == "resume":
+            if "delay" in self.open_stop:
+                self.log("work resumed")
+            self._close("delay")
         elif kind == "stockpile":
             # Fill tipped at a stockpile. A message the broker delivers twice must not be booked twice.
             key = (msg.get("headerId"), msg.get("timestamp"), msg.get("stockpile"))
@@ -179,17 +207,89 @@ class Controller(Sim):
         elif kind == "estop":
             if bool(msg["pressed"]) != self.estop:
                 self.log("SITE E-STOP pressed" if msg["pressed"] else "site e-stop released")
+                if msg["pressed"]:
+                    self._open("estop", "e-stop", str(msg.get("reason") or ""), "estop")
+                else:
+                    self._close("estop")
             self.estop = bool(msg["pressed"])
 
     def step(self) -> bool:
         """One planning step. First withdraw any pass whose machine has been stopped or degraded for too long (not
         during a site e-stop, which holds every machine on purpose).
         """
+        stopped_on_purpose = self.estop or "delay" in self.open_stop
         for n in list(self.inflight):
             since = self.mstate[n].get("unsafe_since")
-            if since is not None and self.t - since > HELD_PASS_MIN and not self.estop:
+            if since is not None and self.t - since > HELD_PASS_MIN and not stopped_on_purpose:
                 self.abandon(n, f"machine not working safely for {HELD_PASS_MIN:.0f} min")
-        return super().step()
+        before = (sum(v is not None for v in self.started.values()), sum(v is not None for v in self.done_at.values()))
+        done = super().step()
+        self._rule_stoppages()
+        if before != (sum(v is not None for v in self.started.values()),
+                      sum(v is not None for v in self.done_at.values())):
+            self.events += 1                                 # a task started or finished
+        return done
+
+    # -- the record of stoppages -------------------------------------------------------------------
+    def _open(self, key: str, cause: str, note: str, source: str) -> None:
+        """Begin a stoppage for one source, unless that source already has one open."""
+        if key not in self.open_stop:
+            s = Stoppage(cause, self.ts(), note=note, source=source)
+            self.open_stop[key] = s
+            self.stoppages.append(s)
+            del self.stoppages[:-2000]                       # bounded: a flickering rule must not grow it for ever
+            self.events += 1
+
+    def _close(self, key: str) -> None:
+        """End the open stoppage of one source, if it has one."""
+        s = self.open_stop.pop(key, None)
+        if s is not None:
+            s.end = self.ts()
+            self.events += 1
+
+    def _rule_stoppages(self) -> None:
+        """Rules that stop, hold or pause work, and the built-in hold on stale surveys, are stoppages while on."""
+        on = {f"rule:{n}" for n, a in self.active_rules.items()
+              if a and self.m.rules[n]["do"]["verb"] in ("stop", "hold", "pause")}
+        if self.builtin_stale:
+            on.add("rule:no recent survey")
+        for key in on - set(self.open_stop):
+            self._open(key, key, "", "rule")
+        for key in [k for k in self.open_stop if k.startswith("rule:") and k not in on]:
+            self._close(key)
+
+    def task_progress(self) -> dict[str, float]:
+        """How far along each task is, 0 to 1, from the latest survey.
+
+        Cut and fill: the share of the earth to move, as first measured after the task started, that has been moved.
+        Finish: the share of the zone within tolerance. Compaction: how far from 85 % to the target. A task with no
+        zone (a haul) counts as half done while under way.
+        """
+        out: dict[str, float] = {}
+        for n, t in self.m.tasks.items():
+            if self.done_at[n] is not None:
+                out[n] = 1.0
+                continue
+            if self.started[n] is None or not self.has_survey:
+                out[n] = 0.0
+                continue
+            zone = t.get("zone")
+            if not zone:
+                out[n] = 0.5
+                continue
+            r = self.residual(zone)
+            tol = self.tolerance(zone)
+            if t["op"] == "finish":
+                out[n] = float((np.abs(r) <= tol).mean()) if r.size else 0.0
+            elif t["op"] == "compact":
+                q = self.m.zones[zone].get("compaction")
+                want = float(q.si) if q is not None else 0.95
+                out[n] = float(np.clip((self.compaction(zone) - 0.85) / max(want - 0.85, 1e-6), 0, 1))
+            else:
+                left = float(np.clip(r - tol if t["op"] == "cut" else -r - tol, 0, None).sum())
+                first = self.work_at_start.setdefault(n, left)
+                out[n] = float(np.clip(1 - left / first, 0, 1)) if first > 0 else 1.0
+        return out
 
     def abandon(self, n: str, why: str, cooldown: float = 0.0) -> None:
         """Withdraw a pass that will not complete: its predicted effect never reaches the plan.
@@ -310,7 +410,7 @@ class Controller(Sim):
     def apply_rules(self) -> dict[str, Any]:
         """The program's rules, plus the site e-stop, which stops everything whatever the program says."""
         eff = super().apply_rules()
-        if self.estop:
+        if self.estop or "delay" in self.open_stop:
             eff["stop"] = True
         return eff
 
@@ -345,6 +445,8 @@ class Controller(Sim):
             "stockpiles": {n: round(v * self.u ** 3, 2) for n, v in self.stock.items()},
             "fill": self.fill_short(),
             "measured": self._measured(),
+            "stopped": [{"cause": s.cause, "label": s.label, "note": s.note, "since": s.start}
+                        for s in self.open_stop.values()],
             "done": all(v is not None for v in self.done_at.values()),
         }
 
@@ -367,13 +469,111 @@ class Controller(Sim):
         return r
 
 
+class StatusFiles:
+    """The schedule files a run keeps current in a folder (see `dirtlathe.schedule`).
+
+    They are written at once when a task starts or finishes or a stoppage begins or ends, and every `every_s`
+    seconds otherwise, so progress and forecasts stay fresh. The baseline (the planned dates) comes from the program
+    run in the simulator: it is computed in a child process, so planning is never slowed, and kept in the folder for
+    the next run of the same program. A run that restarts keeps what the files already say: the actual starts and
+    finishes and the stoppages of the run before.
+    """
+    def __init__(self, folder: str, program: str, model: Model, every_s: float = 60.0):
+        """`program` is the path of the site program (for the baseline's child process and cache key)."""
+        from ..schedule import program_key
+        self.folder, self.program, self.every_s = folder, program, every_s
+        os.makedirs(folder, exist_ok=True)
+        self.site = model.site["name"]
+        self.key = program_key(program, model)
+        self.cache = os.path.join(folder, f".baseline-{self.key}.json")
+        self.baseline: dict[str, tuple[float, float]] | None = None
+        self.child: subprocess.Popen | None = None
+        self.last_write, self.last_events = 0.0, -1
+        self.prior = self._prior()
+        if not self._load():
+            self.child = subprocess.Popen([sys.executable, "-m", "dirtlathe.cli", "schedule", program, "-o", folder,
+                                           "--baseline-only"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                          stdin=subprocess.DEVNULL)
+
+    def _load(self) -> bool:
+        """Read the cached baseline, if there is one for this program."""
+        try:
+            with open(self.cache, encoding="utf-8") as f:
+                self.baseline = {k: (float(v[0]), float(v[1])) for k, v in json.load(f).items()}
+            return True
+        except (OSError, ValueError, TypeError, IndexError):
+            return False
+
+    def _prior(self) -> dict[str, Any]:
+        """What the files of an earlier run of this program said, for a controller that restarted mid-job."""
+        try:
+            with open(os.path.join(self.folder, f"{self.site}.json"), encoding="utf-8") as f:
+                doc = json.load(f)
+            return doc if doc.get("key") == self.key else {}
+        except (OSError, ValueError):
+            return {}
+
+    def update(self, ctl: Controller, force: bool = False) -> bool:
+        """Write the files if something happened or it is time. Returns whether they were written."""
+        if self.child is not None and self.child.poll() is not None:
+            self.child.wait()
+            self.child = None
+            self._load()
+            force = True
+        now = time.time()
+        if not (force or ctl.events != self.last_events or now - self.last_write >= self.every_s):
+            return False
+        self.write(ctl)
+        self.last_write, self.last_events = now, ctl.events
+        return True
+
+    def write(self, ctl: Controller) -> None:
+        """Build the schedule from the controller (merged with an earlier run's record) and write every file."""
+        from .. import schedule as sch
+        e0 = ctl.start_epoch
+        started, done = dict(ctl.started), dict(ctl.done_at)
+        stops = list(ctl.stoppages)
+        for t in self.prior.get("tasks", []):          # an earlier run of this program: keep what it recorded
+            n = t["name"]
+            if n in started and t.get("actual_start") is not None:
+                was = (t["actual_start"] - e0) / 60
+                started[n] = was if started[n] is None else min(started[n], was)
+            if n in done and done[n] is None and t.get("actual_finish") is not None:
+                done[n] = (t["actual_finish"] - e0) / 60
+        known = {(s.cause, s.start) for s in stops}
+        stops = [sch.Stoppage(s["cause"], s["start"], s["end"] if s["end"] is not None else ctl.ts(), s["note"],
+                              s["source"]) for s in self.prior.get("stoppages", [])
+                 if (s["cause"], s["start"]) not in known] + stops
+        state = "finished" if all(v is not None for v in done.values()) else \
+            "stopped" if ctl.open_stop and any(k in ("delay", "estop") for k in ctl.open_stop) else "working"
+        s = sch.build(ctl.m, e0, ctl.ts(), started, done, ctl.task_progress(), self.baseline, stops, state)
+        sch.write_all(s, self.folder)
+        # The JSON also carries the program key, so a restarted controller knows the record is its own.
+        path = os.path.join(self.folder, f"{self.site}.json")
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        doc["key"] = self.key
+        with open(path + ".part", "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=1)
+        os.replace(path + ".part", path)
+
+    def close(self) -> None:
+        """Stop the baseline's child process if it is still running."""
+        if self.child is not None:
+            self.child.terminate()
+            self.child.wait()
+            self.child = None
+
+
 def run_controller(model: Model, base_dir: str, broker: str, record: str | None = None,
-                   max_minutes: float = 48 * 60, wait_for_clock: bool = True) -> dict:
+                   max_minutes: float = 48 * 60, wait_for_clock: bool = True, status_dir: str | None = None,
+                   program: str | None = None) -> dict:
     """Run a site from its dirtlathe program until every task is done or `max_minutes` pass, and return the report.
 
     Each loop: take in the messages that have arrived, do one planning step, send the 1 Hz safety heartbeat that
     machines must keep hearing, and publish the site status. `wait_for_clock=False` is for a real site, where site
-    time is simply the time of day.
+    time is simply the time of day. With `status_dir` (and the `program` path) the schedule files are kept current
+    there (see `StatusFiles`).
     """
     site = model.site["name"]
     bus = Bus(broker, f"dirtlathe-controller-{site}").start([f"dirtlathe/v0/{site}/#", f"sim/{site}/clock"])
@@ -388,6 +588,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         print(s, flush=True)
         logs.append(s)
     ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes)
+    files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
     last_hb = last_status = 0.0
     hb_seq = 0
     try:
@@ -408,6 +609,8 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
                 last_status, ctl.status_seq = now, ctl.status_seq + 1
                 bus.pub(wire.topic(site, None, "status"), wire.status(site, ctl.status_seq, ctl.status(), ctl.ts()),
                         retain=True)
+                if files is not None:
+                    files.update(ctl, force=done)
             if done or ctl.t >= max_minutes:
                 ctl.log("all tasks done" if done else "time limit reached")
                 break
@@ -417,6 +620,10 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         rep["log"] = logs
         return rep
     finally:
+        if files is not None:
+            with contextlib.suppress(OSError, ValueError):
+                files.write(ctl)                     # the last word: how the run ended
+            files.close()
         if ctl.record is not None:
             ctl.record.close()
         time.sleep(0.2)

@@ -6,6 +6,18 @@ before 1.0 any minor release may change the language.
 ## [Unreleased]
 
 Added
+- **Schedules for project managers.** `dirtlathe schedule` writes the planned schedule (the program run in the
+  simulator) and `dirtlathe run --status-dir` keeps it current, as Microsoft Project XML (Microsoft Project,
+  Procore, Autodesk Construction Cloud, Primavera P6), Primavera P6 XER, CSV (Excel, and Buildertrend by hand
+  or through its API), iCalendar, a PDF status sheet (Bluebeam Revu, print) and JSON. Tasks carry planned, actual
+  and forecast dates, percent complete measured from the latest survey, and links; their IDs never change, so a
+  re-import updates the same activities. Both schedule formats are tested by reading them back with MPXJ.
+- **`dirtlathe delay`: stop the work for a cause.** Every machine stops at once and the stoppage is recorded with
+  its cause (weather, cave-in, material, rock, utility, water, equipment, safety, inspection, survey, other) and a
+  note; `dirtlathe resume` ends it. The site e-stop and rules that stop, hold or pause work are recorded too. Each
+  stoppage is an activity in the schedule files, and the tasks it interrupted carry its Stop and Resume dates. New
+  Wire message `delay`; only the supervisor may send it. The one-page console has a Stop work control and the
+  files to download.
 - **Surfaces from DXF, survey points and ASCII grids.** Besides LandXML, IFC and GeoTIFF, `design` and `existing`
   take a DXF of 3D faces or polyface meshes (`surface "LAYER"` keeps one layer), a survey points file (PNEZD and the
   like, triangulated with a Delaunay triangulation written for dirtlathe, numpy only) and an ESRI ASCII grid.

@@ -79,6 +79,20 @@ Two details matter on a real network.
 - **Done means done.** A task whose `until` already holds on measured ground gets no new passes, so
   its last passes can land and it can close.
 
+### Schedule files and work stoppages
+
+With `--status-dir DIR` the controller keeps the job's schedule current in DIR as Microsoft Project XML, Primavera
+P6 XER, CSV, iCalendar, PDF and JSON (see `dirtlathe/schedule.py` for what each holds). They are rewritten whole
+(written beside, then renamed) when a task starts or finishes and when a stoppage begins or ends, and every minute
+otherwise. The planned dates come from the program run in the simulator in a child process at start-up, cached in
+DIR for the next run of the same program; `dirtlathe schedule` writes the plan before the job.
+
+A stoppage is any time the work was stopped: `dirtlathe delay <cause>` (sends a site `stop` and a retained
+`delay` record; the controller plans nothing until a site `resume`, which also clears the record), the site e-stop
+from press to release, and each rule that stops, holds or pauses work while it is on. The status message lists the
+stoppages open now under `stopped`. A controller that restarts with the same folder keeps the record the files
+already hold.
+
 ### Fill and stockpiles
 
 At start-up the controller compares the design with the existing ground and adds a `fill_<zone>` task
