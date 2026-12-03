@@ -273,7 +273,7 @@ def add_field_commands(sub) -> None:
                                      "dirtlathe program")
     p.add_argument("ground", help="the ground: a LandXML surface, or a GeoTIFF elevation model (USGS 3DEP, drone)")
     p.add_argument("-o", "--out", required=True, help="the .dirt program to write (design files go beside it)")
-    p.add_argument("--boundary", help="the field: GeoJSON, KML, KMZ or shapefile (default: all the ground covers)")
+    p.add_argument("--boundary", help="the field: GeoJSON, KML, KMZ, shapefile or DXF (default: all the ground covers)")
     p.add_argument("--surface", help="surface name, for a LandXML file with several")
     p.add_argument("--min-slope", type=float, default=0.0, metavar="PCT", help="least grade, percent (default 0)")
     p.add_argument("--max-slope", type=float, metavar="PCT", help="steepest grade, percent (default: no limit)")
@@ -299,7 +299,7 @@ def add_field_commands(sub) -> None:
     p.add_argument("ground", help="the ground: a LandXML surface, or a GeoTIFF elevation model (USGS 3DEP, drone)")
     p.add_argument("-o", "--out", required=True, help="the .dirt program to write (design files go beside it)")
     p.add_argument("--line", help="the centreline: a path drawn in Google Earth (KML, KMZ), a GeoJSON LineString "
-                                  "or a shapefile polyline")
+                                  "a shapefile or DXF polyline")
     p.add_argument("--along", type=_points, metavar="'X,Y X,Y ...'",
                    help="the centreline as points, in the ground file's coordinates or as longitude,latitude")
     p.add_argument("--bottom", default=None, metavar="WIDTH", help="width of the flat bottom (default '4 ft' or "
@@ -324,9 +324,10 @@ def add_field_commands(sub) -> None:
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("export", help="write a surface or field files for grade-control and guidance tools")
     p.add_argument("file")
-    p.add_argument("--to", required=True, choices=["landxml", "agd", "agopengps", "geotiff", "geojson"],
-                   help="landxml: Cat Grade 3D and most machine control; agd: OpenGrade3D; agopengps: field "
-                        "folder; geotiff: surface raster (QGIS, GDAL); geojson: boundary, zones, stockpiles")
+    p.add_argument("--to", required=True, choices=["landxml", "dxf", "agd", "agopengps", "geotiff", "geojson"],
+                   help="landxml: Cat Grade 3D and most machine control; dxf: 3D faces for any CAD and the "
+                        "Trimble, Topcon and Leica office tools; agd: OpenGrade3D; agopengps: field folder; "
+                        "geotiff: surface raster (QGIS, GDAL); geojson: boundary, zones, stockpiles")
     p.add_argument("-o", "--out", required=True, help="output file (folder for agopengps)")
     p.add_argument("--surface", choices=["design", "next"], default="next",
                    help="design, or the next-pass target computed from --ground (default)")
@@ -661,6 +662,10 @@ def cmd_export(model, a) -> None:
             world = frame if (a.world_origin != (0.0, 0.0) or a.rotation or a.dz) else None
             out["triangles"] = export.landxml(a.out, grid, surf, world,
                                               "FG" if a.surface == "design" else "DIRTLATHE_NEXT", a.world_units)
+            out["coordinates"] = "projected" if world else "site"
+        elif a.to == "dxf":
+            world = frame if (a.world_origin != (0.0, 0.0) or a.rotation or a.dz) else None
+            out["faces"] = export.dxf(a.out, grid, surf, world, "FG" if a.surface == "design" else "DIRTLATHE_NEXT")
             out["coordinates"] = "projected" if world else "site"
         elif a.to == "geotiff":
             from .surfaces import write_geotiff

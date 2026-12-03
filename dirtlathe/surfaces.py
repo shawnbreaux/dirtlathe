@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 
+from . import cadfiles
 from .landxml import rasterize, read_tin
 
 
@@ -170,7 +171,8 @@ def write_geotiff(path: str, z: np.ndarray, grid, frame) -> None:
 
 def surface_grid(spec: dict, base_dir: str, x0: float, y0: float, cell: float, nx: int, ny: int,
                  u: float) -> np.ndarray:
-    """A declared surface (`design`/`existing`) on a site grid, in site units."""
+    """A declared surface (`design`/`existing`) on a site grid, in site units: LandXML, IFC, GeoTIFF, DXF 3D faces,
+    survey points or an ESRI ASCII grid (see `cadfiles`)."""
     path = spec["file"] if os.path.isabs(spec["file"]) else os.path.join(base_dir, spec["file"])
     fmt = spec.get("format", "landxml")
     if fmt == "landxml":
@@ -182,6 +184,15 @@ def surface_grid(spec: dict, base_dir: str, x0: float, y0: float, cell: float, n
     if fmt == "geotiff":
         xs, ys = x0 + (np.arange(nx) + 0.5) * cell, y0 + (np.arange(ny) + 0.5) * cell
         return raster_sample(path, xs, ys)
+    if fmt == "dxf":
+        pts, faces, _ = cadfiles.read_dxf_tin(path, spec.get("surface"))
+        return rasterize(pts, faces, x0, y0, cell, nx, ny)
+    if fmt == "points":
+        pts, faces = cadfiles.points_tin(path, spec.get("columns"))
+        return rasterize(pts, faces, x0, y0, cell, nx, ny)
+    if fmt == "asc":
+        xs, ys = x0 + (np.arange(nx) + 0.5) * cell, y0 + (np.arange(ny) + 0.5) * cell
+        return cadfiles.asc_sample(path, xs, ys)
     raise ValueError(f"unsupported surface format {fmt!r}")
 
 
@@ -281,19 +292,21 @@ def polygon_from_shapefile(path: str) -> tuple[list[tuple[float, float]], str | 
 
 
 def polygon_from_file(path: str) -> tuple[list[tuple[float, float]], str | None]:
-    """A polygon from a GeoJSON, KML, KMZ or shapefile, chosen by the file's extension, with the coordinate
+    """A polygon from a GeoJSON, KML, KMZ, DXF or shapefile, chosen by the file's extension, with the coordinate
     system the file itself states: "EPSG:4326" for KML, the `.prj` text for a shapefile, None when it does not
     say (GeoJSON written in a site's own coordinates)."""
     ext = os.path.splitext(path)[1].lower()
     if ext in (".kml", ".kmz"):
         return polygon_from_kml(path), "EPSG:4326"
+    if ext == ".dxf":
+        return cadfiles.polygon_from_dxf(path), None
     if ext == ".shp":
         return polygon_from_shapefile(path)
     return polygon_from_geojson(path), None
 
 
 def line_from_file(path: str) -> tuple[list[tuple[float, float]], str | None]:
-    """A line from a GeoJSON file (its first LineString), a KML or KMZ (the first path drawn) or a shapefile (its
+    """A line from a GeoJSON file (its first LineString), a KML or KMZ (the first path drawn), a DXF or a shapefile (its
     first polyline), with the coordinate system the file states, as `polygon_from_file` gives it."""
     ext = os.path.splitext(path)[1].lower()
     crs: str | None = None
@@ -301,6 +314,8 @@ def line_from_file(path: str) -> tuple[list[tuple[float, float]], str | None]:
         pts, crs = _kml_first(path, "LineString"), "EPSG:4326"
     elif ext == ".shp":
         pts, crs = _shp_first(path, (3, 13, 23), "line")     # polylines, with heights, with measures
+    elif ext == ".dxf":
+        pts = cadfiles.line_from_dxf(path)
     else:
         pts = _geojson_first(path, ("LineString", "MultiLineString"), "LineString")
     if len(pts) < 2:
@@ -309,8 +324,8 @@ def line_from_file(path: str) -> tuple[list[tuple[float, float]], str | None]:
 
 
 def resolve_area_files(model, base_dir: str) -> None:
-    """Load every `area file "..."` (zones, stockpiles, boundary) into a polygon, in place. The file is GeoJSON or
-    a shapefile, in site coordinates."""
+    """Load every `area file "..."` (zones, stockpiles, boundary) into a polygon, in place. The file is GeoJSON, a
+    shapefile or a DXF (its first closed polyline), in site coordinates."""
     holders = [z.get("area") for z in model.zones.values()]
     holders += [sp.get("area") for sp in model.stockpiles.values()]
     holders.append(model.site.get("boundary"))

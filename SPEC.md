@@ -10,7 +10,7 @@ It fills the gap between what is already standardized (design surfaces in LandXM
 
 | CNC | dirtlathe |
 | --- | --- |
-| CAD part model | `site` + `design` (a LandXML or IFC surface) |
+| CAD part model | `site` + `design` (a LandXML, DXF, IFC or raster surface) |
 | Stock and fixtures | `zone`, `stockpile`, exclusion areas |
 | Machine and tool table | `machine` declarations with capabilities |
 | CAM operations | `task` blocks (cut, fill, spread, compact, trench, haul) |
@@ -229,6 +229,9 @@ behaves under that model, not field performance.
 | [LandXML](https://highways.dot.gov/federal-lands/pddm/dpg/data-exchange-standards) | Design and existing surfaces (`format landxml`); the reference tool reads TIN surfaces |
 | [IFC 4.3](https://www.autodesk.com/blogs/aec/2023/05/12/whats-new-in-openbim-and-infrastructure-ifc-4-3-for-civil-3d/) | Design and existing surfaces (`format ifc`): triangulated face sets and TINs, through IfcOpenShell |
 | GeoTIFF | Surfaces (`format geotiff`) and measured ground (an OpenDroneMap DTM, say); `dirtlathe export --to geotiff` |
+| DXF | Surfaces as 3D faces or polyface meshes (`format dxf`), boundaries and zones as closed polylines, lines as polylines; `dirtlathe export --to dxf` |
+| Survey points | Surfaces from shots (`format points`: PNEZD, ENZ and the like), triangulated |
+| ESRI ASCII grid | Surfaces (`format asc`) |
 | GeoJSON | Areas (`area file "x.geojson"`), drawn in QGIS; `dirtlathe export --to geojson` |
 | [VDA 5050 3.0](https://github.com/VDA5050/VDA5050) | Template for dirtlathe Wire, and `dirtlathe vda5050` drives VDA 5050 robots as dirtlathe machines |
 | [MAVLink 2](https://mavlink.io/) | `dirtlathe mavlink` drives ArduPilot Rover and other MAVLink ground vehicles as dirtlathe machines |

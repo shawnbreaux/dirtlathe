@@ -24,7 +24,7 @@ ENUMS = {
     "zone.role": {"cut", "fill", "finish", "exclusion"},
     "task.op": {"cut", "fill", "spread", "compact", "trench", "haul", "finish", "load"},
     "site.units": {"ft", "usft", "m"},
-    "design.format": {"landxml", "ifc", "geotiff"},
+    "design.format": {"landxml", "ifc", "geotiff", "dxf", "points", "asc"},
     "action": {"stop", "hold", "pause", "resume", "slow", "alert"},
     "subject": {"person", "machine", "vehicle"},
     "weather": {"rain", "wind"},
@@ -418,27 +418,39 @@ class Checker:
         self.model.site = out
 
     def surface_source(self, s: A.Stmt):
-        """A surface file: `"path" [format landxml|ifc|geotiff] [surface "name"]`. The format defaults to LandXML;
-        `surface` picks one of several surfaces in the file.
+        """A surface file: `"path" [format landxml|ifc|geotiff|dxf|points|asc] [surface "name"] [columns "PNEZD"]`.
+
+        Without `format`, the file's extension says: .dxf, .csv/.txt/.xyz/.pnezd (survey points), .asc, .tif, .ifc,
+        and LandXML for anything else. `surface` picks one of several surfaces in the file (a DXF layer); `columns`
+        is the field order of a points file (see `cadfiles.read_points`).
         """
         a = s.args
         if not a or not isinstance(a[0], A.Str):
             self.error(f'{s.key} needs a file path: {s.key} "surface.xml" format landxml', s.pos)
             return None
-        out: dict[str, Any] = {"file": a[0].value, "format": "landxml"}
+        from .cadfiles import COLUMNS, format_of
+        out: dict[str, Any] = {"file": a[0].value, "format": format_of(a[0].value)}
         rest = a[1:]
         i = 0
         while i < len(rest):
             k = rest[i]
-            if not isinstance(k, A.Ident) or k.name not in ("format", "surface") or i + 1 >= len(rest):
-                self.error(f"expected 'format <name>' or 'surface \"name\"' after the {s.key} path", k.pos)
+            if not isinstance(k, A.Ident) or k.name not in ("format", "surface", "columns") or i + 1 >= len(rest):
+                self.error(f"expected 'format <name>', 'surface \"name\"' or 'columns \"PNEZD\"' after the {s.key} "
+                           "path", k.pos)
                 return out
             v = rest[i + 1]
             if k.name == "format":
                 out["format"] = self.enum(v, "design.format", "surface format")
-            else:
+            elif k.name == "surface":
                 out["surface"] = self.string(v, "surface name")
+            else:
+                cols = self.string(v, "columns")
+                if cols is not None and cols.upper() not in COLUMNS:
+                    self.error(f"columns is one of {', '.join(COLUMNS)}", v.pos)
+                out["columns"] = cols
             i += 2
+        if "columns" in out and out["format"] != "points":
+            self.error("columns applies to a survey points file (format points)", s.pos)
         return out
 
     def decl_probe(self, d: A.Decl) -> None:

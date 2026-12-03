@@ -3,6 +3,22 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Added
+- **Surfaces from DXF, survey points and ASCII grids.** Besides LandXML, IFC and GeoTIFF, `design` and `existing`
+  take a DXF of 3D faces or polyface meshes (`surface "LAYER"` keeps one layer), a survey points file (PNEZD and the
+  like, triangulated with a Delaunay triangulation written for dirtlathe, numpy only) and an ESRI ASCII grid.
+  Without `format` the file's extension decides. Each is checked in the tests against the example site's LandXML.
+  Binary DXF and DWG are refused with what to convert them with.
+- **DXF boundaries, zones and lines.** `area file "zone.dxf"` and the swale and level commands take the first
+  closed (or open) polyline of a DXF.
+- **`dirtlathe export --to dxf`.** The design or next-pass surface as R12 3D faces, for any CAD program and the
+  office software of every machine control brand.
+
+The closed machine formats (Trimble TTM, SVD, SVL, DSZ, VCL; Topcon TP3, TN3, LN3; Leica DBX) are not read: no
+specification is published, and every brand's office software exports LandXML or DXF.
+
 ## [0.0.13] - 2026-12-03
 
 Added

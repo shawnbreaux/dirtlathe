@@ -382,13 +382,36 @@ dirtlathe export site.dirt --to landxml -o next.xml --ground odm_project/ --crs 
 
 ## Surfaces and areas
 
-`format landxml`, `format ifc` and `format geotiff` are all accepted for
-`design` and `existing`.
+`design` and `existing` take any of these. Without `format`, the file's extension decides.
+
+| Format | Extension | What it is | Notes |
+| --- | --- | --- | --- |
+| `landxml` | `.xml` (and anything unknown) | TIN surfaces | `surface "FG"` picks one of several |
+| `dxf` | `.dxf` | 3D faces or polyface meshes, ASCII DXF of any release | `surface "LAYER"` keeps one layer. Binary DXF and DWG are refused: save as ASCII DXF (ODA File Converter, LibreDWG's `dwg2dxf`) |
+| `points` | `.csv`, `.txt`, `.xyz`, `.pnezd` | Survey shots, triangulated (Delaunay) over their outline | Four or more fields are read as PNEZD, three as ENZ; `columns "NEZ"` (or `PENZD`, `XYZ`) says otherwise. Up to 50,000 points; denser data is a point cloud for `dirtlathe terrain` |
+| `asc` | `.asc` | ESRI ASCII grid | Sampled bilinearly; `NODATA_value` cells stay empty |
+| `geotiff` | `.tif`, `.tiff` | Elevation raster | Needs `.[raster]` |
+| `ifc` | `.ifc` | IFC 4.3 surfaces | Needs `.[ifc]` |
+
+All of these are read in the site's own coordinates and units, except IFC and GeoTIFF, which say their own.
+
+```
+design   "fg.dxf"   surface "C-TOPO-FG"       # Civil 3D surface exploded to 3D faces
+existing "topo.csv"                            # the rover crew's shots, PNEZD
+```
+
+**Closed formats.** Trimble (TTM, SVD, SVL, DSZ, VCL), Topcon (TP3, TN3, LN3) and Leica (DBX) machine files have no
+published specification and are not read. Each brand's office software (Trimble Business Center, Topcon MAGNET
+Office or 3D Office, Leica iCON office) imports and exports LandXML and DXF 3D faces, and that is the route in and
+out: `dirtlathe export --to dxf` or `--to landxml` for the next-pass surface, then the brand's own converter for its
+machines.
 
 - **IFC.** IFC surfaces are read through IfcOpenShell in world coordinates, in metres.
 - **GeoTIFF.** Rasters are sampled bilinearly in the site CRS.
-- **Area files.** Draw zones in QGIS and save them as GeoJSON or a shapefile in the site CRS. Use them with `area file "zone.geojson"`. KML is always latitude and longitude, so it is accepted by `dirtlathe level --boundary`, which reprojects it, and refused as an area file.
-- **Exports.** `dirtlathe export --to geojson` writes the boundary, zones and stockpiles. `--to geotiff` writes the design or next-pass surface, georeferenced and rotated as the site is.
+- **Area files.** Draw zones in QGIS and save them as GeoJSON or a shapefile in the site CRS, or take the first
+  closed polyline of a DXF from CAD. Use them with `area file "zone.geojson"`. KML is always latitude and longitude, so it is accepted by `dirtlathe level --boundary`, which reprojects it, and refused as an area file.
+- **Exports.** `dirtlathe export --to geojson` writes the boundary, zones and stockpiles. `--to geotiff` writes the design or next-pass surface, georeferenced and rotated as the site is. `--to dxf`
+  writes it as R12 3D faces, which every CAD program and machine control office tool reads.
 
 ## Metrics
 

@@ -26,22 +26,35 @@ from .grid import Grid, SiteGrid
 from .landxml import grid_tin, write_tin
 
 
+def _tin(grid: SiteGrid, z: Grid, frame: Frame | None) -> tuple[np.ndarray, np.ndarray]:
+    """A surface on the site grid as a TIN, in projected world coordinates when a frame is given."""
+    pts, faces = grid_tin(grid.xs, grid.ys, z)
+    if not len(faces):
+        raise ValueError("the surface has no complete cells to triangulate")
+    if frame is not None:
+        e, n = frame.local_to_projected(pts[:, 0], pts[:, 1])
+        pts = np.column_stack([e, n, frame.height_to_world(pts[:, 2])])
+    return pts, faces
+
+
 def landxml(path: str, grid: SiteGrid, z: Grid, frame: Frame | None, name: str = "DIRTLATHE",
             world_units: str = "m") -> int:
     """Write a surface as a LandXML TIN, in projected world coordinates when a frame is given.
 
     Returns the number of triangles written.
     """
-    pts, faces = grid_tin(grid.xs, grid.ys, z)
-    if not len(faces):
-        raise ValueError("the surface has no complete cells to triangulate")
-    units = grid.unit
-    if frame is not None:
-        e, n = frame.local_to_projected(pts[:, 0], pts[:, 1])
-        pts = np.column_stack([e, n, frame.height_to_world(pts[:, 2])])
-        units = world_units
-    write_tin(path, name, pts, faces, units)
+    pts, faces = _tin(grid, z, frame)
+    write_tin(path, name, pts, faces, world_units if frame is not None else grid.unit)
     return len(faces)
+
+
+def dxf(path: str, grid: SiteGrid, z: Grid, frame: Frame | None, layer: str = "DIRTLATHE") -> int:
+    """Write a surface as 3D faces in an R12 ASCII DXF (any CAD, and the office software of every machine control
+    brand), in projected world coordinates when a frame is given. Returns the number of faces written.
+    """
+    from .cadfiles import write_dxf_tin
+    pts, faces = _tin(grid, z, frame)
+    return write_dxf_tin(path, pts, faces, layer)
 
 
 def _fmt(v: float, nd: int) -> str:

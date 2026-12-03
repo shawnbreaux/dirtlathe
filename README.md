@@ -377,8 +377,11 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 - **Survey data:** OpenDroneMap project folders, LAZ with a ground filter that removes machines, people
   and brush (checked against PDAL's SMRF), GeoTIFF DEMs, QField and QGIS survey points, and real CRSs
   through pyproj.
-- **Design data:** IFC 4.3 surfaces through IfcOpenShell; GeoTIFF surfaces; GeoJSON areas from QGIS;
-  `export --to geotiff | geojson`.
+- **Design data:** LandXML; DXF 3D faces and polyface meshes (what Civil 3D, Carlson and every machine control
+  office tool exchange); survey point files (PNEZD and the like, triangulated); ESRI ASCII grids; IFC 4.3 surfaces
+  through IfcOpenShell; GeoTIFF surfaces; boundaries and zones from GeoJSON, shapefiles or DXF polylines;
+  `export --to landxml | dxf | geotiff | geojson`. The vendors' closed formats (Trimble TTM, SVD, SVL, DSZ, VCL;
+  Topcon TP3, TN3, LN3; Leica DBX) are not read: every one of their office tools exports LandXML or DXF.
 - **Soil physics:** `dirtlathe soil-calibrate` derives roller compaction per pass from Project Chrono's SCM
   soil model; `simulate-site --soil-table` uses it.
 - **Operations:** Prometheus `/metrics` for Grafana, and every Wire message recorded to MCAP for Lichtblick
@@ -400,6 +403,7 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/wire.py` | dirtlathe Wire message builders |
 | `dirtlathe/grid.py`, `dirtlathe/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
 | `dirtlathe/pointcloud.py` | Streaming LAS/LAZ and PCD readers (DJI L2, Livox Mid-360), gridding, ground filter |
+| `dirtlathe/cadfiles.py` | DXF 3D faces, polylines and DXF export; survey points and their Delaunay triangulation; ESRI ASCII grids |
 | `dirtlathe/surfaces.py` | IFC 4.3 and GeoTIFF surfaces; GeoJSON, KML and shapefile areas; GeoTIFF and GeoJSON export |
 | `dirtlathe/survey.py` | Emlid/RTK survey CSV, NMEA GGA to Wire state, scoring against design |
 | `dirtlathe/plan.py` | `dirtlathe plan`: grading LandXML to a site program |
@@ -420,13 +424,13 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/monitor.py`, `dirtlathe/monitor.html` | Live dashboard and replay pages |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 325 tests: the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 334 tests: surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 325 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 334 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe
