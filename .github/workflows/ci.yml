@@ -44,7 +44,7 @@ jobs:
       - run: pip install -e ".[test,plot,all]"
       # Every test also fails if it leaves a thread, child process or open file behind (tests/conftest.py).
       # ArduPilot SITL, ROS 2 (OPERA), Project Chrono and PDAL tests need tools/integration-envs.sh and skip here.
-      - run: pytest -q --cov=loam --cov-report=term --cov-fail-under=85
+      - run: pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
   broker:
     # The secured site broker exactly as docs/RUNTIME.md sets it up, on Ubuntu's packaged Mosquitto service with
@@ -60,14 +60,14 @@ jobs:
       - run: pip install ".[test]"
       - name: Set up the site broker
         run: |
-          loam broker examples/pad_north.loam --host localhost --out broker
+          dirtlathe broker examples/pad_north.dirt --host localhost --out broker
           sudo sh broker/install.sh
           systemctl is-active mosquitto
           sudo aa-status | grep -i mosquitto || echo "note: Mosquitto is not confined on this runner"
       - name: Security tests against the installed broker
         env:
-          LOAM_INSTALLED_BROKER: broker
-          LOAM_INSTALLED_BROKER_RESTART: sudo systemctl restart mosquitto
+          DIRTLATHE_INSTALLED_BROKER: broker
+          DIRTLATHE_INSTALLED_BROKER_RESTART: sudo systemctl restart mosquitto
         run: pytest -q -rs tests/test_security.py -k installed
       - name: The broker accepted every file as it was installed
         if: always()
@@ -85,8 +85,8 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -e ".[dev]"
-      - run: ruff check loam tests examples
-      - run: mypy loam
+      - run: ruff check dirtlathe tests examples
+      - run: mypy dirtlathe
       - name: example surfaces are reproducible
         run: |
           python examples/make_surfaces.py

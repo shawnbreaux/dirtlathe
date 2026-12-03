@@ -15,24 +15,24 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES, wire_valid
 
-from loam import wire
-from loam.checker import check, has_errors
-from loam.cli import main
-from loam.export import agd, agopengps, landxml
-from loam.geo import Frame, m_per_deg_lat, m_per_deg_lon
-from loam.grid import SiteGrid
-from loam.landxml import rasterize, read_tin, write_grid_tin
-from loam.parser import parse
-from loam.pointcloud import Binner, fill_gaps, grid_cloud, read_las, read_pcd, read_xyz, write_las, write_pcd
-from loam.survey import idw, nmea_states, parse_gga, read_points, read_points_csv, score
-from loam.target import next_target
+from dirtlathe import wire
+from dirtlathe.checker import check, has_errors
+from dirtlathe.cli import main
+from dirtlathe.export import agd, agopengps, landxml
+from dirtlathe.geo import Frame, m_per_deg_lat, m_per_deg_lon
+from dirtlathe.grid import SiteGrid
+from dirtlathe.landxml import rasterize, read_tin, write_grid_tin
+from dirtlathe.parser import parse
+from dirtlathe.pointcloud import Binner, fill_gaps, grid_cloud, read_las, read_pcd, read_xyz, write_las, write_pcd
+from dirtlathe.survey import idw, nmea_states, parse_gga, read_points, read_points_csv, score
+from dirtlathe.target import next_target
 
 # A site origin (latitude, longitude) and matching projected coordinates (easting, northing) for the tests.
 LAT0, LON0 = 34.4459, -85.7197          # DeKalb County, AL
 E0, N0 = 600000.0, 3812000.0
 
 # A small metric site: a cut zone (W), a fill zone (E) and an exclusion zone (X) inside E.
-SRC = """loam 0.0.1
+SRC = """dirtlathe 0.0.1
 site t {{ crs "LOCAL:m"; units m; design "d.xml" format landxml surface "FG"
           existing "e.xml" format landxml surface "EG"; boundary rect (0, 0) (40, 20); grid 1 m }}
 probe p {{ kind static; sensor lidar; rate 5 min; accuracy 2 cm }}
@@ -316,7 +316,7 @@ def test_idw_and_score(site):
     z = idw(g, np.array([10.5, 30.5]), np.array([10.5, 10.5]), np.array([1.0, 3.0]), radius=50, max_elems=50)
     assert z[10, 10] == pytest.approx(1.0) and z[10, 30] == pytest.approx(3.0) and 1 < z[10, 20] < 3
     assert np.isnan(idw(g, np.array([10.5]), np.array([10.5]), np.array([1.0]), radius=2)[0, 39])
-    from loam.survey import Survey
+    from dirtlathe.survey import Survey
     xs, ys = np.meshgrid(np.arange(1.0, 39), np.arange(1.0, 19))
     good = Survey([], xs.ravel(), ys.ravel(), np.full(xs.size, 100.01))
     poly = m.zones["W"]["area"]["polygon"]
@@ -368,7 +368,7 @@ def test_landxml_site_and_projected(site):
     both = np.isfinite(t) & np.isfinite(back)
     assert both.sum() > 0.9 * np.isfinite(t).sum()
     np.testing.assert_allclose(back[both], t[both], atol=1e-4)
-    assert name == "LOAM" and len(faces) < 2 * (g.nx - 1) * (g.ny - 1)    # exclusion left a hole
+    assert name == "DIRTLATHE" and len(faces) < 2 * (g.nx - 1) * (g.ny - 1)    # exclusion left a hole
     f = Frame(1.0, 40.0, None, None, E0, N0, 0.3048, dz=0.0)
     landxml(str(tmp / "p.xml"), g, design, f, "FG", "ft")
     pts2, _, _ = read_tin(str(tmp / "p.xml"))
@@ -452,7 +452,7 @@ def test_agopengps_folder_matches_its_parsers(site):
         assert heading == pytest.approx(math.atan2(bb[0] - a[0], bb[1] - a[1]) % (2 * math.pi), abs=1e-3)
         tracks.append(name)
         i += 8 + cnt
-    assert tracks == ["loam W", "loam E"]
+    assert tracks == ["dirtlathe W", "dirtlathe E"]
     with pytest.raises(ValueError, match="WGS84"):
         agopengps(str(tmp / "x"), g, Frame(1.0))
 
@@ -460,7 +460,7 @@ def test_agopengps_folder_matches_its_parsers(site):
 # -- command line ----------------------------------------------------------------------------
 def test_cli_field_commands(tmp_path, capsys):
     """The field commands run on the example: `terrain`, `export` to every format, `score` and `nmea`."""
-    from loam.cli import load
+    from dirtlathe.cli import load
     model = load(EXAMPLE)
     g = SiteGrid(model, EXAMPLES)
     ex = g.surface(model.site["existing"])
@@ -474,7 +474,7 @@ def test_cli_field_commands(tmp_path, capsys):
           str(tmp_path / "scan.xml")])
     assert "cells_covered_pct: 100.0" in capsys.readouterr().out
     msg = json.loads((tmp_path / "w.jsonl").read_text())
-    assert msg["topic"] == "loam/v0/pad_north/terrain" and msg["payload"]["shape"] == [g.ny, g.nx]
+    assert msg["topic"] == "dirtlathe/v0/pad_north/terrain" and msg["payload"]["shape"] == [g.ny, g.nx]
     for to, out in (("landxml", "n.xml"), ("agd", "n.agd")):
         main(["export", EXAMPLE, "--to", to, "-o", str(tmp_path / out), "--ground", cloud, *frame, "--json"])
         r = json.loads(capsys.readouterr().out)
@@ -495,7 +495,7 @@ def test_cli_field_commands(tmp_path, capsys):
     nmea = tmp_path / "gga.txt"
     nmea.write_text(_gga(LAT0, LON0) + "\n")
     main(["nmea", EXAMPLE, str(nmea), "--machine", "dz1", *frame, "-o", str(tmp_path / "s.jsonl")])
-    assert json.loads((tmp_path / "s.jsonl").read_text())["topic"] == "loam/v0/pad_north/dz1/state"
+    assert json.loads((tmp_path / "s.jsonl").read_text())["topic"] == "dirtlathe/v0/pad_north/dz1/state"
     with pytest.raises(SystemExit):                     # agd needs --origin
         main(["export", EXAMPLE, "--to", "agd", "-o", str(tmp_path / "z.agd")])
 

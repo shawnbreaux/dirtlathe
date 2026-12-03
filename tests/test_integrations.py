@@ -11,20 +11,20 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from loam.checker import check, has_errors
-from loam.cli import main
-from loam.geo import Frame
-from loam.grid import SiteGrid
-from loam.landxml import write_grid_tin
-from loam.parser import parse
-from loam.pointcloud import grid_cloud, ground_surface, write_las
+from dirtlathe.checker import check, has_errors
+from dirtlathe.cli import main
+from dirtlathe.geo import Frame
+from dirtlathe.grid import SiteGrid
+from dirtlathe.landxml import write_grid_tin
+from dirtlathe.parser import parse
+from dirtlathe.pointcloud import grid_cloud, ground_surface, write_las
 
 E0, N0 = 600000.0, 3812000.0                 # UTM 16N, DeKalb County, AL
 UTM = "EPSG:32616"
 SP = "EPSG:26929"                            # NAD83 / Alabama East (m)
 
 # A small metric site whose design file, format, boundary and zone area are filled in by each test.
-SRC = """loam 0.0.2
+SRC = """dirtlathe 0.0.2
 site t {{ crs "LOCAL:m"; units m; design "{design}" format {fmt} surface "FG"
           boundary {boundary}; grid 1 m }}
 probe p {{ kind static; sensor lidar; rate 5 min; accuracy 2 cm }}
@@ -83,7 +83,7 @@ def test_ground_filter_removes_the_low_parts_of_a_machine(monkeypatch):
     """A dozer seen from above is not one block: the scanner also hits its blade and tracks, well below the cab.
     The filter removes all of it, where a single round leaves the low parts in the ground as a 0.9 m bump.
     """
-    import loam.pointcloud as pc
+    import dirtlathe.pointcloud as pc
     y, x = np.mgrid[0:60, 0:60] * 1.0
     g = 0.03 * x + 0.01 * y
     rng = np.random.default_rng(3)
@@ -110,15 +110,15 @@ def test_ground_filter_degenerate():
 
 # PDAL's program: named by the environment, on the PATH, or where tools/integration-envs.sh puts it.
 PDAL = os.environ.get("PDAL") or shutil.which("pdal") or next(
-    (c for c in (os.path.expanduser("~/loam-envs/mm/envs/pdal/bin/pdal"),) if os.path.exists(c)), None)
+    (c for c in (os.path.expanduser("~/dirtlathe-envs/mm/envs/pdal/bin/pdal"),) if os.path.exists(c)), None)
 
 
 @pytest.mark.skipif(PDAL is None, reason="needs PDAL (PDAL=/path/to/pdal)")
 def test_ground_filter_agrees_with_pdal_smrf(tmp_path):
-    """Loam's ground filter against an independent one: PDAL's Simple Morphological Filter (Pingel et al., 2013).
+    """Dirtlathe's ground filter against an independent one: PDAL's Simple Morphological Filter (Pingel et al., 2013).
 
-    One scan of a sloping site with a parked machine, two people and brush is cleaned twice: by Loam's own filter,
-    and by PDAL, whose ground classification Loam then reads with `--ground-only`. Both must match the true ground,
+    One scan of a sloping site with a parked machine, two people and brush is cleaned twice: by Dirtlathe's own filter,
+    and by PDAL, whose ground classification Dirtlathe then reads with `--ground-only`. Both must match the true ground,
     and each other, so a site can use either: the built-in filter with no extra software, or PDAL when a surveyor
     wants a filter with a published record.
     """
@@ -135,7 +135,7 @@ def test_ground_filter_agrees_with_pdal_smrf(tmp_path):
     z[brush] += rng.uniform(0.2, 0.6, brush.sum())
     raw, classified = tmp_path / "scan.las", tmp_path / "classified.las"
     write_las(str(raw), np.column_stack([x, y, z]), classification=1)           # 1 = not yet classified
-    # The same height tolerance as Loam's filter (0.15 m); the rest are PDAL's defaults.
+    # The same height tolerance as Dirtlathe's filter (0.15 m); the rest are PDAL's defaults.
     done = subprocess.run([PDAL, "translate", str(raw), str(classified), "smrf", "--filters.smrf.threshold=0.15"],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
@@ -148,8 +148,8 @@ def test_ground_filter_agrees_with_pdal_smrf(tmp_path):
     both = np.isfinite(ours) & np.isfinite(theirs)
     rms = [float(np.sqrt(np.nanmean(d ** 2))) for d in (ours - truth, theirs - truth, (ours - theirs)[both])]
     print(f"\nground filters on one scan: unfiltered up to {np.nanmax(unfiltered - truth):.2f} m high; "
-          f"Loam {rms[0] * 1000:.1f} mm RMS from the truth, PDAL SMRF {rms[1] * 1000:.1f} mm, "
-          f"{rms[2] * 1000:.1f} mm between them; cells with ground: Loam {np.isfinite(ours).sum()}, "
+          f"Dirtlathe {rms[0] * 1000:.1f} mm RMS from the truth, PDAL SMRF {rms[1] * 1000:.1f} mm, "
+          f"{rms[2] * 1000:.1f} mm between them; cells with ground: Dirtlathe {np.isfinite(ours).sum()}, "
           f"PDAL {np.isfinite(theirs).sum()} of {ours.size}")
     assert np.nanmax(unfiltered - truth) > 0.5                       # the machine is in the raw surface
     assert np.nanmax(np.abs(ours - truth)) < 0.03 and np.nanmax(np.abs(theirs - truth)) < 0.03
@@ -223,7 +223,7 @@ def test_frame_crs_wgs84_and_reproject():
 def test_geotiff_export_reads_back_exactly(tmp_path, rot):
     """A surface exported as GeoTIFF reads back to the same heights, also on a rotated site and with heights in feet."""
     pytest.importorskip("rasterio")
-    from loam.surfaces import geotiff_ground, write_geotiff
+    from dirtlathe.surfaces import geotiff_ground, write_geotiff
     _, g = site(tmp_path)
     frame = Frame(1.0, rot, None, None, E0, N0, 0.3048, 1.5, UTM if rot else None)
     z = design(*np.meshgrid(g.xs, g.ys))
@@ -252,16 +252,16 @@ def test_geotiff_dem_in_another_crs_and_as_design(tmp_path, capsys):
     with rasterio.open(tmp_path / "dtm.tif", "w", driver="GTiff", width=280, height=240, count=1,
                        dtype="float32", crs=UTM, transform=Affine(0.25, 0.0, E0 - 10, 0.0, -0.25, N0 + 30)) as d:
         d.write(dem, 1)
-    from loam.surfaces import geotiff_ground
+    from dirtlathe.surfaces import geotiff_ground
     z = geotiff_ground(str(tmp_path / "dtm.tif"), g, frame)
     np.testing.assert_allclose(z, design(*np.meshgrid(g.xs, g.ys)), atol=2e-3)
 
     odm = tmp_path / "odm" / "odm_dem"                       # an OpenDroneMap project folder
     odm.mkdir(parents=True)
     (tmp_path / "dtm.tif").rename(odm / "dtm.tif")
-    (tmp_path / "t.loam").write_text(SRC.format(design="d.xml", fmt="landxml",
+    (tmp_path / "t.dirt").write_text(SRC.format(design="d.xml", fmt="landxml",
                                                 boundary="rect (0, 0) (40, 20)", area="rect (0, 0) (20, 20)"))
-    main(["export", str(tmp_path / "t.loam"), "--to", "geotiff", "-o", str(tmp_path / "next.tif"),
+    main(["export", str(tmp_path / "t.dirt"), "--to", "geotiff", "-o", str(tmp_path / "next.tif"),
           "--ground", str(tmp_path / "odm"), "--crs", SP, "--world-origin", f"{e0},{n0}", "--json"])
     assert '"source": "geotiff"' in capsys.readouterr().out
 
@@ -269,7 +269,7 @@ def test_geotiff_dem_in_another_crs_and_as_design(tmp_path, capsys):
 def test_geotiff_design_surface(tmp_path):
     """A GeoTIFF can be the design surface of a site."""
     pytest.importorskip("rasterio")
-    from loam.surfaces import write_geotiff
+    from dirtlathe.surfaces import write_geotiff
     _, g = site(tmp_path)
     write_geotiff(str(tmp_path / "fg.tif"), design(*np.meshgrid(g.xs, g.ys)), g, Frame(1.0))
     _, g2 = site(tmp_path, fmt="geotiff", design_file="fg.tif")
@@ -315,7 +315,7 @@ def test_ifc_design_surface(tmp_path):
     _, g = site(tmp_path, fmt="ifc", design_file="fg.ifc")
     d = g.surface(g.m.site["design"])                       # a plane: exact on every cell
     np.testing.assert_allclose(d, design(*np.meshgrid(g.xs, g.ys)), atol=1e-9)
-    from loam.surfaces import tin_from_ifc
+    from dirtlathe.surfaces import tin_from_ifc
     with pytest.raises(ValueError, match="no surface named"):
         tin_from_ifc(str(tmp_path / "fg.ifc"), "EG")
 
@@ -330,7 +330,7 @@ def test_geojson_area_files_and_export(tmp_path):
     (tmp_path / "w.geojson").write_text(json.dumps(poly))
     m, g = site(tmp_path, area='file "w.geojson"')
     assert m.zones["W"]["area"]["polygon"] == [(0, 0), (20, 0), (20, 20), (0, 20)]
-    from loam.surfaces import polygon_from_geojson, site_geojson
+    from dirtlathe.surfaces import polygon_from_geojson, site_geojson
     fc = site_geojson(m, g, Frame(1.0, 0.0, None, None, E0, N0, 1.0, 0.0, UTM))
     assert fc["crs"]["properties"]["name"] == UTM
     assert {f["properties"]["kind"] for f in fc["features"]} == {"boundary", "zone"}
@@ -341,35 +341,35 @@ def test_geojson_area_files_and_export(tmp_path):
 
 
 def test_cli_exports(tmp_path):
-    """`loam export` writes GeoJSON and GeoTIFF from the command line."""
+    """`dirtlathe export` writes GeoJSON and GeoTIFF from the command line."""
     pytest.importorskip("rasterio")
     site(tmp_path)
-    (tmp_path / "t.loam").write_text(SRC.format(design="d.xml", fmt="landxml",
+    (tmp_path / "t.dirt").write_text(SRC.format(design="d.xml", fmt="landxml",
                                                 boundary="rect (0, 0) (40, 20)", area="rect (0, 0) (20, 20)"))
-    prog = str(tmp_path / "t.loam")
+    prog = str(tmp_path / "t.dirt")
     main(["export", prog, "--to", "geojson", "-o", str(tmp_path / "s.geojson"), "--json"])
     assert len(json.loads((tmp_path / "s.geojson").read_text())["features"]) == 2
     main(["export", prog, "--to", "geotiff", "--surface", "design", "-o", str(tmp_path / "s.tif"), "--json"])
-    from loam.surfaces import raster_at
+    from dirtlathe.surfaces import raster_at
     z, crs = raster_at(str(tmp_path / "s.tif"), np.array([10.5]), np.array([5.5]))
     assert crs is None and abs(z[0] - design(10.5, 5.5)) < 1e-4
 
 
 def test_every_install_hint_can_be_followed():
-    """Loam is not on PyPI, and the name `loam` there belongs to another project. So no document and no error
-    message may tell a reader to `pip install loam...` from the index: Loam comes from a clone (`-e ".[extra]"`)
-    or from its repository by address. And every extra a hint names is one that pyproject declares."""
+    """Dirtlathe is not on PyPI, and the name `dirtlathe` there belongs to another project. So no document and no error
+    message may tell a reader to `pip install dirtlathe...` from the index: Dirtlathe comes from a clone (`-e
+    ".[extra]"`) or from its repository by address. And every extra a hint names is one that pyproject declares."""
     root = Path(__file__).parent.parent
     declared = (root / "pyproject.toml").read_text().split("[project.optional-dependencies]")[1]
     extras = set(re.findall(r"^(\w+) = \[", declared.split("[project.scripts]")[0], re.M))
     assert {"run", "serial", "all", "dev"} <= extras
     files = [root / "README.md", root / "CONTRIBUTING.md", *sorted((root / "docs").glob("*.md")),
-             *sorted((root / "loam").rglob("*.py"))]
+             *sorted((root / "dirtlathe").rglob("*.py"))]
     hints = [(f.name, h) for f in files for h in re.findall(r"pip install ([^\n`)]*)", f.read_text())]
     assert len(hints) > 15                                    # the pattern still finds them
     for where, hint in hints:
-        for m in re.finditer(r"(?<![\w./-])loam(?:-lang)?(?:\[[\w,]*\])?", hint):
+        for m in re.finditer(r"(?<![\w./-])dirtlathe(?:-lang)?(?:\[[\w,]*\])?", hint):
             rest = hint[m.end():].lstrip(" \"'")
-            assert rest.startswith("@ git+https://github.com/shawnbreaux/loam"), f"{where}: pip install {hint}"
+            assert rest.startswith("@ git+https://github.com/shawnbreaux/dirtlathe"), f"{where}: pip install {hint}"
         for group in re.findall(r"\[([\w,]+)\]", hint):
             assert set(group.split(",")) <= extras, f"{where}: pip install {hint}"

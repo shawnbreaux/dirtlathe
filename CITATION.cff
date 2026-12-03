@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: "If you use Loam, please cite it as below."
-title: "Loam: an open language for programmable, closed-loop earthmoving"
+message: "If you use Dirtlathe, please cite it as below."
+title: "Dirtlathe: an open language for programmable, closed-loop earthmoving"
 version: 0.0.12
 date-released: 2026-11-28
 license: Apache-2.0

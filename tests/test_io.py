@@ -8,10 +8,10 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES, ROOT, read
 
-from loam import wire
-from loam.landxml import rasterize, read_tin, write_grid_tin
+from dirtlathe import wire
+from dirtlathe.landxml import rasterize, read_tin, write_grid_tin
 
-SCHEMA = os.path.join(ROOT, "schemas", "wire", "loam-wire-0.0.1.schema.json")
+SCHEMA = os.path.join(ROOT, "schemas", "wire", "dirtlathe-wire-0.0.1.schema.json")
 
 
 def test_tin_reproduces_a_plane_exactly(tmp_path):
@@ -41,7 +41,7 @@ def test_tin_errors(tmp_path):
 
 
 def _validate(kind, payload):
-    """Check a message against one definition in the published Loam Wire JSON Schema."""
+    """Check a message against one definition in the published Dirtlathe Wire JSON Schema."""
     jsonschema = pytest.importorskip("jsonschema")
     with open(SCHEMA, encoding="utf-8") as f:
         defs = json.load(f)["$defs"]
@@ -91,7 +91,7 @@ def run_cli(*args):
     import contextlib
     import io
 
-    from loam.cli import main
+    from dirtlathe.cli import main
     out, err = io.StringIO(), io.StringIO()
     code = 0
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -103,8 +103,8 @@ def run_cli(*args):
 
 
 def test_cli_entry_point_runs_as_module():
-    """`python -m loam.cli` works, as a real separate process."""
-    r = subprocess.run([sys.executable, "-m", "loam.cli", "check", EXAMPLE], capture_output=True, text=True,
+    """`python -m dirtlathe.cli` works, as a real separate process."""
+    r = subprocess.run([sys.executable, "-m", "dirtlathe.cli", "check", EXAMPLE], capture_output=True, text=True,
                        cwd=ROOT, check=False)
     assert r.returncode == 0 and "ok" in r.stdout
 
@@ -114,13 +114,13 @@ def test_cli_exit_codes(tmp_path):
     file:line:column.
     """
     assert run_cli("check", EXAMPLE).returncode == 0
-    bad = tmp_path / "bad.loam"
+    bad = tmp_path / "bad.dirt"
     bad.write_text(read(EXAMPLE).replace("rate        5 min", "rate        5"))
     r = run_cli("check", str(bad))
     assert r.returncode == 1 and ":20:15: error: probe rate needs a unit" in r.stderr
-    bad.write_text("loam 0.0.1\nsite {")
+    bad.write_text("dirtlathe 0.0.1\nsite {")
     assert run_cli("check", str(bad)).returncode == 2
-    assert run_cli("check", str(tmp_path / "missing.loam")).returncode == 2
+    assert run_cli("check", str(tmp_path / "missing.dirt")).returncode == 2
 
 
 def test_cli_compile_and_sim(tmp_path):
@@ -133,4 +133,4 @@ def test_cli_compile_and_sim(tmp_path):
     r = run_cli("sim", EXAMPLE, "--no-events", "--plot", str(tmp_path / "p.png"))
     assert r.returncode == 0 and "volume ledger error" in r.stdout and (tmp_path / "p.png").stat().st_size > 1000
     assert "Work, in dependency order" in run_cli("explain", EXAMPLE).stdout
-    assert json.loads(run_cli("compile", EXAMPLE).stdout)["loam"] == "0.0.1"
+    assert json.loads(run_cli("compile", EXAMPLE).stdout)["dirtlathe"] == "0.0.1"

@@ -1,6 +1,6 @@
-# Contributing to Loam
+# Contributing to Dirtlathe
 
-Thanks for helping. Loam aims to be small, correct and easy to review, so changes are judged on those terms.
+Thanks for helping. Dirtlathe aims to be small, correct and easy to review, so changes are judged on those terms.
 
 ## Ground rules
 
@@ -17,16 +17,16 @@ Thanks for helping. Loam aims to be small, correct and easy to review, so change
 - **Code is written to be read by people outside the project.** Every module, class and function has
   a docstring that says what it is for; units are stated; trade terms (bank volume, lift, windrow)
   are explained where they first appear. Comments say why, not what.
-- **Safety-relevant changes** (rules, holds, Loam Wire stop and heartbeat semantics) need a second
+- **Safety-relevant changes** (rules, holds, Dirtlathe Wire stop and heartbeat semantics) need a second
   reviewer and must never weaken an existing guarantee.
 
 ## Before you open a pull request
 
 ```bash
 pip install -e ".[dev]"
-ruff check loam tests examples
-mypy loam
-pytest -q --cov=loam
+ruff check dirtlathe tests examples
+mypy dirtlathe
+pytest -q --cov=dirtlathe
 ```
 
 By contributing you agree that your contribution is licensed under Apache 2.0 (code) and CC BY 4.0

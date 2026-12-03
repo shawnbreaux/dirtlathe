@@ -1,4 +1,4 @@
-"""The AgOpenGPS family's formats (`loam.aog`) and the grade box that drives its valve boards (`loam blade`).
+"""The AgOpenGPS family's formats (`dirtlathe.aog`) and the grade box that drives its valve boards (`dirtlathe blade`).
 
 No valve board, cylinder or receiver is at hand, so the box is tested against `Rig`: a board that follows the
 control law the OpenGrade firmware documents, a valve with a dead zone and a delay, and an antenna with noise."""
@@ -17,14 +17,14 @@ import numpy as np
 import pytest
 from test_blade import yard
 
-from loam import aog
-from loam.aog import Attitude, Fix, Settings
-from loam.cli import load, main
-from loam.geo import Frame
-from loam.grid import SiteGrid
-from loam.landxml import write_grid_tin
-from loam.runtime.blade import Surface
-from loam.runtime.gradebox import LIFT_S, Calibration, Command, GradeBox, Link, read_box, run_blade
+from dirtlathe import aog
+from dirtlathe.aog import Attitude, Fix, Settings
+from dirtlathe.cli import load, main
+from dirtlathe.geo import Frame
+from dirtlathe.grid import SiteGrid
+from dirtlathe.landxml import write_grid_tin
+from dirtlathe.runtime.blade import Surface
+from dirtlathe.runtime.gradebox import LIFT_S, Calibration, Command, GradeBox, Link, read_box, run_blade
 
 FT = 0.3048
 FRAME = Frame(FT, 0.0, 34.70, -85.70)       # the yard's (0, 0) on the earth; its +y axis is north
@@ -231,12 +231,12 @@ def test_the_teensy_boards_own_position():
     assert aog.teensy_position(aog.unframe(teensy_fix(None))[2]) is None and aog.teensy_position(b"\x00" * 10) is None
 
 
-def test_loam_nmea_reads_the_familys_gps_boards():
-    """`loam nmea` makes machine state from `$PANDA` and `$PAOGI` as it does from GGA, and uses the heading the
+def test_dirtlathe_nmea_reads_the_familys_gps_boards():
+    """`dirtlathe nmea` makes machine state from `$PANDA` and `$PAOGI` as it does from GGA, and uses the heading the
     sentence carries, which a machine standing still also has. The boards send to a UDP port of the whole subnet."""
     from conftest import wire_valid
 
-    from loam.survey import nmea_states, udp_lines
+    from dirtlathe.survey import nmea_states, udp_lines
     lat, lon = (float(v) for v in FRAME.local_to_wgs84(60.0, 50.0))
     still = [paogi(Fix(lat, lon, 254.3, 4, 0.0, 1.5))] * 2 + [paogi(Fix(lat, lon, 254.3, 5, 180.0, 0.0)),
                                                               "$GNVTG,junk*00"]
@@ -393,7 +393,7 @@ def simulate(rig: Rig, seconds: float, each, dt: float = 0.01, period: float = 0
 
 
 def calibrated(rig: Rig, **kw) -> Calibration:
-    """Calibrate a rig's valve in simulated time, as `loam blade --calibrate lift` does in real time."""
+    """Calibrate a rig's valve in simulated time, as `dirtlathe blade --calibrate lift` does in real time."""
     cal = Calibration(4 if rig.teensy else 1, **kw)
 
     def turn(t: float) -> None:
@@ -680,7 +680,7 @@ class Bench(threading.Thread):
             self.gnss = f"tcp://127.0.0.1:{self.server.getsockname()[1]}"
 
     def run(self) -> None:
-        """Be the board and the receiver in real time until stopped: take what `loam blade` sends, move the
+        """Be the board and the receiver in real time until stopped: take what `dirtlathe blade` sends, move the
         cylinder, and report status and position at the rates the real boards do."""
         rig, last, said, buf = self.rig, time.monotonic(), 0.0, b""
         if not rig.teensy:
@@ -784,7 +784,7 @@ def test_two_antennas_on_one_port_must_be_told_apart(tmp_path):
     one."""
     yard(tmp_path)
     (tmp_path / "box.json").write_text(json.dumps({"height": HEIGHT}))
-    surface = Surface(SiteGrid(load(str(tmp_path / "yard.loam")), str(tmp_path)), 10.0)
+    surface = Surface(SiteGrid(load(str(tmp_path / "yard.dirt")), str(tmp_path)), 10.0)
     lat, lon = (float(v) for v in FRAME.local_to_wgs84(50.0, 50.0))
     blade, tractor = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     halt = threading.Event()
@@ -825,14 +825,14 @@ def test_two_antennas_on_one_port_must_be_told_apart(tmp_path):
         blade.close(), tractor.close()
 
 
-def test_loam_blade_on_a_nano_board(tmp_path, capsys):
-    """The whole of `loam blade` against a Nano valve board on a serial port and an antenna on a TCP port: zero the
+def test_dirtlathe_blade_on_a_nano_board(tmp_path, capsys):
+    """The whole of `dirtlathe blade` against a Nano valve board on a serial port and an antenna on a TCP port: zero the
     box with the edge standing on the ground, calibrate the valve in the air, then grade. Each step keeps what it
     found in the box file, the board is tuned once at the start of grading, and the board hears from the box
     every tenth of a second."""
     pytest.importorskip("serial")
     yard(tmp_path)
-    program, boxfile = str(tmp_path / "yard.loam"), str(tmp_path / "box.json")
+    program, boxfile = str(tmp_path / "yard.dirt"), str(tmp_path / "box.json")
     rig = Rig(101.0, noise=1.0)                                  # the edge standing on the ground, 101 ft
     bench = Bench(rig)
     bench.start()
@@ -870,7 +870,7 @@ def test_loam_blade_on_a_nano_board(tmp_path, capsys):
     assert set(box) == {"height", "roll_zero", "zeroed", "lift"} and not os.path.exists(boxfile + ".tmp")
 
 
-def test_loam_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
+def test_dirtlathe_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
     """Two Nano boards and a two-antenna receiver with no AgOpenGPS board between: GGA gives the position and
     `$GNHPR` the heading and the roll. The antennas stand side by side with the second on the right, which the
     heading offset says. The tilt valve is tuned by measurement and the edge then lies on a design that slopes
@@ -880,7 +880,7 @@ def test_loam_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
     xs, ys = np.arange(-2.0, 203.0, 4.0), np.arange(-2.0, 103.0, 4.0)
     for name, surface, above in (("d.xml", "FG", 0.0), ("e.xml", "EG", 0.3)):      # rising 1 in 10 to the north
         write_grid_tin(str(tmp_path / name), surface, xs, ys, 100.0 + 0.1 * (np.meshgrid(xs, ys)[1] - 50) + above, "ft")
-    program, boxfile = str(tmp_path / "yard.loam"), str(tmp_path / "box.json")
+    program, boxfile = str(tmp_path / "yard.dirt"), str(tmp_path / "box.json")
     (tmp_path / "box.json").write_text(json.dumps({"height": DATUM / FT, "lift": {"settings": list(TUNED)}}))
     lift = Rig(100.8, noise=1.0)
     tilt = Rig(0.0, onset=(50, 50), speed=(1.0, 1.0), noise=0.3, seed=2)
@@ -901,7 +901,7 @@ def test_loam_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
         slope = -tilt.z / 5.0
         assert slope == pytest.approx(0.1, abs=0.01)                            # the edge lies on the slope
         assert lift.z == pytest.approx(100.0 + 5 * (0.1 - slope), abs=0.06)     # and its middle on the design
-        # Told the antennas are the other way round, Loam reads the roll reversed. The tilt then seems to go the
+        # Told the antennas are the other way round, Dirtlathe reads the roll reversed. The tilt then seems to go the
         # wrong way, and the error names that cause beside the wiring.
         with pytest.raises(ValueError, match=r"wrong way.*coils are swapped.*--heading-offset 90 in place of -90"):
             run_blade(Surface(SiteGrid(load(program), str(tmp_path)), 10.0), FRAME, benches[0].valve, benches[0].gnss,
@@ -922,11 +922,11 @@ def test_loam_blade_tilts_from_a_receivers_own_attitude(tmp_path, capsys):
     assert set(read_box(boxfile)) == {"height", "lift", "tilt"}
 
 
-def test_loam_blade_on_a_teensy_board_beside_agopengps(tmp_path, capsys):
+def test_dirtlathe_blade_on_a_teensy_board_beside_agopengps(tmp_path, capsys):
     """A Teensy valve board on the network brings its own antenna. Beside AgOpenGPS the box grades while
     AgOpenGPS says it is steering, shows which pass the tractor is on, and carries the blade when it is not."""
     yard(tmp_path)
-    program, boxfile = str(tmp_path / "yard.loam"), str(tmp_path / "box.json")
+    program, boxfile = str(tmp_path / "yard.dirt"), str(tmp_path / "box.json")
     (tmp_path / "box.json").write_text(json.dumps({"height": HEIGHT, "lift": {"settings": list(TEENSY_TUNED)}}))
     for steering, want in ((True, 100.5), (False, 101.5)):
         hub = free_port()
@@ -952,7 +952,7 @@ def test_loam_blade_on_a_teensy_board_beside_agopengps(tmp_path, capsys):
         assert why in capsys.readouterr().err
 
 
-def test_loam_blade_with_a_tilt_board(tmp_path, capsys):
+def test_dirtlathe_blade_with_a_tilt_board(tmp_path, capsys):
     """The full blade: a Teensy board with two antennas lifts, and a Nano board on the tilt cylinder is tuned by
     measurement and then tilts the edge onto a design that slopes across the direction of travel."""
     pytest.importorskip("serial")
@@ -960,7 +960,7 @@ def test_loam_blade_with_a_tilt_board(tmp_path, capsys):
     xs, ys = np.arange(-2.0, 203.0, 4.0), np.arange(-2.0, 103.0, 4.0)
     for name, surface, above in (("d.xml", "FG", 0.0), ("e.xml", "EG", 0.3)):      # rising 1 in 10 to the north
         write_grid_tin(str(tmp_path / name), surface, xs, ys, 100.0 + 0.1 * (np.meshgrid(xs, ys)[1] - 50) + above, "ft")
-    program, boxfile = str(tmp_path / "yard.loam"), str(tmp_path / "box.json")
+    program, boxfile = str(tmp_path / "yard.dirt"), str(tmp_path / "box.json")
     (tmp_path / "box.json").write_text(json.dumps({"height": DATUM / FT, "lift": {"settings": list(TEENSY_TUNED)}}))
     lift = Rig(100.8, noise=1.0, teensy=True)
     tilt = Rig(0.0, onset=(50, 50), speed=(1.0, 1.0), noise=0.3, seed=2)

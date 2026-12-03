@@ -1,4 +1,4 @@
-"""People located by their phones and trackers (`loam sense --tags`): OwnTracks, Wi-Fi signal strength at the
+"""People located by their phones and trackers (`dirtlathe sense --tags`): OwnTracks, Wi-Fi signal strength at the
 site's access points, and Meshtastic. The message shapes follow the projects' own sources: OwnTracks' booklet
 (tech/json.md), hostapd's ubus `get_clients` in OpenWrt, and Meshtastic's MeshPacketSerializer.
 """
@@ -11,12 +11,12 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, wire_valid
 
-from loam import wire
-from loam.cli import load, main
-from loam.geo import Frame
-from loam.runtime.bus import Bus
-from loam.sensors import run_sense
-from loam.tags import CELL_M, GONE_M, K_SIGMA, Tags, fit_path_loss, smallest_circle, wifi_range
+from dirtlathe import wire
+from dirtlathe.cli import load, main
+from dirtlathe.geo import Frame
+from dirtlathe.runtime.bus import Bus
+from dirtlathe.sensors import run_sense
+from dirtlathe.tags import CELL_M, GONE_M, K_SIGMA, Tags, fit_path_loss, smallest_circle, wifi_range
 
 FT = 0.3048
 ORIGIN = (34.5712, -85.6790)                                   # site (0, 0), for the sources that report lat/lon
@@ -148,15 +148,15 @@ def test_an_access_point_on_a_machine_is_a_proximity_sensor():
     cfg = {"people": {"sam": {"wifi": "a4:83:e7:12:34:56"}}, "wifi": {"aps": {"dz1-ap": {"machine": "dz1"}}}}
     t = Tags(cfg, Frame(FT, 0.0, *ORIGIN), FT, (0.0, 0.0, 400.0, 400.0), "pad_north")
     now = 1_800_000_000.0
-    assert t.topics() == ["wifi/+", "loam/v0/pad_north/+/state", "sightings/+"]
+    assert t.topics() == ["wifi/+", "dirtlathe/v0/pad_north/+/state", "sightings/+"]
     heard = {"clients": {"a4:83:e7:12:34:56": {"signal": -52}}}
     assert t.feed("wifi/dz1-ap", heard, now) and t.located(now) == {}        # where is the machine?
-    assert t.feed("loam/v0/pad_north/dz1/state", wire.state("pad_north", "dz1", 1, None, 150.0, 80.0, 0.0, True, 0.2,
-                                                           ts=now), now)
+    assert t.feed("dirtlathe/v0/pad_north/dz1/state",
+                  wire.state("pad_north", "dz1", 1, None, 150.0, 80.0, 0.0, True, 0.2, ts=now), now)
     t.feed("wifi/dz1-ap", heard, now + 1)
     x, y, r = t.located(now + 1)["sam"]
     assert (x, y) == (150.0, 80.0) and r * FT == pytest.approx(wifi_range(-52)) and r * FT < 12
-    t.feed("loam/v0/pad_north/dz1/state", wire.state("pad_north", "dz1", 2, None, 180.0, 80.0, 0.0, True, 0.3,
+    t.feed("dirtlathe/v0/pad_north/dz1/state", wire.state("pad_north", "dz1", 2, None, 180.0, 80.0, 0.0, True, 0.3,
                                                      ts=now + 2), now + 2)
     t.feed("wifi/dz1-ap", heard, now + 2)
     assert t.located(now + 2)["sam"][:2] == (180.0, 80.0)                    # it moves with the machine
@@ -196,11 +196,11 @@ def test_tags_file_mistakes_are_reported():
 
 
 def test_sense_reports_people_by_their_phones(mqtt_broker, monkeypatch):
-    """`loam sense --tags` over a real broker: a phone's position becomes a person detection with the fix's
+    """`dirtlathe sense --tags` over a real broker: a phone's position becomes a person detection with the fix's
     uncertainty as its radius; while the phone is silent the circle grows with every report; the access point that
     hears it gives a tighter one; and when the program stops, nobody is known to be watched.
     """
-    import loam.sensors as sensors
+    import dirtlathe.sensors as sensors
     monkeypatch.setattr(sensors, "TAG_REPEAT_S", 0.3)
     monkeypatch.setattr(sensors, "REPEAT_S", 1.0)
     model = load(EXAMPLE)
@@ -251,7 +251,7 @@ def test_sense_reports_people_by_their_phones(mqtt_broker, monkeypatch):
 
 
 def test_wifi_fit_command(tmp_path, capsys):
-    """`loam wifi-fit` reads a walk and prints the model for the tags file."""
+    """`dirtlathe wifi-fit` reads a walk and prints the model for the tags file."""
     rng = np.random.default_rng(3)
     lines = ["distance_m,rssi"] + [f"{d:.1f},{-41 - 26 * math.log10(d) + rng.normal(0, 4):.0f}"
                                    for d in rng.uniform(2, 120, 200)]

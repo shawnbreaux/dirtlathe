@@ -1,32 +1,32 @@
 # Running a site: plan, controller, machines, monitor
 
-Loam goes from the grading file a project manager receives to a monitored site with machines
+Dirtlathe goes from the grading file a project manager receives to a monitored site with machines
 taking orders. This page describes the parts, how to run them, and what the end-to-end tests showed.
 
 ```
  grading model (LandXML: existing + design)
-        │  loam plan
+        │  dirtlathe plan
         ▼
- site program (.loam, checked)          loam monitor ──► web dashboard (live, or replay)
-        │  loam run                           ▲
+ site program (.dirt, checked)        dirtlathe monitor ──► web dashboard (live, or replay)
+        │  dirtlathe run                      ▲
         ▼                                     │ status, orders, state, terrain
  ┌─────────────── MQTT broker (Mosquitto) ────┴──────────────────────────────┐
- │ loam/v0/<site>/<machine>/order ▼     state, connection ▲                    │
- │ loam/v0/<site>/terrain ▲   safety ▼   estop / detection / weather ▲         │
+ │ dirtlathe/v0/<site>/<machine>/order ▼     state, connection ▲               │
+ │ dirtlathe/v0/<site>/terrain ▲   safety ▼   estop / detection / weather ▲    │
  └──────┬──────────────┬──────────────┬──────────────┬───────────────────────┘
         │              │              │              │
-     dozer 1        dozer 2        roller         lidar probe        (real machines with a Loam Wire
-     process        process        process        process             adapter, or `loam simulate-site`)
+     dozer 1        dozer 2        roller         lidar probe        (real machines with a Dirtlathe Wire
+     process        process        process        process             adapter, or `dirtlathe simulate-site`)
         └──────────────┴── sim/<site>/world/... ─────┘
                  world process: true ground, soil physics, site sensors, clock
                  (simulation only; the controller never sees these topics)
 ```
 
-## 1. Plan: `loam plan`
+## 1. Plan: `dirtlathe plan`
 
 ```bash
-loam plan job.xml -o job.loam                   # existing + design in one LandXML
-loam plan design.xml --existing-file topo.xml -o job.loam --fleet my_fleet.loam --tolerance "3 cm"
+dirtlathe plan job.xml -o job.dirt                   # existing + design in one LandXML
+dirtlathe plan design.xml --existing-file topo.xml -o job.dirt --fleet my_fleet.dirt --tolerance "3 cm"
 ```
 
 It reads the units and coordinate system from the file and picks the design and existing surfaces by
@@ -43,26 +43,26 @@ name (`FG`, `Proposed`, `EG`, `Existing`, ...), or takes `--design` / `--existin
 - marks everything the file cannot tell it, such as fleet, stockpile location and coordinate system,
   with `# CHECK:`, and checks the program before returning.
 
-A fleet file is plain Loam: `machine` and `probe` declarations. Tasks go to `class dozer` when the fleet has
+A fleet file is plain Dirtlathe: `machine` and `probe` declarations. Tasks go to `class dozer` when the fleet has
 one, and otherwise to whatever machines have the capability (`by cap cut`), so a scraper and a grader will do.
 
-With no grading model at all, `loam level` makes the design from the ground (a plane with a set fall, cut
+With no grading model at all, `dirtlathe level` makes the design from the ground (a plane with a set fall, cut
 balanced against fill) and then plans it the same way. See "A field with no design" in [FIELD.md](FIELD.md).
 
-## 2. Control: `loam run`
+## 2. Control: `dirtlathe run`
 
 ```bash
-loam run job.loam --broker site-server:1883 --record orders.jsonl
+dirtlathe run job.dirt --broker site-server:1883 --record orders.jsonl
 ```
 
 The controller is the reference simulator's planner with the world taken away. The task, rule, replan
 and safety logic is the same code, `Sim.step`. What changes:
 
-| | Reference simulator | `loam run` |
+| | Reference simulator | `dirtlathe run` |
 | --- | --- | --- |
 | Measured surface | simulated scan | `terrain` messages |
 | A pass lands | after its planned duration | when the machine reports `progress: 1.0` |
-| People, rain, e-stop | scripted | `detection`, `weather`, `estop` messages, from `loam sense` and `loam estop` or your own sensors |
+| People, rain, e-stop | scripted | `detection`, `weather`, `estop` messages, from `dirtlathe sense` and `dirtlathe estop` or your own sensors |
 | Clocks | one clock | a machine whose clock is more than 2 s off the controller's gets no orders |
 | A machine drops off | n/a | pass withdrawn; the machine gets no orders until it is back online, fresh, and `safetyState: ok` |
 | A machine stays unsafe | n/a | after 30 site minutes not `ok` (outside an e-stop) its pass is withdrawn, e.g. after a rollover |
@@ -78,13 +78,13 @@ Two details matter on a real network.
 - **Done means done.** A task whose `until` already holds on measured ground gets no new passes, so
   its last passes can land and it can close.
 
-## 3. Simulated site: `loam simulate-site`
+## 3. Simulated site: `dirtlathe simulate-site`
 
 ```bash
 mosquitto -p 1883 &
-loam simulate-site job.loam --speed 60 --faults faults.json &
-loam monitor job.loam --port 8080 --record run.jsonl &     # open http://127.0.0.1:8080/
-loam run job.loam
+dirtlathe simulate-site job.dirt --speed 60 --faults faults.json &
+dirtlathe monitor job.dirt --port 8080 --record run.jsonl &     # open http://127.0.0.1:8080/
+dirtlathe run job.dirt
 ```
 
 The launcher starts the world, one probe and one process per machine. Each machine:
@@ -93,7 +93,7 @@ The launcher starts the world, one probe and one process per machine. Each machi
 - stops at once on `stop`, a site e-stop, a missing safety heartbeat (3 s) or a GNSS solution that is
   not RTK fixed;
 - stays stopped when the e-stop is released (`estopReset`): resetting an e-stop must not restart a
-  machine (ISO 13850). A person restarts the site with `loam resume job.loam`, or one machine with
+  machine (ISO 13850). A person restarts the site with `dirtlathe resume job.dirt`, or one machine with
   `--machine`, which sends `resume` on the safety topic or as an instant action;
 - on SIGTERM (systemd, Docker), as on Ctrl-C, holds its vehicle and reports itself offline before it exits;
 - reports state four times a second;
@@ -124,18 +124,18 @@ e-stop is released. Leave it out and the site stays stopped, as a real one would
 
 ## Securing the broker
 
-On a real site, anyone who can reach an open broker can publish an order. `loam broker` writes everything a
+On a real site, anyone who can reach an open broker can publish an order. `dirtlathe broker` writes everything a
 Mosquitto broker needs to serve the site encrypted, with a name and password for every client and with access
 rules:
 
 ```bash
-loam broker job.loam --host site-server --address 192.168.1.10     # writes the folder broker/
+dirtlathe broker job.dirt --host site-server --address 192.168.1.10     # writes the folder broker/
 sudo sh broker/install.sh                                          # on the site server
 ```
 
 | User | May |
 | --- | --- |
-| `controller` | read and write everything under `loam/v0/` |
+| `controller` | read and write everything under `dirtlathe/v0/` |
 | `supervisor` | read everything; publish the site stop, `resume` and the e-stop |
 | `sensors` | publish detections, weather, terrain and the e-stop; read the camera system's and the rain gauge's topics |
 | `frigate`, `rtl433` | their own topics only |
@@ -150,7 +150,7 @@ The folder holds:
 | --- | --- | --- |
 | `ca.crt` | the site's certificate authority | every client |
 | `clients/<name>.password` | one random password per client | that client only |
-| `server.crt`, `server.key`, `passwords`, `acl`, `loam.conf` | the broker's certificate, the password list (hashed) and the rules | the site server, by `install.sh` |
+| `server.crt`, `server.key`, `passwords`, `acl`, `dirtlathe.conf` | the broker's certificate, the password list (hashed) and the rules | the site server, by `install.sh` |
 | `ca.key` | signs broker certificates | nowhere; keep it, and the folder, off the machines and backed up |
 
 - **`--host` and `--address`** are the names and addresses clients will connect to. A client refuses a broker
@@ -170,14 +170,14 @@ The folder holds:
 Every client gets `ca.crt` and its own password file, and connects with `mqtts://`:
 
 ```bash
-export LOAM_BROKER_CA=ca.crt LOAM_BROKER_PASSWORD_FILE=dz1.password
-loam mavlink job.loam --machine dz1 --vehicle … --broker mqtts://dz1@site-server
+export DIRTLATHE_BROKER_CA=ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=dz1.password
+dirtlathe mavlink job.dirt --machine dz1 --vehicle … --broker mqtts://dz1@site-server
 ```
 
-- The password comes from `LOAM_BROKER_PASSWORD` or the file named by `LOAM_BROKER_PASSWORD_FILE`. A password
+- The password comes from `DIRTLATHE_BROKER_PASSWORD` or the file named by `DIRTLATHE_BROKER_PASSWORD_FILE`. A password
   in the address is refused, because every user of the computer can read it in the process list.
-- `LOAM_BROKER_USER` names the user when the address does not. `LOAM_BROKER_CERT` and `LOAM_BROKER_KEY` add a
-  client certificate. Without `LOAM_BROKER_CA` the system's certificate store is used.
+- `DIRTLATHE_BROKER_USER` names the user when the address does not. `DIRTLATHE_BROKER_CERT` and `DIRTLATHE_BROKER_KEY` add a
+  client certificate. Without `DIRTLATHE_BROKER_CA` the system's certificate store is used.
 - TLS 1.2 or later, and the broker's certificate and host name are always checked.
 - A wrong password or a certificate that does not match is reported in words, not as a timeout.
 
@@ -186,7 +186,7 @@ on Ubuntu's packaged, AppArmor-confined Mosquitto service after `sudo sh broker/
 reads only its own orders, an order it tries to publish is not delivered, and a wrong password is refused; on
 the packaged service a pressed e-stop is still there after a restart.
 
-## 4. Monitor: `loam monitor`
+## 4. Monitor: `dirtlathe monitor`
 
 The dashboard shows:
 
@@ -196,7 +196,7 @@ The dashboard shows:
 - on a simulated site, the world's ground-truth score, labelled as such.
 
 It uses Server-Sent Events, has no JavaScript dependencies, and nothing leaves the machine.
-`loam monitor job.loam --replay run.jsonl --html replay.html` builds a self-contained replay page
+`dirtlathe monitor job.dirt --replay run.jsonl --html replay.html` builds a self-contained replay page
 (`--split` writes `index.html` + `run.json` instead). `--mcap run.mcap` records every Wire message for
 Lichtblick or PlotJuggler (see [INTEGRATIONS.md](INTEGRATIONS.md)).
 
@@ -214,7 +214,7 @@ ground. Everything runs at 300× real time unless noted, with the full fault scr
 
 | Job | Machines | Faults | Site time | In tolerance (true ground) | Replans |
 | --- | --- | --- | --- | --- | --- |
-| `examples/pad_north.loam`, 160 × 100 ft, ±0.1 ft | 2 dozers, roller | all 7 | 240 min | 97.3 % | 18 |
+| `examples/pad_north.dirt`, 160 × 100 ft, ±0.1 ft | 2 dozers, roller | all 7 | 240 min | 97.3 % | 18 |
 | subdivision lots, 679 yd³ cut, ±0.1 ft | 2 dozers, roller | all 7 (dz2 crashes at 170 min) | 37.4 h | 95.8 % | 5 |
 | Total topp, 195 m³ cut, ±3 cm | 2 dozers, roller | all 7 | 279 min | 97.6 % | 2 |
 | `pad_north`, physics machines (PyBullet), 30× | 2 dozers, roller | all 7 | 339 min | 97.9 % | 6 |
@@ -282,7 +282,7 @@ against the Wire schema.
 
 | Process | MB at 2 min | at 10 min | at 35 min | Growth over the last 15 min |
 | --- | --- | --- | --- | --- |
-| controller (`loam run`) | 45.7 | 47.7 | 48.0 | 7 kB/min |
+| controller (`dirtlathe run`) | 45.7 | 47.7 | 48.0 | 7 kB/min |
 | each machine | 40.2–40.3 | 40.3–40.6 | 40.6–40.9 | 2–6 kB/min |
 | world, probe, broker | 46.4, 43.5, 7.7 | same | same | under 1 kB/min |
 | monitor, recording MCAP | 45.2 | 47.9 | 49.7 | 59 kB/min (the recording's index, see below) |
@@ -318,7 +318,7 @@ against the Wire schema.
    new orders finished without doing them. Each run of the controller now puts its start time into its ids.
 3. **One lost message could hold the site for good.** MQTT does not deliver what is published while a
    subscriber is reconnecting. A lost `clear`, "rain stopped" or e-stop release left the controller waiting
-   for ever. Sensors now repeat everything they see every 5 s, `clear` included, and `loam sense` withdraws
+   for ever. Sensors now repeat everything they see every 5 s, `clear` included, and `dirtlathe sense` withdraws
    every stale detection when it starts or reconnects.
 4. **Late surveys upset the soil estimates.** A pass that finished after a survey was taken kept its place in
    the plan but lost the fill and rolling it was expected to show. The next survey found its effect with
@@ -343,5 +343,5 @@ to see a job through quickly and 60× or less to judge it. `simulate-site` now d
 - Physics machines model motion only. The blade's interaction with soil stays in the world process.
 - One probe per site. Lidar occlusion by machines is not modelled.
 - People are located only as well as the cameras allow: a detection is a circle, not a point, and cameras
-  miss people. `loam sense` is supervision, not a certified safety function.
+  miss people. `dirtlathe sense` is supervision, not a certified safety function.
 - Results are simulation results, not field measurements.

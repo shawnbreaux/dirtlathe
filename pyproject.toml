@@ -3,9 +3,9 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "loam-lang"
+name = "dirtlathe"
 version = "0.0.12"
-description = "Loam: an open language for programmable, closed-loop earthmoving"
+description = "Dirtlathe: an open language for programmable, closed-loop earthmoving"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
@@ -30,19 +30,19 @@ mavlink = ["pymavlink>=2.4", "paho-mqtt>=2.0"]            # LGPL-3.0, used unmod
 mcap = ["mcap>=1.1"]                                      # MIT
 shp = ["pyshp>=2.3"]                                      # MIT
 serial = ["pyserial>=3.5"]                                # BSD-3-Clause
-all = ["loam-lang[run,physics,crs,lidar,raster,ifc,mavlink,mcap,shp,serial]"]
+all = ["dirtlathe[run,physics,crs,lidar,raster,ifc,mavlink,mcap,shp,serial]"]
 test = ["pytest>=7", "pytest-cov>=4", "coverage>=7.10", "hypothesis>=6", "jsonschema>=4", "paho-mqtt>=2.0",
         "prometheus-client>=0.20", "mcap>=1.1", "pyserial>=3.5"]
-dev = ["loam-lang[test,plot]", "ruff>=0.6", "mypy>=1.10"]
+dev = ["dirtlathe[test,plot]", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]
-loam = "loam.cli:main"
+dirtlathe = "dirtlathe.cli:main"
 
 [tool.setuptools]
-packages = ["loam", "loam.runtime"]
+packages = ["dirtlathe", "dirtlathe.runtime"]
 
 [tool.setuptools.package-data]
-loam = ["monitor.html"]
+dirtlathe = ["monitor.html"]
 
 [tool.pytest.ini_options]
 markers = ["slow: runs the simulator"]
@@ -61,6 +61,6 @@ warn_redundant_casts = true
 ignore_missing_imports = true
 
 [tool.coverage.run]
-source = ["loam"]
+source = ["dirtlathe"]
 branch = true
 patch = ["subprocess"]          # measure the site processes the end-to-end test starts

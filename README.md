@@ -1,15 +1,15 @@
-# Loam
+# Dirtlathe
 
 **An open language for programmable, closed-loop earthmoving.**
 
-Loam is to a job site roughly what G-code is to a CNC machine, with one difference that drives the whole
-design: soil is not a rigid workpiece. A Loam program states the finished ground, the machines, the
+Dirtlathe is to a job site roughly what G-code is to a CNC machine, with one difference that drives the whole
+design: soil is not a rigid workpiece. A Dirtlathe program states the finished ground, the machines, the
 sensors and the safety rules, and says *when the work is done* in terms of **measured** ground. A runtime
 turns it into passes for each machine and keeps checking the real ground, for example from a tethered
 drone, until the site is in tolerance.
 
-```loam
-loam 0.0.1
+```dirtlathe
+dirtlathe 0.0.1
 
 site pad_north {
   crs    "EPSG:6447"
@@ -38,30 +38,30 @@ replan drift { when deviation() > 0.15 ft }
 
 | Document | Contents |
 | --- | --- |
-| [SPEC.md](SPEC.md) | Language, execution semantics, Loam Wire messages, safety model |
+| [SPEC.md](SPEC.md) | Language, execution semantics, Dirtlathe Wire messages, safety model |
 | [docs/RUNTIME.md](docs/RUNTIME.md) | Running a site: plan, controller, simulated site, secured broker, monitor; what the system tests showed |
 | [docs/FIELD.md](docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; what cannot be connected |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Every integration, its licence and what it was tested against; what was left out and why |
 | [docs/SIMULATOR.md](docs/SIMULATOR.md) | Reference simulator: model, equations, invariants, limitations |
 | [results/study.md](results/study.md) | Monte Carlo study, 420 seeded runs |
-| [schemas/wire](schemas/wire) | JSON Schema for Loam Wire (controller ↔ machines ↔ probes over MQTT) |
+| [schemas/wire](schemas/wire) | JSON Schema for Dirtlathe Wire (controller ↔ machines ↔ probes over MQTT) |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
 
 ## Quick start
 
-Loam is not on PyPI. Install it from a clone, or straight from GitHub with
-`pip install "loam-lang[all] @ git+https://github.com/shawnbreaux/loam"`. The package named `loam` on PyPI is a
+Dirtlathe is not on PyPI. Install it from a clone, or straight from GitHub with
+`pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`. The package named `dirtlathe` on PyPI is a
 different project.
 
 ```bash
-git clone https://github.com/shawnbreaux/loam && cd loam
+git clone https://github.com/shawnbreaux/dirtlathe && cd dirtlathe
 pip install -e ".[plot]"                 # Python ≥ 3.10; numpy (matplotlib only for plots)
 
-loam check   examples/pad_north.loam      # parse + units, references, cycles, capabilities
-loam explain examples/pad_north.loam      # the program in plain English
-loam compile examples/pad_north.loam -o plan.json    # execution manifest and MQTT topics
-loam sim     examples/pad_north.loam --wire messages.jsonl --plot result.png
-loam sim     examples/pad_north.loam --open-loop     # same program, one survey, no feedback
+dirtlathe check   examples/pad_north.dirt      # parse + units, references, cycles, capabilities
+dirtlathe explain examples/pad_north.dirt      # the program in plain English
+dirtlathe compile examples/pad_north.dirt -o plan.json    # execution manifest and MQTT topics
+dirtlathe sim     examples/pad_north.dirt --wire messages.jsonl --plot result.png
+dirtlathe sim     examples/pad_north.dirt --open-loop     # same program, one survey, no feedback
 ```
 
 ## What the simulation shows
@@ -92,40 +92,40 @@ These are results of a simplified model with assumed soil factors, not field mea
 
 | Command | What it does |
 | --- | --- |
-| `loam check`, `explain`, `compile` | Check a program; describe it in plain English; write its execution manifest |
-| `loam sim` | The reference simulator, in one process (closed or open loop) |
-| `loam plan` | Write a site program from a grading LandXML (existing and design surfaces) |
-| `loam level` | Design a levelled field from its ground alone (a free elevation model and a boundary traced in Google Earth), and write its program |
-| `loam swale` | Design a drainage swale along a line drawn on the ground (bottom width, side slope, depth, fall), and write a program whose passes follow the line |
-| `loam run` | The site controller: orders, replans and safety rules over MQTT |
-| `loam simulate-site` | A simulated site to run the controller against: world, lidar probe, one process per machine, scripted faults |
-| `loam monitor` | Live web dashboard, Prometheus metrics, replay pages, MCAP recording |
-| `loam mavlink`, `vda5050`, `nav2`, `opera` | Drive a real vehicle as a Loam machine: ArduPilot Rover (with its blade, if nobody is aboard), VDA 5050 robots, any ROS 2 vehicle on Nav2, OPERA machines |
-| `loam conform` | Check that a machine keeps its side of Loam Wire, whoever built it |
-| `loam nmea` | Publish an RTK receiver's position as a machine's state (GGA, or an AgOpenGPS GPS board's `$PANDA` and `$PAOGI`) |
-| `loam blade` | A grade box beside AgOpenGPS: hold a blade, and its tilt, to the next-pass surface through OpenGrade valve boards; tune a board by measuring its valve |
-| `loam terrain` | Grid a lidar scan onto the site; publish scans as they are written (`--watch`), with the person-sized things in them (`--objects`) |
-| `loam sense` | People from Frigate cameras, from their phones and trackers, and the two matched; rain from an rtl_433 gauge |
-| `loam wifi-fit` | Measure a site's Wi-Fi signal model from a walk, for locating phones |
-| `loam estop`, `resume` | Press or release the site e-stop; restart machines after a stop |
-| `loam broker` | Write a secured Mosquitto setup for the site, with its install script |
-| `loam export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
-| `loam soil-calibrate` | Roller compaction curves from Project Chrono's soil model |
+| `dirtlathe check`, `explain`, `compile` | Check a program; describe it in plain English; write its execution manifest |
+| `dirtlathe sim` | The reference simulator, in one process (closed or open loop) |
+| `dirtlathe plan` | Write a site program from a grading LandXML (existing and design surfaces) |
+| `dirtlathe level` | Design a levelled field from its ground alone (a free elevation model and a boundary traced in Google Earth), and write its program |
+| `dirtlathe swale` | Design a drainage swale along a line drawn on the ground (bottom width, side slope, depth, fall), and write a program whose passes follow the line |
+| `dirtlathe run` | The site controller: orders, replans and safety rules over MQTT |
+| `dirtlathe simulate-site` | A simulated site to run the controller against: world, lidar probe, one process per machine, scripted faults |
+| `dirtlathe monitor` | Live web dashboard, Prometheus metrics, replay pages, MCAP recording |
+| `dirtlathe mavlink`, `vda5050`, `nav2`, `opera` | Drive a real vehicle as a Dirtlathe machine: ArduPilot Rover (with its blade, if nobody is aboard), VDA 5050 robots, any ROS 2 vehicle on Nav2, OPERA machines |
+| `dirtlathe conform` | Check that a machine keeps its side of Dirtlathe Wire, whoever built it |
+| `dirtlathe nmea` | Publish an RTK receiver's position as a machine's state (GGA, or an AgOpenGPS GPS board's `$PANDA` and `$PAOGI`) |
+| `dirtlathe blade` | A grade box beside AgOpenGPS: hold a blade, and its tilt, to the next-pass surface through OpenGrade valve boards; tune a board by measuring its valve |
+| `dirtlathe terrain` | Grid a lidar scan onto the site; publish scans as they are written (`--watch`), with the person-sized things in them (`--objects`) |
+| `dirtlathe sense` | People from Frigate cameras, from their phones and trackers, and the two matched; rain from an rtl_433 gauge |
+| `dirtlathe wifi-fit` | Measure a site's Wi-Fi signal model from a walk, for locating phones |
+| `dirtlathe estop`, `resume` | Press or release the site e-stop; restart machines after a stop |
+| `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
+| `dirtlathe export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
+| `dirtlathe soil-calibrate` | Roller compaction curves from Project Chrono's soil model |
 
 ## From a grading file to a running site
 
-`loam plan` turns the LandXML a project manager receives (existing and finished-grade surfaces) into a
-checked site program. `loam run` is the site controller: it sends Loam Wire orders over MQTT, reads
-terrain and machine state, replans, and enforces the safety rules. `loam simulate-site` starts a world,
+`dirtlathe plan` turns the LandXML a project manager receives (existing and finished-grade surfaces) into a
+checked site program. `dirtlathe run` is the site controller: it sends Dirtlathe Wire orders over MQTT, reads
+terrain and machine state, replans, and enforces the safety rules. `dirtlathe simulate-site` starts a world,
 a lidar probe and one process per machine to test it against, with scripted faults, and
-`loam monitor` is a live web dashboard. See [docs/RUNTIME.md](docs/RUNTIME.md).
+`dirtlathe monitor` is a live web dashboard. See [docs/RUNTIME.md](docs/RUNTIME.md).
 
 ```bash
 pip install -e ".[run]"   &&   mosquitto -p 1883 &
-loam plan job.xml -o job.loam
-loam simulate-site job.loam --speed 60 &
-loam monitor job.loam --port 8080 &        # http://127.0.0.1:8080/
-loam run job.loam
+dirtlathe plan job.xml -o job.dirt
+dirtlathe simulate-site job.dirt --speed 60 &
+dirtlathe monitor job.dirt --port 8080 &        # http://127.0.0.1:8080/
+dirtlathe run job.dirt
 ```
 
 In end-to-end runs on real design surfaces, with a person near a machine, a lidar outage, rain, GNSS
@@ -140,13 +140,13 @@ USGS elevation tile, a drone survey, a rover walk) and then the program for it. 
 
 ```bash
 # level a field: one plane with enough fall to drain, the cuts paying for the fills
-loam level dem.tif --boundary north_field.kml -o north.loam --min-slope 0.1 --max-slope 0.3 --edge "20 ft"
+dirtlathe level dem.tif --boundary north_field.kml -o north.dirt --min-slope 0.1 --max-slope 0.3 --edge "20 ft"
 
 # cut a swale along a path drawn in Google Earth
-loam swale dem.tif --line swale.kml -o swale.loam --bottom "4 ft" --depth "1 ft" --side-slope 4 --grade 0.5
+dirtlathe swale dem.tif --line swale.kml -o swale.dirt --bottom "4 ft" --depth "1 ft" --side-slope 4 --grade 0.5
 ```
 
-`loam swale` finds the highest bottom that drains: at least the asked depth below the ground everywhere, and
+`dirtlathe swale` finds the highest bottom that drains: at least the asked depth below the ground everywhere, and
 falling at least the asked grade the whole way. No line that drains moves less earth. The channel has a flat
 bottom, sloped sides and rounded ends, and is only ever cut.
 
@@ -156,7 +156,7 @@ side. A machine works its way along the line and comes back along it, and a lane
 zone. The line says where to drive. The measured ground still says how deep each pass cuts and when the task
 is done.
 
-```loam
+```dirtlathe
 task ditch {
   op      cut
   zone    strip
@@ -169,12 +169,12 @@ task ditch {
 ```
 
 The sides of a swale slope across the direction of travel. They need a blade that tilts, or a machine whose own
-grade control takes the surface. `loam blade --tilt-valve` (next section) tilts a blade through a second valve
-board. `loam mavlink --blade-servo` moves one actuator and cuts the flat bottom.
+grade control takes the surface. `dirtlathe blade --tilt-valve` (next section) tilts a blade through a second valve
+board. `dirtlathe mavlink --blade-servo` moves one actuator and cuts the flat bottom.
 
 ## A grade box beside AgOpenGPS
 
-AgOpenGPS steers the tractor; `loam blade` holds the blade behind it. One program on the tractor's computer reads
+AgOpenGPS steers the tractor; `dirtlathe blade` holds the blade behind it. One program on the tractor's computer reads
 an RTK antenna on the blade, works out how far the cutting edge is above the surface the next pass should leave,
 and sends that to an **OpenGrade** valve board: the Nano board on USB, or OpenGrade3D's Teensy board on the
 network. It needs no controller, no broker and no survey. The board acts only while its work switch is on, so
@@ -184,16 +184,16 @@ the clone.
 
 ```bash
 # once: the cutting edge standing level on ground of known site elevation
-loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --zero 101.25
+dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --zero 101.25
 
 # once per valve: blade in the air near the middle of its travel, work switch on, everyone clear
-loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --calibrate lift
+dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --calibrate lift
 
 # grade, only while AgOpenGPS is steering
-loam blade field.loam --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --with-agopengps
+dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --origin LAT,LON --box box.json --with-agopengps
 
 # with a tilt cylinder: a second board, and a two-antenna receiver read directly, its second antenna on the right
-loam blade field.loam --valve serial:/dev/ttyUSB0 --tilt-valve serial:/dev/ttyUSB1 --gnss tcp://localhost:9001 \
+dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --tilt-valve serial:/dev/ttyUSB1 --gnss tcp://localhost:9001 \
      --heading-offset -90 --origin LAT,LON --box box.json
 ```
 
@@ -216,7 +216,7 @@ loam blade field.loam --valve serial:/dev/ttyUSB0 --tilt-valve serial:/dev/ttyUS
 **It has not moved a real blade.** It is tested against stand-ins for both boards that follow the published
 firmware, a simulated valve and cylinder, and a noisy, late antenna, over real serial and network ports. Make
 the first passes in the air. See
-[docs/FIELD.md](docs/FIELD.md#a-grade-box-beside-agopengps-loam-blade) for the links, the box file and
+[docs/FIELD.md](docs/FIELD.md#a-grade-box-beside-agopengps-dirtlathe-blade) for the links, the box file and
 every case in which it will not cut.
 
 ## On a real site
@@ -225,29 +225,29 @@ The same controller runs real machines. What a first field test needs, in the or
 
 ```bash
 # 1. The broker: encrypted, a name and password per client, each machine limited to its own topics
-loam broker job.loam --host site-server --address 192.168.1.10 && sudo sh broker/install.sh
+dirtlathe broker job.dirt --host site-server --address 192.168.1.10 && sudo sh broker/install.sh
 
 # 2. Positions and vehicles (each on its machine's computer, with its own password file)
-loam mavlink job.loam --machine dz1 --vehicle udp:127.0.0.1:14550 --broker mqtts://dz1@site-server
+dirtlathe mavlink job.dirt --machine dz1 --vehicle udp:127.0.0.1:14550 --broker mqtts://dz1@site-server
 
 # 3. Ground, people, rain
-loam terrain job.loam scans/ --watch --ground-filter --objects --broker mqtts://sensors@site-server
-loam sense   job.loam --areas cameras.json --tags people.json --rain --origin LAT,LON \
+dirtlathe terrain job.dirt scans/ --watch --ground-filter --objects --broker mqtts://sensors@site-server
+dirtlathe sense   job.dirt --areas cameras.json --tags people.json --rain --origin LAT,LON \
              --broker mqtts://sensors@site-server
 
 # 4. The controller, the dashboard with a recording of every message, and the e-stop
-loam run     job.loam --real-time --broker mqtts://controller@site-server
-loam monitor job.loam --mcap run.mcap            --broker mqtts://supervisor@site-server
-loam estop   job.loam                            --broker mqtts://supervisor@site-server
+dirtlathe run     job.dirt --real-time --broker mqtts://controller@site-server
+dirtlathe monitor job.dirt --mcap run.mcap            --broker mqtts://supervisor@site-server
+dirtlathe estop   job.dirt                            --broker mqtts://supervisor@site-server
 ```
 
-- **Any machine that is open can be driven.** ArduPilot, ROS 2 with Nav2, VDA 5050, or Loam Wire spoken
-  directly. `loam conform` checks a machine before it is trusted. For a machine with nobody aboard,
-  `loam mavlink --blade-servo` also holds the blade to the next-pass surface, level across its width and
+- **Any machine that is open can be driven.** ArduPilot, ROS 2 with Nav2, VDA 5050, or Dirtlathe Wire spoken
+  directly. `dirtlathe conform` checks a machine before it is trusted. For a machine with nobody aboard,
+  `dirtlathe mavlink --blade-servo` also holds the blade to the next-pass surface, level across its width and
   never deeper at either end than that end's ground allows. See "Connecting a machine" in
   [docs/FIELD.md](docs/FIELD.md), which also lists which machines on the market are open and which are not.
-- **Machines protect themselves.** `loam mavlink` uploads the site boundary and exclusion zones to the vehicle
-  as fences and switches on its failsafe, so it holds if Loam or the radio dies. `loam opera` reports stops by
+- **Machines protect themselves.** `dirtlathe mavlink` uploads the site boundary and exclusion zones to the vehicle
+  as fences and switches on its failsafe, so it holds if Dirtlathe or the radio dies. `dirtlathe opera` reports stops by
   Nav2's Collision Monitor and carries on when the way is clear.
 - **What cannot be seen is unsafe.** A blind camera, a silent camera system or a stopped sensor program counts
   as a person there. A machine whose clock is more than 2 s off gets no orders. Stale survey data holds
@@ -260,7 +260,7 @@ loam estop   job.loam                            --broker mqtts://supervisor@sit
 - **Nothing depends on one message.** A machine announces itself again after every reconnect, sensors repeat
   what they see, and the e-stop is retained, so a dropped radio link or a restarted broker heals by itself.
 
-Loam works with the equipment through files and simple streams, with no vendor SDKs: LandXML next-pass
+Dirtlathe works with the equipment through files and simple streams, with no vendor SDKs: LandXML next-pass
 surfaces for **Cat Grade with 3D** (and Trimble, Topcon, Leica), `.agd` design grids for **OpenGrade3D**,
 field folders for **AgOpenGPS** (boundary, AB lines, and a curve track for every line a task runs along),
 survey points from **Emlid Reach**, **QField** and **QGIS**, NMEA from any
@@ -271,9 +271,9 @@ RTK receiver (the `$PANDA` and `$PAOGI` of **AgOpenGPS GPS boards** and the `$GN
 (Cat Command, closed retrofit kits).
 
 ```bash
-loam terrain site.loam scan.las --world-origin 600000,3812000          # grid a lidar scan
-loam export  site.loam --to landxml -o next.xml --ground scan.las --world-origin 600000,3812000
-loam score   site.loam rover.csv --zone pad --world-origin 600000,3812000
+dirtlathe terrain site.dirt scan.las --world-origin 600000,3812000          # grid a lidar scan
+dirtlathe export  site.dirt --to landxml -o next.xml --ground scan.las --world-origin 600000,3812000
+dirtlathe score   site.dirt rover.csv --zone pad --world-origin 600000,3812000
 ```
 
 ## Tested as a whole system
@@ -304,61 +304,61 @@ fixed in v0.0.8;
 Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the clone); the core needs numpy only.
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one with its licence and what it was tested against.
 
-- **Vehicles:** ArduPilot Rover and other MAVLink ground vehicles (`loam mavlink`), VDA 5050 3.0 robots
-  (`loam vda5050`), and PWRI's OPERA machines on ROS 2 (`loam opera`: IC120 carriers through Nav2, the ZX200's
+- **Vehicles:** ArduPilot Rover and other MAVLink ground vehicles (`dirtlathe mavlink`), VDA 5050 3.0 robots
+  (`dirtlathe vda5050`), and PWRI's OPERA machines on ROS 2 (`dirtlathe opera`: IC120 carriers through Nav2, the ZX200's
   arm cutting to grade). Tested against ArduPilot SITL, the official VDA 5050 schemas, Nav2 and ros2_control.
-- **AgOpenGPS and its boards:** field folders with AB lines and curve tracks (`loam export`), GPS boards'
-  `$PANDA` and `$PAOGI` sentences (`loam nmea`, `loam blade`), and both OpenGrade valve boards (`loam blade`).
-  Loam speaks their message formats and copies none of their code.
-- **Site sensors:** people from Frigate's cameras and rain from an rtl_433 gauge (`loam sense`); lidar scans as
-  they are written (`loam terrain --watch`).
-- **Broker:** Mosquitto with TLS, set up by `loam broker`; tested in CI on Ubuntu's packaged, AppArmor-confined
+- **AgOpenGPS and its boards:** field folders with AB lines and curve tracks (`dirtlathe export`), GPS boards'
+  `$PANDA` and `$PAOGI` sentences (`dirtlathe nmea`, `dirtlathe blade`), and both OpenGrade valve boards (`dirtlathe blade`).
+  Dirtlathe speaks their message formats and copies none of their code.
+- **Site sensors:** people from Frigate's cameras and rain from an rtl_433 gauge (`dirtlathe sense`); lidar scans as
+  they are written (`dirtlathe terrain --watch`).
+- **Broker:** Mosquitto with TLS, set up by `dirtlathe broker`; tested in CI on Ubuntu's packaged, AppArmor-confined
   service.
-- **Positioning:** `loam nmea tcp://…` reads RTKLIB, RTKBase or a receiver directly; `loam blade` also reads a
+- **Positioning:** `dirtlathe nmea tcp://…` reads RTKLIB, RTKBase or a receiver directly; `dirtlathe blade` also reads a
   two-antenna receiver's heading and roll (`$GNHPR`); chrony and gpsd keep the site's clocks together.
 - **Survey data:** OpenDroneMap project folders, LAZ with a ground filter that removes machines, people
   and brush (checked against PDAL's SMRF), GeoTIFF DEMs, QField and QGIS survey points, and real CRSs
   through pyproj.
 - **Design data:** IFC 4.3 surfaces through IfcOpenShell; GeoTIFF surfaces; GeoJSON areas from QGIS;
   `export --to geotiff | geojson`.
-- **Soil physics:** `loam soil-calibrate` derives roller compaction per pass from Project Chrono's SCM
+- **Soil physics:** `dirtlathe soil-calibrate` derives roller compaction per pass from Project Chrono's SCM
   soil model; `simulate-site --soil-table` uses it.
 - **Operations:** Prometheus `/metrics` for Grafana, and every Wire message recorded to MCAP for Lichtblick
-  or PlotJuggler (`loam monitor --mcap`).
+  or PlotJuggler (`dirtlathe monitor --mcap`).
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| `loam/lexer.py`, `loam/parser.py` | Tokenizer and recursive-descent parser; errors carry line:column |
-| `loam/checker.py` | Units and dimensions, references, dependency cycles, capability coverage |
-| `loam/evaluate.py` | Evaluates `when` / `until` conditions against a site context (SI units) |
-| `loam/compiler.py` | JSON manifest and plain-English explanation |
-| `loam/landxml.py` | LandXML TIN reader/writer and rasterizer |
-| `loam/sim.py` | Closed-loop reference simulator with a volume ledger |
-| `loam/rng.py` | Specified counter-based RNG, reproducible in any language |
-| `loam/wire.py` | Loam Wire message builders |
-| `loam/grid.py`, `loam/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
-| `loam/pointcloud.py` | Streaming LAS/LAZ and PCD readers (DJI L2, Livox Mid-360), gridding, ground filter |
-| `loam/surfaces.py` | IFC 4.3 and GeoTIFF surfaces; GeoJSON, KML and shapefile areas; GeoTIFF and GeoJSON export |
-| `loam/survey.py` | Emlid/RTK survey CSV, NMEA GGA to Wire state, scoring against design |
-| `loam/plan.py` | `loam plan`: grading LandXML to a site program |
-| `loam/level.py` | `loam level`: a levelling design (best-fit plane, slope limits, cut/fill balance) from the ground alone |
-| `loam/swale.py`, `loam/line.py` | `loam swale`: a channel that drains, designed along a line; stations and offsets along a line, for tasks that run `along` one |
-| `loam/runtime/` | Controller over MQTT, simulated world, machines (optionally PyBullet physics) and probe |
-| `loam/runtime/bridge.py`, `mavlink.py`, `vda5050.py`, `opera.py` | Real vehicles as Loam machines: one safety loop, three protocols |
-| `loam/runtime/blade.py` | A blade held to the next-pass surface by the bridge, for a machine with nobody aboard |
-| `loam/runtime/gradebox.py`, `loam/aog.py` | `loam blade`: the grade box, its valve calibration, and the AgOpenGPS family's message formats |
-| `loam/conform.py` | `loam conform`: the eight checks a machine must pass to be driven by Loam |
-| `loam/sensors.py` | `loam sense`: people from Frigate (placed on the ground by calibrated cameras), rain from rtl_433, as Wire messages |
-| `loam/tags.py` | People located by phone, Wi-Fi and tracker; matching them with what lidar and cameras see; the Wi-Fi model learnt on site |
-| `loam/wirelog.py` | MCAP recorder for Wire messages |
-| `loam/broker.py` | `loam broker`: certificates, passwords, access rules and install script for the site's Mosquitto |
-| `loam/runtime/chrono_soil.py` | Roller compaction curves from Project Chrono's SCM soil model |
+| `dirtlathe/lexer.py`, `dirtlathe/parser.py` | Tokenizer and recursive-descent parser; errors carry line:column |
+| `dirtlathe/checker.py` | Units and dimensions, references, dependency cycles, capability coverage |
+| `dirtlathe/evaluate.py` | Evaluates `when` / `until` conditions against a site context (SI units) |
+| `dirtlathe/compiler.py` | JSON manifest and plain-English explanation |
+| `dirtlathe/landxml.py` | LandXML TIN reader/writer and rasterizer |
+| `dirtlathe/sim.py` | Closed-loop reference simulator with a volume ledger |
+| `dirtlathe/rng.py` | Specified counter-based RNG, reproducible in any language |
+| `dirtlathe/wire.py` | Dirtlathe Wire message builders |
+| `dirtlathe/grid.py`, `dirtlathe/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
+| `dirtlathe/pointcloud.py` | Streaming LAS/LAZ and PCD readers (DJI L2, Livox Mid-360), gridding, ground filter |
+| `dirtlathe/surfaces.py` | IFC 4.3 and GeoTIFF surfaces; GeoJSON, KML and shapefile areas; GeoTIFF and GeoJSON export |
+| `dirtlathe/survey.py` | Emlid/RTK survey CSV, NMEA GGA to Wire state, scoring against design |
+| `dirtlathe/plan.py` | `dirtlathe plan`: grading LandXML to a site program |
+| `dirtlathe/level.py` | `dirtlathe level`: a levelling design (best-fit plane, slope limits, cut/fill balance) from the ground alone |
+| `dirtlathe/swale.py`, `dirtlathe/line.py` | `dirtlathe swale`: a channel that drains, designed along a line; stations and offsets along a line, for tasks that run `along` one |
+| `dirtlathe/runtime/` | Controller over MQTT, simulated world, machines (optionally PyBullet physics) and probe |
+| `dirtlathe/runtime/bridge.py`, `mavlink.py`, `vda5050.py`, `opera.py` | Real vehicles as Dirtlathe machines: one safety loop, three protocols |
+| `dirtlathe/runtime/blade.py` | A blade held to the next-pass surface by the bridge, for a machine with nobody aboard |
+| `dirtlathe/runtime/gradebox.py`, `dirtlathe/aog.py` | `dirtlathe blade`: the grade box, its valve calibration, and the AgOpenGPS family's message formats |
+| `dirtlathe/conform.py` | `dirtlathe conform`: the eight checks a machine must pass to be driven by Dirtlathe |
+| `dirtlathe/sensors.py` | `dirtlathe sense`: people from Frigate (placed on the ground by calibrated cameras), rain from rtl_433, as Wire messages |
+| `dirtlathe/tags.py` | People located by phone, Wi-Fi and tracker; matching them with what lidar and cameras see; the Wi-Fi model learnt on site |
+| `dirtlathe/wirelog.py` | MCAP recorder for Wire messages |
+| `dirtlathe/broker.py` | `dirtlathe broker`: certificates, passwords, access rules and install script for the site's Mosquitto |
+| `dirtlathe/runtime/chrono_soil.py` | Roller compaction curves from Project Chrono's SCM soil model |
 | `tools/integration-envs.sh` | Conda environments for Chrono, ROS 2 (OPERA) and PDAL, for the integration tests |
 | `tools/site_soak.py` | Runs a whole simulated site and reports each process's memory, files and threads; can restart the broker or the controller mid-job |
-| `loam/monitor.py`, `loam/monitor.html` | Live dashboard and replay pages |
-| `loam/target.py`, `loam/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
+| `dirtlathe/monitor.py`, `dirtlathe/monitor.html` | Live dashboard and replay pages |
+| `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
 | `tests/` | 303 tests: language, I/O, simulator invariants, field adapters, planner, field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
@@ -366,10 +366,10 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=loam          # 303 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 303 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
-ruff check loam tests examples
-mypy loam
+ruff check dirtlathe tests examples
+mypy dirtlathe
 python examples/study.py      # about 1 min on 2 cores; rewrites results/
 ```
 
@@ -379,11 +379,11 @@ tests against it, and runs lint, type checks and a reproducibility check of the 
 ## Status and safety
 
 v0.0.12 is an early draft; the language and wire format will change. Releases are pre-releases on
-[GitHub](https://github.com/shawnbreaux/loam/releases); [CHANGELOG.md](CHANGELOG.md) says what each one changed. **Loam does not make a
-machine safe.** Machines directed by Loam need their own certified safety systems and a site risk
+[GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](CHANGELOG.md) says what each one changed. **Dirtlathe does not make a
+machine safe.** Machines directed by Dirtlathe need their own certified safety systems and a site risk
 assessment (ISO 17757). The reference simulator is a test tool, not a planner for real equipment.
 
 ## License
 
 Code: [Apache 2.0](LICENSE), which includes an explicit patent grant. Specification: [CC BY 4.0](LICENSE-SPEC).
-If you use Loam in research, please cite it (see [CITATION.cff](CITATION.cff)).
+If you use Dirtlathe in research, please cite it (see [CITATION.cff](CITATION.cff)).

@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from conftest import EXAMPLES
 
-from loam.checker import check, has_errors
-from loam.parser import parse
-from loam.sim import Beliefs, Events, Sim, Soil
+from dirtlathe.checker import check, has_errors
+from dirtlathe.parser import parse
+from dirtlathe.sim import Beliefs, Events, Sim, Soil
 
 
 def quiet(model, **kw):
@@ -163,7 +163,7 @@ REFERENCE_U64 = [14232521865600346940, 9648886400068060533, 13633754720362554755
 
 def test_rng_reference_values():
     """Pinned values: any implementation of the spec'd generator must reproduce these exactly."""
-    from loam.rng import CounterRNG
+    from dirtlathe.rng import CounterRNG
     r = CounterRNG(7)
     assert [int(v) for v in r._u64(3)] == REFERENCE_U64
     n = CounterRNG(1).normal(0.0, 1.0, 100_000)

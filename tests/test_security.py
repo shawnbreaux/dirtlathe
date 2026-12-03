@@ -1,9 +1,9 @@
-"""The broker connection: TLS, passwords and access rules, with the setup that `loam broker` writes.
+"""The broker connection: TLS, passwords and access rules, with the setup that `dirtlathe broker` writes.
 
-A real Mosquitto runs with exactly the files `loam broker` wrote and its `install.sh` installed, so the setup in
+A real Mosquitto runs with exactly the files `dirtlathe broker` wrote and its `install.sh` installed, so the setup in
 the documentation is the one that is tested. Three tests run against a broker installed on the system instead
-(the CI job `broker`: Ubuntu's packaged Mosquitto, confined by AppArmor); they skip unless LOAM_INSTALLED_BROKER
-names the folder `loam broker` wrote for it.
+(the CI job `broker`: Ubuntu's packaged Mosquitto, confined by AppArmor); they skip unless DIRTLATHE_INSTALLED_BROKER
+names the folder `dirtlathe broker` wrote for it.
 """
 import fnmatch
 import getpass
@@ -19,13 +19,13 @@ import time
 import pytest
 from conftest import MOSQUITTO, ROOT
 
-from loam import wire
-from loam.broker import ROLES, password_line, site_broker
-from loam.runtime.bus import Broker, Bus, parse_broker
+from dirtlathe import wire
+from dirtlathe.broker import ROLES, password_line, site_broker
+from dirtlathe.runtime.bus import Broker, Bus, parse_broker
 
 OPENSSL = shutil.which("openssl")
-INSTALLED = os.environ.get("LOAM_INSTALLED_BROKER")          # folder written by `loam broker` and installed
-RESTART = os.environ.get("LOAM_INSTALLED_BROKER_RESTART")    # command that restarts that broker
+INSTALLED = os.environ.get("DIRTLATHE_INSTALLED_BROKER")          # folder written by `dirtlathe broker` and installed
+RESTART = os.environ.get("DIRTLATHE_INSTALLED_BROKER_RESTART")    # command that restarts that broker
 # What Ubuntu's AppArmor profile lets Mosquitto read under /etc (apparmor 5.0, /etc/apparmor.d/mosquitto).
 CONFINED_TO = ("/etc/mosquitto/*", "/etc/mosquitto/conf.d/**", "/etc/mosquitto/certs/**",
                "/etc/mosquitto/ca_certificates/**")
@@ -40,7 +40,7 @@ def test_broker_addresses():
     assert parse_broker("mqtt://10.0.0.5") == Broker("10.0.0.5", 1883, False, None)
     assert parse_broker("mqtts://dz1@site.example") == Broker("site.example", 8883, True, "dz1")
     assert parse_broker("mqtts://site.example:9000/") == Broker("site.example", 9000, True, None)
-    for bad, why in [("mqtts://dz1:hunter2@site", "LOAM_BROKER_PASSWORD"), ("http://site", "mqtts://"),
+    for bad, why in [("mqtts://dz1:hunter2@site", "DIRTLATHE_BROKER_PASSWORD"), ("http://site", "mqtts://"),
                      ("site:port", "must be a number")]:
         with pytest.raises(SystemExit, match=why):
             parse_broker(bad)
@@ -50,20 +50,20 @@ def test_password_file_and_bad_certificate_paths(tmp_path):
     """The password can come from a file (first line); unreadable files are reported, and nothing is left open."""
     secret = tmp_path / "pw"
     secret.write_text("from-file\nignored\n")
-    bus = Bus("mqtt://dz1@localhost:1", "t", env={"LOAM_BROKER_PASSWORD_FILE": str(secret)})
+    bus = Bus("mqtt://dz1@localhost:1", "t", env={"DIRTLATHE_BROKER_PASSWORD_FILE": str(secret)})
     assert bus.c._password == b"from-file"
     bus._close_wakeup()
     with pytest.raises(SystemExit, match="password file"):
-        Bus("mqtt://dz1@localhost:1", "t", env={"LOAM_BROKER_PASSWORD_FILE": str(tmp_path / "missing")})
+        Bus("mqtt://dz1@localhost:1", "t", env={"DIRTLATHE_BROKER_PASSWORD_FILE": str(tmp_path / "missing")})
     with pytest.raises(SystemExit, match="TLS certificates"):
-        Bus("mqtts://localhost:1", "t", env={"LOAM_BROKER_CA": str(tmp_path / "missing.crt")})
+        Bus("mqtts://localhost:1", "t", env={"DIRTLATHE_BROKER_CA": str(tmp_path / "missing.crt")})
 
 
 @pytest.fixture
 def secure_broker(tmp_path, example_model):
-    """Mosquitto on a free port, set up the way a site server is: `loam broker` writes the files, its `install.sh`
+    """Mosquitto on a free port, set up the way a site server is: `dirtlathe broker` writes the files, its `install.sh`
     installs them (into a temporary folder standing in for /etc/mosquitto), and Mosquitto's main configuration
-    includes `conf.d`, as the packaged one does. Yields (port, the folder `loam broker` wrote).
+    includes `conf.d`, as the packaged one does. Yields (port, the folder `dirtlathe broker` wrote).
     """
     if not (MOSQUITTO and OPENSSL):
         pytest.skip("needs mosquitto and openssl")
@@ -110,11 +110,11 @@ def client(port, out, user, subs=(), password=None, host="localhost"):
     """A connected client logged in as `user` over TLS, set up as the documentation says: the site's CA
     certificate and the client's own password file. `password` overrides the file (to try a wrong one).
     """
-    env = {"LOAM_BROKER_CA": os.path.join(out, "ca.crt")}
+    env = {"DIRTLATHE_BROKER_CA": os.path.join(out, "ca.crt")}
     if password is None:
-        env["LOAM_BROKER_PASSWORD_FILE"] = os.path.join(out, "clients", f"{user}.password")
+        env["DIRTLATHE_BROKER_PASSWORD_FILE"] = os.path.join(out, "clients", f"{user}.password")
     else:
-        env["LOAM_BROKER_PASSWORD"] = password
+        env["DIRTLATHE_BROKER_PASSWORD"] = password
     return Bus(f"mqtts://{user}@{host}:{port}", f"test-{user}-{time.time()}", env=env).start(list(subs), timeout=5)
 
 
@@ -135,7 +135,7 @@ def test_tls_and_passwords(secure_broker):
     port, out = secure_broker
     ca = os.path.join(out, "ca.crt")
     with open(os.path.join(out, "clients", "dz1.password"), encoding="utf-8") as f:
-        secret = {"LOAM_BROKER_PASSWORD": f.read().strip()}
+        secret = {"DIRTLATHE_BROKER_PASSWORD": f.read().strip()}
     order = wire.topic("s", "dz1", "order")
     ctl, dz1 = client(port, out, "controller"), client(port, out, "dz1", [order])
     try:
@@ -148,7 +148,7 @@ def test_tls_and_passwords(secure_broker):
     with pytest.raises(SystemExit, match="refused the connection"):
         client(port, out, "dz1", password="wrong")
     with pytest.raises(SystemExit, match="refused the connection"):          # no name at all
-        Bus(f"mqtts://localhost:{port}", "anon", env={"LOAM_BROKER_CA": ca}).start([], timeout=5)
+        Bus(f"mqtts://localhost:{port}", "anon", env={"DIRTLATHE_BROKER_CA": ca}).start([], timeout=5)
     with pytest.raises(SystemExit, match="CERTIFICATE_VERIFY_FAILED"):       # the system does not trust this CA
         Bus(f"mqtts://dz1@localhost:{port}", "noca", env=secret).start([], timeout=5)
     with pytest.raises(SystemExit, match="cannot reach"):                    # plain MQTT to the TLS port
@@ -163,14 +163,14 @@ def lanes(port, out, host="localhost"):
     else: only the site's own sensors can publish what a lidar or camera saw.
     """
     t = lambda machine, kind: wire.topic("s", machine, kind)                 # noqa: E731
-    ctl = client(port, out, "controller", ["loam/v0/#"], host=host)
+    ctl = client(port, out, "controller", ["dirtlathe/v0/#"], host=host)
     dz1 = client(port, out, "dz1", [t("dz1", "order"), t("dz2", "order"), t(None, "safety"), t(None, "estop")],
                  host=host)
     dz2 = client(port, out, "dz2", [t("dz2", "order")], host=host)
     sup, sen = client(port, out, "supervisor", host=host), client(port, out, "sensors", host=host)
     cam = client(port, out, "frigate", [t(None, "estop"), "frigate/#"], host=host)
     ears = client(port, out, "sensors", ["owntracks/#", "wifi/#", "sightings/#"], host=host)
-    trk = client(port, out, "trackers", ["loam/v0/#", "owntracks/#", "sightings/#"], host=host)
+    trk = client(port, out, "trackers", ["dirtlathe/v0/#", "owntracks/#", "sightings/#"], host=host)
     try:
         time.sleep(0.3)
         # what must work
@@ -199,13 +199,14 @@ def lanes(port, out, host="localhost"):
         sup.pub(t("dz2", "order"), {"forged": 5}, qos=1)                     # the supervisor does not plan
         sen.pub(t("dz2", "instantAction"), {"forged": 6}, qos=1)             # a sensor commands nothing
         cam.pub(t("frigate", "state"), {"forged": 7}, qos=1)                 # a role is not a machine
-        cam.pub(t(None, "detection"), {"forged": 8}, qos=1)                  # nor a Loam sensor
+        cam.pub(t(None, "detection"), {"forged": 8}, qos=1)                  # nor a Dirtlathe sensor
         ctl.pub(t("dz2", "order"), {"order": 2}, qos=1)                      # the one genuine order
         assert got(dz2, t("dz2", "order")) == [{"order": 2}]
         time.sleep(0.5)
         seen = ctl.drain() + dz2.drain() + dz1.drain() + ears.drain()
         assert not trk.drain()                                               # and it is told nothing at all
-        assert not [tp for tp, _ in cam.drain() if tp.startswith("loam/")]  # it was sent the e-stop above: not for it
+        # it was sent the e-stop above: not for it
+        assert not [tp for tp, _ in cam.drain() if tp.startswith("dirtlathe/")]
         assert not [m for _, m in seen if "forged" in m], seen
         assert not [m for tp, m in seen if tp == t("dz2", "order") and m != {"order": 2}]
     finally:
@@ -214,12 +215,12 @@ def lanes(port, out, host="localhost"):
 
 
 def test_access_rules_keep_machines_in_their_lane(secure_broker):
-    """The access rules `loam broker` writes hold on a real Mosquitto (see `lanes`)."""
+    """The access rules `dirtlathe broker` writes hold on a real Mosquitto (see `lanes`)."""
     lanes(*secure_broker)
 
 
 def test_broker_setup(tmp_path, example_model):
-    """`loam broker` writes a folder that is closed to other users, names only files the confined Mosquitto may
+    """`dirtlathe broker` writes a folder that is closed to other users, names only files the confined Mosquitto may
     read, and can be rerun: the certificate authority and the passwords already handed out are kept, and a new
     machine gets a password.
     """
@@ -242,7 +243,7 @@ def test_broker_setup(tmp_path, example_model):
         """The contents of one file in the folder."""
         with open(os.path.join(out, name), encoding="utf-8") as f:
             return f.read()
-    conf, install = text("loam.conf"), text("install.sh")
+    conf, install = text("dirtlathe.conf"), text("install.sh")
     targets = re.findall(r"^\w+file (\S+)$", conf, re.M) + re.findall(r'^install -m .* "\$etc(/[^"]+)"$', install, re.M)
     assert len(targets) == 4 + 6
     for path in targets:
@@ -288,12 +289,12 @@ def test_password_lines_are_mosquittos(tmp_path):
 
 
 def test_broker_command(tmp_path, capsys):
-    """`loam broker` says what it made and what to do with it."""
+    """`dirtlathe broker` says what it made and what to do with it."""
     if not OPENSSL:
         pytest.skip("needs openssl")
-    from loam.cli import main
+    from dirtlathe.cli import main
     out = str(tmp_path / "b")
-    main(["broker", os.path.join(ROOT, "examples", "pad_north.loam"), "--host", "site-server", "--out", out])
+    main(["broker", os.path.join(ROOT, "examples", "pad_north.dirt"), "--host", "site-server", "--out", out])
     said = capsys.readouterr().out
     assert "9 clients" in said and f"sudo sh {out}/install.sh" in said and "mqtts://<name>@site-server" in said
     assert os.path.exists(os.path.join(out, "install.sh"))
@@ -301,8 +302,8 @@ def test_broker_command(tmp_path, capsys):
 
 # -- a broker installed on this computer (the CI job `broker`) -------------------------------------
 
-installed = pytest.mark.skipif(not INSTALLED, reason="needs LOAM_INSTALLED_BROKER (a folder written by "
-                                                    "`loam broker --host localhost` and installed)")
+installed = pytest.mark.skipif(not INSTALLED, reason="needs DIRTLATHE_INSTALLED_BROKER (a folder written by "
+                                                    "`dirtlathe broker --host localhost` and installed)")
 
 
 @installed
@@ -332,15 +333,15 @@ def test_installed_broker_access_rules():
 
 
 @installed
-@pytest.mark.skipif(not RESTART, reason="needs LOAM_INSTALLED_BROKER_RESTART (the command that restarts it)")
+@pytest.mark.skipif(not RESTART, reason="needs DIRTLATHE_INSTALLED_BROKER_RESTART (the command that restarts it)")
 def test_installed_broker_keeps_the_estop_over_a_restart():
-    """`loam estop` reaches the secured broker as the supervisor, and a pressed e-stop is still there for a machine
+    """`dirtlathe estop` reaches the secured broker as the supervisor, and a pressed e-stop is still there for a machine
     that connects after the broker has been restarted (the package keeps retained messages on disk).
     """
-    site = os.path.join(ROOT, "examples", "pad_north.loam")
-    env = {**os.environ, "LOAM_BROKER_CA": os.path.join(INSTALLED, "ca.crt"),
-           "LOAM_BROKER_PASSWORD_FILE": os.path.join(INSTALLED, "clients", "supervisor.password")}
-    cmd = [sys.executable, "-m", "loam.cli", "estop", site, "--broker", "mqtts://supervisor@localhost"]
+    site = os.path.join(ROOT, "examples", "pad_north.dirt")
+    env = {**os.environ, "DIRTLATHE_BROKER_CA": os.path.join(INSTALLED, "ca.crt"),
+           "DIRTLATHE_BROKER_PASSWORD_FILE": os.path.join(INSTALLED, "clients", "supervisor.password")}
+    cmd = [sys.executable, "-m", "dirtlathe.cli", "estop", site, "--broker", "mqtts://supervisor@localhost"]
     topic = wire.topic("pad_north", None, "estop")
     try:
         assert subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30).returncode == 0

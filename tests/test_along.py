@@ -1,5 +1,5 @@
 """Work along a line: `along` on a task (lanes, a path on every order, machines and blades that follow it), the
-swale designer (`loam swale`) and the curve tracks written for AgOpenGPS."""
+swale designer (`dirtlathe swale`) and the curve tracks written for AgOpenGPS."""
 import json
 import math
 from itertools import pairwise
@@ -10,18 +10,18 @@ from conftest import MINI, wire_valid
 from test_level import _dem
 from test_runtime import loopback
 
-from loam import line, wire
-from loam.checker import check
-from loam.cli import load, main
-from loam.export import CURVE_TAIL, agopengps
-from loam.geo import Frame
-from loam.grid import SiteGrid
-from loam.landxml import read_tin, write_grid_tin
-from loam.parser import parse
-from loam.runtime.machine import MachineSim
-from loam.runtime.world import World
-from loam.sim import Events, Sim
-from loam.swale import invert, swale
+from dirtlathe import line, wire
+from dirtlathe.checker import check
+from dirtlathe.cli import load, main
+from dirtlathe.export import CURVE_TAIL, agopengps
+from dirtlathe.geo import Frame
+from dirtlathe.grid import SiteGrid
+from dirtlathe.landxml import read_tin, write_grid_tin
+from dirtlathe.parser import parse
+from dirtlathe.runtime.machine import MachineSim
+from dirtlathe.runtime.world import World
+from dirtlathe.sim import Events, Sim
+from dirtlathe.swale import invert, swale
 
 FT = 0.3048
 # A line with one bend, a ditch along it (6 ft flat bottom a foot deep, sides 4:1) and a grader 6 ft wide.
@@ -79,7 +79,7 @@ def ditch(tmp_path, along=True, extra=""):
     edge = line.piece(longer, 0, 1e9, 9.0) + line.piece(longer, 1e9, 0, -9.0)
     ring = ", ".join(f"({x:.2f}, {y:.2f})" for x, y in edge)
     pts = ", ".join(f"({x:g}, {y:g})" for x, y in LINE)
-    (tmp_path / "ditch.loam").write_text(f"""loam 0.0.2
+    (tmp_path / "ditch.dirt").write_text(f"""dirtlathe 0.0.2
 site s {{ crs "LOCAL:ft"; units ft; design "fg.xml" format landxml surface "FG"
          existing "eg.xml" format landxml surface "EG"; boundary rect (0, 0) (120, 120); grid 2 ft }}
 probe mast {{ kind static; sensor lidar; rate 5 min; accuracy 0.02 ft; coverage site; stale_after 15 min }}
@@ -94,7 +94,7 @@ task dig {{
   until in_tolerance(strip)
 }}
 """)
-    return load(str(tmp_path / "ditch.loam"))
+    return load(str(tmp_path / "ditch.dirt"))
 
 
 def run(tmp_path, model):
@@ -179,7 +179,7 @@ def test_only_tasks_that_follow_a_line_may_have_one():
 # -- the machine's side ----------------------------------------------------------------------------
 def test_a_machine_drives_the_path_it_is_given(tmp_path):
     """A machine follows an order's path in the order given, then hauls and comes back to the path's end. An
-    order without one is driven down the middle of its window. Both forms are valid Loam Wire."""
+    order without one is driven down the middle of its window. Both forms are valid Dirtlathe Wire."""
     m = ditch(tmp_path)
     _, _, orders = run(tmp_path, m)
     bent = next(o for o in orders if len(o["path"]) == 3)
@@ -251,7 +251,7 @@ def test_swale_designs_a_channel_and_its_program_finishes(tmp_path):
     slope, rounded ends, and nothing filled. The program cuts and finishes along the centreline and the simulated
     job ends in tolerance."""
     _, _, h = _field(tmp_path / "eg.xml")
-    r = swale(str(tmp_path / "eg.xml"), str(tmp_path / "sw.loam"), along=CENTRE, bottom="4 ft", depth="1 ft")
+    r = swale(str(tmp_path / "eg.xml"), str(tmp_path / "sw.dirt"), along=CENTRE, bottom="4 ft", depth="1 ft")
     assert r["flows"] == "forward" and r["length"] == pytest.approx(line.length(CENTRE), abs=0.01)
     assert r["grade_pct"][0] >= 0.5 - 1e-6 and r["outlet_depth_ft"] >= 1.0 and r["fill_yd3"] == 0 and r["cut_yd3"] > 50
     pts, _, _ = read_tin(r["design_file"], "swale")
@@ -267,7 +267,7 @@ def test_swale_designs_a_channel_and_its_program_finishes(tmp_path):
     flat = np.abs(off) <= 2.0
     assert flat.sum() > 300 and float((ground - pts[:, 2])[flat].min()) >= 1.0 - 0.01
     assert r["deepest_cut_ft"] == pytest.approx(float((ground - pts[:, 2]).max()), abs=0.01)
-    text = (tmp_path / "sw.loam").read_text()
+    text = (tmp_path / "sw.dirt").read_text()
     assert text.count("(40, 60), (150, 100), (260, 90)]") == 2 and "blade that tilts" in text
     assert max(len(ln) for ln in text.splitlines()) <= 120
     m = load(r["out"])
@@ -281,7 +281,7 @@ def test_the_controller_cuts_a_swale_on_the_simulated_site(tmp_path):
     """The live controller and the simulated site, exchanging only orders, machine states and surveys, finish the
     swale within tolerance: an order's path and pattern carry everything the site needs."""
     _field(tmp_path / "eg.xml")
-    r = swale(str(tmp_path / "eg.xml"), str(tmp_path / "sw.loam"), along=CENTRE)
+    r = swale(str(tmp_path / "eg.xml"), str(tmp_path / "sw.dirt"), along=CENTRE)
     _, w, _, done = loopback(r["out"], str(tmp_path))
     t = w.truth()
     assert done and t["zones"]["limits"]["within_tolerance_pct"] >= 95 and abs(t["ledger_error"]) < 1e-6
@@ -292,7 +292,7 @@ def test_water_runs_the_cheaper_way_unless_told(tmp_path):
     """The ground falls east. A line drawn downhill drains forward, the same line drawn uphill drains in reverse
     and gives the same swale, and forcing the water uphill is possible and costs a much deeper cut."""
     _field(tmp_path / "eg.xml")
-    g, out = str(tmp_path / "eg.xml"), str(tmp_path / "a.loam")
+    g, out = str(tmp_path / "eg.xml"), str(tmp_path / "a.dirt")
     down = swale(g, out, along=CENTRE)
     up = swale(g, out, along=CENTRE[::-1])
     assert (down["flows"], up["flows"]) == ("forward", "reverse")
@@ -300,7 +300,7 @@ def test_water_runs_the_cheaper_way_unless_told(tmp_path):
     assert up["grade_pct"] == pytest.approx(down["grade_pct"], abs=0.02) and up["cut_yd3"] == down["cut_yd3"]
     forced = swale(g, out, along=CENTRE[::-1], flow="forward")
     assert forced["flows"] == "forward" and forced["deepest_cut_ft"] > down["deepest_cut_ft"] + 1.0
-    assert "Water runs from (260.0, 90.0) to (40.0, 60.0)" in (tmp_path / "a.loam").read_text()
+    assert "Water runs from (260.0, 90.0) to (40.0, 60.0)" in (tmp_path / "a.dirt").read_text()
 
 
 def test_the_strip_widens_until_the_sides_meet_the_ground(tmp_path):
@@ -308,7 +308,7 @@ def test_the_strip_widens_until_the_sides_meet_the_ground(tmp_path):
     the hill is as steep as the sides they never meet, and that is said. Upright sides need no room at all."""
     east = [(120.0, 100.0), (180.0, 100.0)]
     _field(tmp_path / "hill.xml", cross=0.15)
-    r = swale(str(tmp_path / "hill.xml"), str(tmp_path / "h.loam"), along=east)
+    r = swale(str(tmp_path / "hill.xml"), str(tmp_path / "h.dirt"), along=east)
     # Uphill, the side gains 0.25 - 0.15 a foot on the ground: 10 ft of run for each foot of depth, past the
     # first strip (10 ft) and the second (20 ft).
     assert 10 < r["cut_reaches_ft"] < 19 and r["cut_reaches_ft"] == pytest.approx(2 + 10 * r["deepest_cut_ft"], rel=0.2)
@@ -316,8 +316,8 @@ def test_the_strip_widens_until_the_sides_meet_the_ground(tmp_path):
     assert np.abs(line.project(east, pts[:, 0], pts[:, 1])[1]).max() == pytest.approx(20.0, abs=0.5)
     _field(tmp_path / "steep.xml", cross=0.26)
     with pytest.raises(ValueError, match="climbs away"):
-        swale(str(tmp_path / "steep.xml"), str(tmp_path / "s.loam"), along=east)
-    upright = swale(str(tmp_path / "steep.xml"), str(tmp_path / "s.loam"), along=east, side=0.0)
+        swale(str(tmp_path / "steep.xml"), str(tmp_path / "s.dirt"), along=east)
+    upright = swale(str(tmp_path / "steep.xml"), str(tmp_path / "s.dirt"), along=east, side=0.0)
     assert upright["cut_reaches_ft"] <= 2.0 + 0.5
 
 
@@ -325,7 +325,7 @@ def test_swale_refuses_what_it_cannot_design(tmp_path, capsys):
     """One centreline, a real depth, readable lengths, ground under the line and a grid fine enough to show the
     channel: each is checked and said plainly."""
     _field(tmp_path / "eg.xml")
-    g, out = str(tmp_path / "eg.xml"), str(tmp_path / "x.loam")
+    g, out = str(tmp_path / "eg.xml"), str(tmp_path / "x.dirt")
     for kw, why in (({}, "one of the two"), ({"along": CENTRE, "line_file": "a.kml"}, "one of the two"),
                     ({"along": CENTRE, "depth": "0 ft"}, "above zero"), ({"along": CENTRE, "bottom": "wide"}, "'4 ft'"),
                     ({"along": CENTRE, "bottom": "-1 ft"}, "negative"), ({"along": CENTRE, "side": -1.0}, "negative"),
@@ -338,15 +338,15 @@ def test_swale_refuses_what_it_cannot_design(tmp_path, capsys):
             swale(g, out, **kw)
     with pytest.raises(SystemExit):
         main(["swale", g, "-o", out, "--along", "40,60 150,100", "--depth", "deep"])
-    assert "loam swale:" in capsys.readouterr().err
+    assert "dirtlathe swale:" in capsys.readouterr().err
     main(["swale", g, "-o", out, "--along", "40,60 150,100 260,90", "--side-slope", "3", "--grade", "1", "--json"])
     r = json.loads(capsys.readouterr().out)
-    assert r["check"] == "ok" and r["grade_pct"][0] >= 1.0 - 1e-6 and "sides 3:1" in (tmp_path / "x.loam").read_text()
+    assert r["check"] == "ok" and r["grade_pct"][0] >= 1.0 - 1e-6 and "sides 3:1" in (tmp_path / "x.dirt").read_text()
 
 
 def test_a_centreline_from_a_file(tmp_path):
     """The line may be a path drawn in Google Earth, a GeoJSON LineString or a shapefile polyline."""
-    from loam.surfaces import line_from_file
+    from dirtlathe.surfaces import line_from_file
     ll = [(-85.70, 34.70), (-85.699, 34.7005), (-85.698, 34.7004)]
     (tmp_path / "p.kml").write_text(
         '<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><LineString>'
@@ -364,8 +364,8 @@ def test_a_centreline_from_a_file(tmp_path):
         line_from_file(str(tmp_path / "one.geojson"))
     # The designer takes the file in place of points, and the result is the same swale.
     _field(tmp_path / "eg.xml")
-    a = swale(str(tmp_path / "eg.xml"), str(tmp_path / "a.loam"), along=CENTRE)
-    b = swale(str(tmp_path / "eg.xml"), str(tmp_path / "b.loam"), line_file=str(tmp_path / "p.geojson"))
+    a = swale(str(tmp_path / "eg.xml"), str(tmp_path / "a.dirt"), along=CENTRE)
+    b = swale(str(tmp_path / "eg.xml"), str(tmp_path / "b.dirt"), line_file=str(tmp_path / "p.geojson"))
     assert (a["cut_yd3"], a["deepest_cut_ft"]) == (b["cut_yd3"], b["deepest_cut_ft"])
     shapefile = pytest.importorskip("shapefile")
     with open(tmp_path / "l.shp", "wb") as shp, open(tmp_path / "l.shx", "wb") as shx, \
@@ -386,14 +386,14 @@ def test_swale_on_an_elevation_model_in_degrees(tmp_path):
     ll = [(-85.6992, 34.7008), (-85.6984, 34.7014), (-85.6976, 34.7016)]
     (tmp_path / "p.kml").write_text('<kml xmlns="http://www.opengis.net/kml/2.2"><LineString><coordinates>'
                                     + " ".join(f"{a},{b}" for a, b in ll) + "</coordinates></LineString></kml>")
-    r = swale(str(tmp_path / "dem.tif"), str(tmp_path / "s.loam"), line_file=str(tmp_path / "p.kml"))
+    r = swale(str(tmp_path / "dem.tif"), str(tmp_path / "s.dirt"), line_file=str(tmp_path / "p.kml"))
     to_utm = pyproj.Transformer.from_crs("EPSG:4326", "EPSG:32616", always_xy=True)
     want = [to_utm.transform(a, b) for a, b in ll]
     m = load(r["out"])
     assert r["units"] == "m" and m.site["crs"] == "EPSG:32616" and r["ground_file"].endswith("s-ground.xml")
     assert np.asarray(m.tasks["cut_to_fill"]["along"]) == pytest.approx(np.asarray(want), abs=0.006)
     assert r["length"] == pytest.approx(line.length(want), abs=0.01) and 0.3 <= r["deepest_cut_m"] < 2.0
-    text = (tmp_path / "s.loam").read_text()
+    text = (tmp_path / "s.dirt").read_text()
     assert "bottom 1.2 m wide" in text and "grid     0.5 m" in text and "rise 0.12 m from one cell" in text
 
 
@@ -420,12 +420,12 @@ def test_a_line_becomes_an_agopengps_curve(tmp_path):
     own map: points no more than 1.6 m apart with a straight tail at each end, each heading taken from the
     point's two neighbours, the track heading the mean of the curve's, and A and B at its ends."""
     _field(tmp_path / "eg.xml")
-    r = swale(str(tmp_path / "eg.xml"), str(tmp_path / "sw.loam"), along=CENTRE)
+    r = swale(str(tmp_path / "eg.xml"), str(tmp_path / "sw.dirt"), along=CENTRE)
     f = Frame(FT, 20.0, 34.70, -85.70)
     out = agopengps(str(tmp_path / "aog"), SiteGrid(load(r["out"]), str(tmp_path)), f)
     assert out["curves"] == ["cut_to_fill"]                              # the finishing task shares the line
     tracks = _tracks(tmp_path / "aog" / "TrackLines.txt")
-    assert [(t[0], t[4]) for t in tracks] == [("loam limits", 2), ("loam cut_to_fill", 4)]
+    assert [(t[0], t[4]) for t in tracks] == [("dirtlathe limits", 2), ("dirtlathe cut_to_fill", 4)]
     _, heading, a, b, _, pts = tracks[1]
     e, n = f.local_to_en(*np.array(CENTRE).T)
     assert a == pytest.approx((e[0], n[0]), abs=1e-3) and b == pytest.approx((e[-1], n[-1]), abs=1e-3)

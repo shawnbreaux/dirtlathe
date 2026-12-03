@@ -18,15 +18,15 @@ import time
 
 import pytest
 
-from loam.checker import check, has_errors
-from loam.parser import parse
+from dirtlathe.checker import check, has_errors
+from dirtlathe.parser import parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(ROOT, "examples")
-EXAMPLE = os.path.join(EXAMPLES, "pad_north.loam")
+EXAMPLE = os.path.join(EXAMPLES, "pad_north.dirt")
 
-# The smallest complete Loam program. Tests change one thing in it and look at what the checker says.
-MINI = """loam 0.0.1
+# The smallest complete Dirtlathe program. Tests change one thing in it and look at what the checker says.
+MINI = """dirtlathe 0.0.1
 site s { crs "LOCAL:ft"; units ft; design "d.xml" }
 probe p { kind uav; rate 10 min; accuracy 0.1 ft }
 machine d1 { class dozer; blade 10 ft }
@@ -42,14 +42,14 @@ def read(path: str) -> str:
 
 
 def errors(src: str) -> list[str]:
-    """The checker's error messages for a Loam program given as text."""
+    """The checker's error messages for a Dirtlathe program given as text."""
     _, diags = check(parse(src))
     return [d.msg for d in diags if d.level == "error"]
 
 
 @pytest.fixture(scope="session")
 def example_src() -> str:
-    """The text of the example program, `examples/pad_north.loam`."""
+    """The text of the example program, `examples/pad_north.dirt`."""
     return read(EXAMPLE)
 
 
@@ -66,16 +66,16 @@ MOSQUITTO = shutil.which("mosquitto") or ("/usr/sbin/mosquitto" if os.path.exist
 
 @functools.cache
 def _wire_validator(kind: str):
-    """A validator for one message kind of the published Loam Wire JSON Schema (read once per kind)."""
+    """A validator for one message kind of the published Dirtlathe Wire JSON Schema (read once per kind)."""
     jsonschema = pytest.importorskip("jsonschema")
-    with open(os.path.join(ROOT, "schemas", "wire", "loam-wire-0.0.1.schema.json"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "schemas", "wire", "dirtlathe-wire-0.0.1.schema.json"), encoding="utf-8") as f:
         defs = json.load(f)["$defs"]
     assert kind in defs, f"the Wire schema does not define {kind!r}"
     return jsonschema.Draft202012Validator({"$defs": defs, "$ref": f"#/$defs/{kind}"})
 
 
 def wire_valid(kind: str, payload: dict) -> None:
-    """Check a message against one definition in the published Loam Wire JSON Schema; raises if it does not fit."""
+    """Check a message against one definition in the published Dirtlathe Wire JSON Schema; raises if it does not fit."""
     _wire_validator(kind).validate(payload)
 
 
@@ -130,10 +130,10 @@ def _new(before: tuple, after: tuple) -> list[str]:
 def no_leaks(request):
     """Runs around every test: fail it if it leaves a thread, a child process or an open file behind.
 
-    Earthmoving controllers run for days, so a leak per order is a fault, not a nuisance. Set LOAM_LEAKCHECK=0 to
+    Earthmoving controllers run for days, so a leak per order is a fault, not a nuisance. Set DIRTLATHE_LEAKCHECK=0 to
     switch the check off (for example under a debugger, which opens files of its own).
     """
-    if os.environ.get("LOAM_LEAKCHECK", "1") == "0":
+    if os.environ.get("DIRTLATHE_LEAKCHECK", "1") == "0":
         yield
         return
     gc.collect()

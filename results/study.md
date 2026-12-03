@@ -1,6 +1,6 @@
 # Simulation study: open loop vs closed loop
 
-Program `examples/pad_north.loam`; 50 seeds per mode in A, 25 in B, 10 per level in C.
+Program `examples/pad_north.dirt`; 50 seeds per mode in A, 25 in B, 10 per level in C.
 Values are means with 95 % bootstrap confidence intervals. "In tolerance" is the share of pad cells
 within ±0.1 ft on the *true* ground; "program saw" is the same share on what the program measured
 (closed loop) or predicted (open loop).

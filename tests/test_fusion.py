@@ -1,4 +1,4 @@
-"""People's phones put together with what lidar and cameras see (`loam.tags.account` and what feeds it): the head
+"""People's phones put together with what lidar and cameras see (`dirtlathe.tags.account` and what feeds it): the head
 count, cameras calibrated to the ground, person-sized things in a scan, and the Wi-Fi model learnt on the site.
 """
 import json
@@ -11,15 +11,15 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES, wire_valid
 
-import loam.sensors as sensors
-from loam import wire
-from loam.cli import load, main
-from loam.geo import Frame
-from loam.grid import SiteGrid
-from loam.pointcloud import grid_cloud, standing_objects, write_las
-from loam.runtime.bus import Bus
-from loam.sensors import Area, Camera, Ground, People, load_areas, run_sense
-from loam.tags import FIXTURE_S, SEEN_KEEP_S, Seen, Sighting, Tags, account, wifi_range
+import dirtlathe.sensors as sensors
+from dirtlathe import wire
+from dirtlathe.cli import load, main
+from dirtlathe.geo import Frame
+from dirtlathe.grid import SiteGrid
+from dirtlathe.pointcloud import grid_cloud, standing_objects, write_las
+from dirtlathe.runtime.bus import Bus
+from dirtlathe.sensors import Area, Camera, Ground, People, load_areas, run_sense
+from dirtlathe.tags import FIXTURE_S, SEEN_KEEP_S, Seen, Sighting, Tags, account, wifi_range
 
 FT = 0.3048
 ORIGIN = (34.5712, -85.6790)
@@ -411,8 +411,8 @@ def test_a_scan_gives_the_people_standing_in_it(tmp_path):
 
 
 def test_terrain_publishes_the_objects_of_a_scan(mqtt_broker, tmp_path, capsys):
-    """`loam terrain --objects` sends, beside the terrain message, a sightings picture stamped with the scan's time
-    that `loam sense` reads as it is."""
+    """`dirtlathe terrain --objects` sends, beside the terrain message, a sightings picture stamped with the scan's time
+    that `dirtlathe sense` reads as it is."""
     g = SiteGrid(load(EXAMPLE), EXAMPLES)
     rng = np.random.default_rng(3)
     x, y = rng.uniform(g.x0, g.x1, 300_000), rng.uniform(g.y0, g.y1, 300_000)
@@ -470,7 +470,7 @@ class _Frigate:
 
 
 def test_sense_pins_a_phone_to_the_person_a_camera_sees(mqtt_broker, monkeypatch):
-    """`loam sense` with a calibrated camera and a tags file, over a real broker, on a site where everyone is
+    """`dirtlathe sense` with a calibrated camera and a tags file, over a real broker, on a site where everyone is
     tagged. A phone heard only by Wi-Fi is a circle hundreds of feet wide; when the camera sees one person inside
     it, the detection becomes that person's place, a few feet wide, under the person's name; a second person
     nobody can name gets a circle of their own; when the camera sees nobody the circle is wide again; and a

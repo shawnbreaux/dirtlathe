@@ -1,4 +1,4 @@
-"""loam plan, the world physics, the controller and the monitor.
+"""dirtlathe plan, the world physics, the controller and the monitor.
 
 The loopback test runs the real controller against the real world physics in one
 process (no broker), so it is deterministic and fast. The MQTT test starts a
@@ -18,20 +18,20 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES, wire_valid
 
-from loam import wire
-from loam.cli import load, main
-from loam.landxml import grid_tin, tin_boundary, write_tin
-from loam.plan import pick_surfaces, plan, simplify
-from loam.sim import Events, Sim
+from dirtlathe import wire
+from dirtlathe.cli import load, main
+from dirtlathe.landxml import grid_tin, tin_boundary, write_tin
+from dirtlathe.plan import pick_surfaces, plan, simplify
+from dirtlathe.sim import Events, Sim
 
 pytest.importorskip("paho.mqtt")
-from loam.monitor import Frames, replay_html
-from loam.runtime.bus import Bus, Clock
-from loam.runtime.controller import Controller
-from loam.runtime.world import World
+from dirtlathe.monitor import Frames, replay_html
+from dirtlathe.runtime.bus import Bus, Clock
+from dirtlathe.runtime.controller import Controller
+from dirtlathe.runtime.world import World
 
 
-# -- loam plan ------------------------------------------------------------------------------
+# -- dirtlathe plan ------------------------------------------------------------------------------
 def _project(path, design_offset=0.0, eg_margin=10.0, names=("EG", "FG")):
     """One LandXML with an existing surface and a smaller design surface, as Civil 3D exports them."""
     xs, ys = np.arange(-eg_margin, 60 + eg_margin + 1, 2.0), np.arange(-eg_margin, 40 + eg_margin + 1, 2.0)
@@ -52,18 +52,18 @@ def _project(path, design_offset=0.0, eg_margin=10.0, names=("EG", "FG")):
 
 
 def test_plan_writes_a_checked_program(tmp_path):
-    """`loam plan` turns a LandXML with an existing and a design surface into a Loam program that checks clean and,
-    simulated, finishes the job within tolerance.
+    """`dirtlathe plan` turns a LandXML with an existing and a design surface into a Dirtlathe program that checks clean
+    and, simulated, finishes the job within tolerance.
     """
     _project(tmp_path / "job.xml")
-    r = plan(str(tmp_path / "job.xml"), str(tmp_path / "job.loam"))
+    r = plan(str(tmp_path / "job.xml"), str(tmp_path / "job.dirt"))
     assert r["design"] == "FG" and r["existing"] == "EG" and r["units"] == "ft"
-    m = load(str(tmp_path / "job.loam"))
+    m = load(str(tmp_path / "job.dirt"))
     assert set(m.tasks) == {"cut_to_fill", "top_up", "compact", "finish_grade"}
     assert len(m.site["boundary"]["polygon"]) == 4                     # the design's edge, simplified
     assert m.zones["cut_area"]["area"]["where"] is not None
-    text = (tmp_path / "job.loam").read_text()
-    assert "CHECK:" in text and "loam 0.0.2" in text
+    text = (tmp_path / "job.dirt").read_text()
+    assert "CHECK:" in text and "dirtlathe 0.0.2" in text
     s = Sim(m, str(tmp_path), events=Events.none(), log=lambda x: None)
     rep = s.run()
     assert rep["finished"] and rep["true_ground"]["within_tolerance_pct"] >= 95
@@ -74,20 +74,20 @@ def test_plan_fleet_names_and_errors(tmp_path, capsys):
     unclear or impossible inputs are refused with a reason.
     """
     _project(tmp_path / "job.xml", names=("Existing Ground", "Proposed Grade"))
-    (tmp_path / "fleet.loam").write_text(
+    (tmp_path / "fleet.dirt").write_text(
         "probe drone { kind tethered_uav; sensor lidar; rate 5 min; accuracy 0.05 ft; coverage site }\n"
         "machine d6 { class dozer; blade 13 ft; max_speed 3 mph }\n"
         "machine cs { class roller; drum 7 ft; max_speed 4 mph }\n")
-    main(["plan", str(tmp_path / "job.xml"), "-o", str(tmp_path / "a.loam"), "--fleet", str(tmp_path / "fleet.loam"),
+    main(["plan", str(tmp_path / "job.xml"), "-o", str(tmp_path / "a.dirt"), "--fleet", str(tmp_path / "fleet.dirt"),
           "--tolerance", "0.05 ft", "--json"])
     r = json.loads(capsys.readouterr().out)
     assert r["check"] == "ok" and r["design"] == "Proposed Grade"
-    assert "rule drone_stale" in (tmp_path / "a.loam").read_text()
+    assert "rule drone_stale" in (tmp_path / "a.dirt").read_text()
     with pytest.raises(ValueError, match="cannot tell"):
         pick_surfaces(["Surface 1", "Surface 2"], None, None)
     _project(tmp_path / "small.xml", eg_margin=-10.0)                   # existing smaller than design
     with pytest.raises(SystemExit):
-        main(["plan", str(tmp_path / "small.xml"), "-o", str(tmp_path / "b.loam")])
+        main(["plan", str(tmp_path / "small.xml"), "-o", str(tmp_path / "b.dirt")])
     assert "uncovered" in capsys.readouterr().err
 
 
@@ -178,7 +178,7 @@ def loopback(path, base, pass_min=3.0, scan_lag=0.0, max_min=1500.0):
     work: dict = {}
     scans: list = []                                              # taken, not yet delivered: (time, heights)
     for n in c.machines:
-        c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+        c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
     done = False
     while c.t < max_min and not done:
         for topic, msg in bus.out:
@@ -190,18 +190,19 @@ def loopback(path, base, pass_min=3.0, scan_lag=0.0, max_min=1500.0):
             if n in work and c.t >= work[n][1]:
                 o, ft = work.pop(n)
                 w.apply(o)
-                c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, seq, o["orderId"], 0, 0, 0, False, 1.0,
+                c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, seq, o["orderId"], 0, 0, 0, False, 1.0,
                                                              ts=clock.ts(ft)))
             else:
                 oid = work[n][0]["orderId"] if n in work else None
-                c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, seq, oid, 0, 0, 0, False, 0.5, ts=clock.ts(c.t)))
+                c.handle(f"dirtlathe/v0/s/{n}/state",
+                         wire.state("s", n, seq, oid, 0, 0, 0, False, 0.5, ts=clock.ts(c.t)))
             c.mstate[n]["seen"] = time.time()
         if c.t - last_scan >= rate:
             last_scan = c.t
             scans.append((c.t, w.z + rng.normal(0, sigma, w.z.shape)))
         while scans and c.t >= scans[0][0] + scan_lag:
             taken, z = scans.pop(0)
-            c.handle("loam/v0/s/terrain", wire.terrain("s", "p", seq, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+            c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", seq, (c.x0, c.y0), c.cell, (c.ny, c.nx),
                                                        data=wire.encode_heights(z), ts=clock.ts(taken)))
         done = c.step()
         c.t += 0.25
@@ -256,8 +257,8 @@ def test_idle_while_a_task_is_paused_is_not_a_stall():
     c.done_at.update(strip_A=5.0)
     c.rain = 1.0                                                  # the example pauses compact_C in the rain
     for n in c.machines:
-        c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
-        c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0 + 600))
+        c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+        c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0 + 600))
         c.mstate[n]["seen"] = time.time()
     del logs[:]
     for k in range(3):                                            # three surveys go by
@@ -294,7 +295,7 @@ def test_a_new_phase_is_planned_from_a_survey_that_shows_the_last_pass():
         """One planning step with every machine reporting in, idle."""
         for n in c.machines:
             c.machines[n].busy_until = 0.0
-            c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 9, None, 0, 0, 0, False, 0, ts=c.clock.ts(c.t)))
+            c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 9, None, 0, 0, 0, False, 0, ts=c.clock.ts(c.t)))
             c.mstate[n]["seen"] = time.time()
         c.step()
 
@@ -336,13 +337,13 @@ def test_finishing_never_takes_the_simulated_blade_past_design():
 def test_controller_withdraws_a_pass_the_machine_cannot_run():
     """`orderFailed` withdraws the pass at once (not after 30 minutes), and the machine, which is safe and
     idle again, gets its next order only after a short cooldown, so a failing order cannot spin."""
-    from loam.runtime.controller import ORDER_RETRY_MIN
+    from dirtlathe.runtime.controller import ORDER_RETRY_MIN
     m = load(EXAMPLE)
     c = Controller(m, EXAMPLES, _FakeBus(), Clock(0, 60, 1796108400.0), log=lambda x: None)
     for n in c.machines:
-        c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
-        c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
-    c.handle("loam/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+        c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+        c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
+    c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
                                                data=wire.encode_heights(c.z), ts=1796108400.0))
     c.t = 0.1
     c.step()
@@ -350,12 +351,12 @@ def test_controller_withdraws_a_pass_the_machine_cannot_run():
     oid, before = c.order_of[n], c.plan_dz.copy()
     other = wire.state("s", n, 2, "someone-elses", 0, 0, 0, False, 0.1, "stopped",
                        [wire.error("orderFailed", "vehicleNavFailed")], ts=1796108406.0)
-    c.handle(f"loam/v0/s/{n}/state", other)
+    c.handle(f"dirtlathe/v0/s/{n}/state", other)
     assert n in c.inflight                                        # not about this pass
-    c.handle(f"loam/v0/s/{n}/state", {**other, "orderId": oid})
+    c.handle(f"dirtlathe/v0/s/{n}/state", {**other, "orderId": oid})
     assert n not in c.inflight and c.abandoned == 1
     assert np.abs(c.plan_dz).sum() < np.abs(before).sum()
-    c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 3, None, 0, 0, 0, False, 0, ts=1796108407.0))
+    c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 3, None, 0, 0, 0, False, 0, ts=1796108407.0))
     c.t = 0.2
     assert not c.machine_ready(n)                                 # safe and idle, but cooling down
     c.step()
@@ -373,16 +374,16 @@ def test_a_restarted_controller_does_not_reuse_order_ids(monkeypatch):
     that had already done "strip_A-1" would report the restarted controller's "strip_A-1" finished without doing
     it. (Found by restarting the controller in the middle of a simulated job: the world ignored 56 passes.)
     """
-    import loam.runtime.controller as rc
+    import dirtlathe.runtime.controller as rc
     ids = []
     for start in (1796108400.0, 1796108460.0):                    # the second run starts a minute later
         monkeypatch.setattr(rc.time, "time", lambda start=start: start)
         bus = _FakeBus()
         c = Controller(load(EXAMPLE), EXAMPLES, bus, Clock(0, 60, 1796108400.0), log=lambda x: None)
         for n in c.machines:
-            c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
-            c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
-        c.handle("loam/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+            c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+            c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
+        c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
                                                    data=wire.encode_heights(c.z), ts=1796108400.0))
         c.t = 0.1
         c.step()
@@ -399,22 +400,22 @@ def test_controller_withdraws_a_pass_from_a_lost_machine():
     m = load(EXAMPLE)
     c = Controller(m, EXAMPLES, _FakeBus(), Clock(0, 60, 1796108400.0), log=lambda x: None)
     for n in c.machines:
-        c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
-        c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
-    c.handle("loam/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+        c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+        c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
+    c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
                                                data=wire.encode_heights(c.z), ts=1796108400.0))
     c.t = 0.1
     c.step()
     assert c.inflight
     n = next(iter(c.inflight))
     before = c.plan_dz.copy()
-    c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "connectionBroken"})
+    c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "connectionBroken"})
     assert n not in c.inflight and c.abandoned == 1
     assert np.abs(c.plan_dz).sum() < np.abs(before).sum()
     assert not c.machine_ready(n)
-    c.handle("loam/v0/s/estop", {"pressed": True})
+    c.handle("dirtlathe/v0/s/estop", {"pressed": True})
     assert c.apply_rules()["stop"]
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam", 1, "person", c.mstate["dz2"]["x"] + 10, 0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam", 1, "person", c.mstate["dz2"]["x"] + 10, 0))
     assert c.proximity("person", "machine") == pytest.approx(10 * 0.3048)
 
 
@@ -426,12 +427,14 @@ def test_monitor_frames_and_replay_page(tmp_path):
     fr = Frames(m, EXAMPLES)
     s = Sim(m, EXAMPLES, events=Events.none(), log=lambda x: None)
     z = s.z
-    assert fr.feed("loam/v0/pad_north/terrain", wire.terrain("pad_north", "p", 1, (0, 0), 1, z.shape,
+    assert fr.feed("dirtlathe/v0/pad_north/terrain", wire.terrain("pad_north", "p", 1, (0, 0), 1, z.shape,
                                                             data=wire.encode_heights(z), ts=1796108400)) == "map"
-    fr.feed("loam/v0/pad_north/dz1/state", wire.state("pad_north", "dz1", 2, "a-1", 5, 5, 0, True, 0.5, ts=1796108460))
-    fr.feed("loam/v0/pad_north/status", wire.status("pad_north", 3, {"tasks": {"strip_A": {"done": 3.0, "passes": 9}},
-                                                                     "rules": ["rain"], "replans": 1}, 1796108470))
-    fr.feed("loam/v0/pad_north/estop", {"pressed": True, "timestamp": "2026-12-01T07:02:00Z"})
+    fr.feed("dirtlathe/v0/pad_north/dz1/state",
+            wire.state("pad_north", "dz1", 2, "a-1", 5, 5, 0, True, 0.5, ts=1796108460))
+    fr.feed("dirtlathe/v0/pad_north/status",
+            wire.status("pad_north", 3, {"tasks": {"strip_A": {"done": 3.0, "passes": 9}},
+                                         "rules": ["rain"], "replans": 1}, 1796108470))
+    fr.feed("dirtlathe/v0/pad_north/estop", {"pressed": True, "timestamp": "2026-12-01T07:02:00Z"})
     f = fr.frame(full=True)
     assert f["map"] and f["machines"]["dz1"]["progress"] == 0.5 and f["estop"]
     assert [e["text"] for e in f["events"]][:2] == ["SITE E-STOP pressed", "replan #1"]
@@ -439,7 +442,7 @@ def test_monitor_frames_and_replay_page(tmp_path):
     rec.write_text(json.dumps({"site": fr.site_info}) + "\n" + json.dumps(f) + "\n" + json.dumps(fr.frame()) + "\n")
     r = replay_html(str(rec), str(tmp_path / "replay.html"))
     html = (tmp_path / "replay.html").read_text()
-    assert r["frames"] == 2 and r["maps"] == 1 and '"site":"pad_north"' in html and "/*LOAM_DATA*/" not in html
+    assert r["frames"] == 2 and r["maps"] == 1 and '"site":"pad_north"' in html and "/*DIRTLATHE_DATA*/" not in html
 
 
 def test_monitor_prometheus_metrics():
@@ -450,12 +453,12 @@ def test_monitor_prometheus_metrics():
     fr = Frames(m, EXAMPLES)
     design = fr.design.copy()
     z = design + np.where(np.arange(design.shape[1]) % 4 == 0, 0.5, 0.01)      # a quarter of columns out
-    fr.feed("loam/v0/pad_north/terrain", wire.terrain("pad_north", "p", 1, (0, 0), 1, z.shape,
+    fr.feed("dirtlathe/v0/pad_north/terrain", wire.terrain("pad_north", "p", 1, (0, 0), 1, z.shape,
                                                       data=wire.encode_heights(z), ts=1796108400))
     st = wire.state("pad_north", 'dz"1', 2, "a-1", 5, 5, 0, True, 0.25, "stopped", ts=1796108460)
     st["stopLatencyS"] = 0.004
-    fr.feed('loam/v0/pad_north/dz"1/state', st)
-    fr.feed("loam/v0/pad_north/status", wire.status("pad_north", 3, {"t": 42.0, "tasks": {"strip_A": {
+    fr.feed('dirtlathe/v0/pad_north/dz"1/state', st)
+    fr.feed("dirtlathe/v0/pad_north/status", wire.status("pad_north", 3, {"t": 42.0, "tasks": {"strip_A": {
         "done": None, "passes": 9}}, "surveys": 4, "replans": 1, "probe_age_min": 3.5}, 1796108470))
     text = fr.metrics()
     pc = pytest.importorskip("prometheus_client.parser")
@@ -465,15 +468,15 @@ def test_monitor_prometheus_metrics():
     def get(name, **lab):
         """One sample's value, by metric name and labels."""
         return val[(name, tuple(sorted({"site": "pad_north", **lab}.items())))]
-    assert get("loam_machine_progress", machine='dz"1') == 0.25               # label escaping round-trips
-    assert get("loam_machine_safety", machine='dz"1', state="stopped") == 1
-    assert get("loam_machine_stop_latency_seconds", machine='dz"1') == 0.004
-    assert get("loam_task_passes_total", task="strip_A") == 9 and get("loam_task_done", task="strip_A") == 0
-    assert get("loam_site_minutes") == 42 and get("loam_probe_age_minutes") == 3.5
+    assert get("dirtlathe_machine_progress", machine='dz"1') == 0.25               # label escaping round-trips
+    assert get("dirtlathe_machine_safety", machine='dz"1', state="stopped") == 1
+    assert get("dirtlathe_machine_stop_latency_seconds", machine='dz"1') == 0.004
+    assert get("dirtlathe_task_passes_total", task="strip_A") == 9 and get("dirtlathe_task_done", task="strip_A") == 0
+    assert get("dirtlathe_site_minutes") == 42 and get("dirtlathe_probe_age_minutes") == 3.5
     ok = np.isfinite(z - design)
     expect = float(np.mean(np.abs((z - design)[ok]) <= fr.tol))
-    assert 0.7 < expect < 0.8 and get("loam_terrain_within_tolerance_ratio") == pytest.approx(expect, rel=1e-5)
-    assert fams["loam_messages"].type == "counter" and get("loam_messages_total") == 3
+    assert 0.7 < expect < 0.8 and get("dirtlathe_terrain_within_tolerance_ratio") == pytest.approx(expect, rel=1e-5)
+    assert fams["dirtlathe_messages"].type == "counter" and get("dirtlathe_messages_total") == 3
 
 
 # -- the real thing: a broker and one process per role ------------------------------------------------
@@ -511,12 +514,12 @@ def test_site_over_mqtt_with_faults(tmp_path):
     listen = None
     try:
         time.sleep(0.5)
-        listen = Bus(b, "wire-check").start(["loam/v0/#"])
-        site = subprocess.Popen([sys.executable, "-m", "loam.cli", "simulate-site", EXAMPLE, "--broker", b,
+        listen = Bus(b, "wire-check").start(["dirtlathe/v0/#"])
+        site = subprocess.Popen([sys.executable, "-m", "dirtlathe.cli", "simulate-site", EXAMPLE, "--broker", b,
                                  "--speed", "300", "--faults", str(tmp_path / "faults.json"), "--quiet"],
                                 stdout=subprocess.PIPE, text=True)
         time.sleep(1.0)
-        ctl = subprocess.run([sys.executable, "-m", "loam.cli", "run", EXAMPLE, "--broker", b, "--json"],
+        ctl = subprocess.run([sys.executable, "-m", "dirtlathe.cli", "run", EXAMPLE, "--broker", b, "--json"],
                              capture_output=True, text=True, timeout=600)
         out, _ = site.communicate(timeout=120)
         sent = listen.drain(0.5)
@@ -554,7 +557,7 @@ def test_machine_is_back_online_after_the_broker_restarts():
     When it reconnects it must say `online` again, or the controller never gives it another order; and whoever was
     listening must be subscribed again without being told.
     """
-    from loam.runtime.machine import MachineSim
+    from dirtlathe.runtime.machine import MachineSim
     exe, port = shutil.which("mosquitto") or "/usr/sbin/mosquitto", _free_port()
 
     def start():
@@ -602,8 +605,8 @@ def test_physics_dozer_follows_its_path():
     stays within 3 ft of the line and does not tip.
     """
     pytest.importorskip("pybullet")
-    from loam.grid import SiteGrid
-    from loam.runtime.physics import Body, follow
+    from dirtlathe.grid import SiteGrid
+    from dirtlathe.runtime.physics import Body, follow
     m = load(EXAMPLE)
     g = SiteGrid(m, EXAMPLES)
     _, z = g.design_and_existing()

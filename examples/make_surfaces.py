@@ -1,5 +1,5 @@
 """Generate the example design (FG) and existing-ground (EG) LandXML surfaces
-used by pad_north.loam. Coordinates are site-local feet.
+used by pad_north.dirt. Coordinates are site-local feet.
 
     python examples/make_surfaces.py
 """
@@ -9,7 +9,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from loam.landxml import write_grid_tin
+from dirtlathe.landxml import write_grid_tin
 
 here = os.path.dirname(os.path.abspath(__file__))
 xs = np.arange(-20, 181, 10.0)  # 10 ft TIN spacing, a 20 ft apron around the pad

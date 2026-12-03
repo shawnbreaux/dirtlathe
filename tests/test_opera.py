@@ -1,13 +1,13 @@
-"""OPERA (PWRI's ROS 2 earthwork platform) machines driven through Loam Wire.
+"""OPERA (PWRI's ROS 2 earthwork platform) machines driven through Dirtlathe Wire.
 
 These tests start real ROS 2 graphs:
 
 * the ZX200 arm on ros2_control mock hardware with a JointTrajectoryController;
 * Nav2 (planner, Regulated Pure Pursuit, behavior-tree navigator) driving a kinematic IC120.
 
-They are skipped unless LOAM_ROS_RUN gives the command prefix that runs a program
+They are skipped unless DIRTLATHE_ROS_RUN gives the command prefix that runs a program
 inside a ROS 2 Jazzy environment (e.g. "micromamba run -n ros"), and
-LOAM_OPERA_WS points at a built workspace holding zx200_description and
+DIRTLATHE_OPERA_WS points at a built workspace holding zx200_description and
 com3_msgs from github.com/pwri-opera.
 """
 import json
@@ -21,23 +21,23 @@ import time
 import numpy as np
 import pytest
 
-from loam import wire
-from loam.checker import check, has_errors
-from loam.grid import SiteGrid, polygon_mask
-from loam.landxml import write_grid_tin
-from loam.parser import parse
+from dirtlathe import wire
+from dirtlathe.checker import check, has_errors
+from dirtlathe.grid import SiteGrid, polygon_mask
+from dirtlathe.landxml import write_grid_tin
+from dirtlathe.parser import parse
 
 pytest.importorskip("paho.mqtt")
 from test_bridges import Controller
 
-from loam.runtime.opera import Chain
+from dirtlathe.runtime.opera import Chain
 
 # How to run a program inside ROS 2, and where the built OPERA workspace is. Both come from the environment.
-RUN = shlex.split(os.environ.get("LOAM_ROS_RUN", ""))
-WS = os.environ.get("LOAM_OPERA_WS", "")
+RUN = shlex.split(os.environ.get("DIRTLATHE_ROS_RUN", ""))
+WS = os.environ.get("DIRTLATHE_OPERA_WS", "")
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-need_ros = pytest.mark.skipif(not RUN or not os.path.isdir(WS), reason="needs LOAM_ROS_RUN and LOAM_OPERA_WS")
+need_ros = pytest.mark.skipif(not RUN or not os.path.isdir(WS), reason="needs DIRTLATHE_ROS_RUN and DIRTLATHE_OPERA_WS")
 FT = 0.3048
 
 
@@ -99,7 +99,7 @@ def design(x, y):
 
 
 # The site program; each test fills in the size and the pit's corners.
-SRC = """loam 0.0.2
+SRC = """dirtlathe 0.0.2
 site yard {{ crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) ({w}, {w}); grid 1 ft }}
 probe p {{ kind static; sensor lidar; rate 5 min; accuracy 0.05 ft }}
 machine ex1 {{ class excavator; bucket 1.2 yd3 }}
@@ -120,7 +120,7 @@ def site(tmp_path):
     gx, gy = np.meshgrid(xs, ys)
     write_grid_tin(str(tmp_path / "d.xml"), "FG", xs, ys, design(gx, gy), "ft")
     src = SRC.format(w=w, x1=win[0], y1=win[1], x2=win[2], y2=win[3])
-    (tmp_path / "s.loam").write_text(src)
+    (tmp_path / "s.dirt").write_text(src)
     m, d = check(parse(src))
     assert not has_errors(d), [x.msg for x in d]
     return m, tmp_path, win
@@ -160,7 +160,7 @@ def test_zx200_cuts_to_the_design_surface(site, mqtt_broker):
     ctl = Controller(mqtt_broker, "yard", "ex1")
     try:
         wait_for(str(tmp / "rig.log"), "RIG READY", 120)
-        bridge = ros(f"python -m loam.cli opera {tmp}/s.loam --machine ex1 --namespace zx200 --kind excavator "
+        bridge = ros(f"python -m dirtlathe.cli opera {tmp}/s.dirt --machine ex1 --namespace zx200 --kind excavator "
                      f"--broker {mqtt_broker}", log=tmp / "bridge.log")
         ctl.wait(lambda s: s["safetyState"] == "ok", timeout=60)
         # the survey: 1 ft of material on the window, design elsewhere
@@ -245,8 +245,8 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
     ctl = Controller(mqtt_broker, "yard", "dt1")
     try:
         wait_for(str(tmp / "rig.log"), "SIM UP", 120)       # Nav2 is still coming up: the bridge must wait for it
-        bridge = ros(f"python -m loam.cli opera {tmp}/s.loam --machine dt1 --namespace ic120 --kind carrier --dump "
-                     f"--broker {mqtt_broker}", log=tmp / "bridge.log")
+        bridge = ros(f"python -m dirtlathe.cli opera {tmp}/s.dirt --machine dt1 --namespace ic120 --kind carrier "
+                     f"--dump --broker {mqtt_broker}", log=tmp / "bridge.log")
         first = ctl.wait(lambda s: s["safetyState"] == "ok", timeout=60)
         assert math.hypot(first["pose"]["x"] - 5 / FT, first["pose"]["y"] - 10 / FT) < 0.1
         # 1: through a work window, to the deposit (dump there), and back; at most 0.8 m/s
@@ -284,7 +284,7 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
         if bridge is not None:
             stop(bridge)
         stop(rig)
-    # how closely Nav2 drove Loam's path for order 1, and its speed
+    # how closely Nav2 drove Dirtlathe's path for order 1, and its speed
     poses = jsonl(tmp / "rig" / "poses.jsonl")
     t_dump = dumps[0]["t"]
     seg = [p for p in poses if p["t"] < t_dump]
@@ -310,7 +310,7 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
 @pytest.mark.slow
 def test_ic120_stops_for_an_obstacle_and_says_why(site, mqtt_broker):
     """Nav2's Collision Monitor, the machine's own protective layer, stops the carrier for an obstacle in its path
-    whatever Loam has ordered, and `loam opera` reports why.
+    whatever Dirtlathe has ordered, and `dirtlathe opera` reports why.
 
     A simulated laser scanner sees something 2.5 m ahead in mid-drive. The carrier must stand still, be reported
     as stopped with `vehicleObstacle` (a warning: it clears by itself), carry on once the way is clear, and
@@ -324,7 +324,7 @@ def test_ic120_stops_for_an_obstacle_and_says_why(site, mqtt_broker):
     obstacle = tmp / "rig" / "obstacle"
     try:
         wait_for(str(tmp / "rig.log"), "SIM UP", 120)
-        bridge = ros(f"python -m loam.cli opera {tmp}/s.loam --machine dt1 --namespace ic120 --kind carrier "
+        bridge = ros(f"python -m dirtlathe.cli opera {tmp}/s.dirt --machine dt1 --namespace ic120 --kind carrier "
                      f"--broker {mqtt_broker}", log=tmp / "bridge.log")
         ctl.wait(lambda s: s["safetyState"] == "ok", timeout=60)
         line = [[30, 25], [70, 25], [70, 35], [30, 35]]                       # ft; work line y = 30 ft, x 30 to 70

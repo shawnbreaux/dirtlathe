@@ -7,7 +7,7 @@
     odom_frame_id: odom
     cmd_vel_in_topic: cmd_vel_nav
     cmd_vel_out_topic: cmd_vel
-    state_topic: collision_monitor_state      # off by default; `loam opera` reads it to report the stop
+    state_topic: collision_monitor_state      # off by default; `dirtlathe opera` reads it to report the stop
     transform_tolerance: 0.5
     source_timeout: 2.0
     stop_pub_timeout: 2.0

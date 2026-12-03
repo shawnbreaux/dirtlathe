@@ -5,7 +5,7 @@
 * message order survives waiting for the clock; a failed broker connection leaves nothing behind
 * MAVLink: the whole protocol path against a fake ArduPilot written with pymavlink
 * OPERA: kinematics, frames, carrier step planning and excavator planning without ROS
-* the monitor shuts down with live connections open; `loam resume`
+* the monitor shuts down with live connections open; `dirtlathe resume`
 """
 import json
 import math
@@ -19,15 +19,15 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES
 
-from loam import wire
-from loam.checker import check, has_errors
-from loam.cli import load, main
-from loam.geo import Frame
-from loam.parser import parse
+from dirtlathe import wire
+from dirtlathe.checker import check, has_errors
+from dirtlathe.cli import load, main
+from dirtlathe.geo import Frame
+from dirtlathe.parser import parse
 
 pytest.importorskip("paho.mqtt")
-from loam.runtime.bus import Bus, tolerant, wait_clock
-from loam.runtime.machine import MachineSim
+from dirtlathe.runtime.bus import Bus, tolerant, wait_clock
+from dirtlathe.runtime.machine import MachineSim
 
 
 def free_port() -> int:
@@ -85,12 +85,12 @@ def test_malformed_messages_are_skipped(capsys):
     """
     ms = machine()
     for kind, msg in (("estop", {}), ("instantAction", {"act": "stop"}), ("safety", {"command": None})):
-        with tolerant(f"loam/v0/s/{kind}"):
+        with tolerant(f"dirtlathe/v0/s/{kind}"):
             ms.control(kind, msg)
-    with tolerant("loam/v0/s/x"):
+    with tolerant("dirtlathe/v0/s/x"):
         {}["orderId"]
     err = capsys.readouterr().err
-    assert err.count("ignored a malformed message") == 3 and "loam/v0/s/estop" in err
+    assert err.count("ignored a malformed message") == 3 and "dirtlathe/v0/s/estop" in err
     with pytest.raises(RuntimeError), tolerant("t"):        # only message errors are swallowed
         raise RuntimeError("not a message error")
 
@@ -235,9 +235,9 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
     pytest.importorskip("pymavlink")
     from test_bridges import SRC, Controller
 
-    from loam.checker import check
-    from loam.parser import parse
-    from loam.runtime.mavlink import run_mavlink
+    from dirtlathe.checker import check
+    from dirtlathe.parser import parse
+    from dirtlathe.runtime.mavlink import run_mavlink
     model, _ = check(parse(SRC))
     lat0, lon0 = 34.4459, -85.7197
     frame = Frame(0.3048, 0.0, lat0, lon0)
@@ -303,7 +303,7 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         rover.join(5)
 
 
-FENCED = """loam 0.0.2
+FENCED = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
 probe p { kind tethered_uav; rate 5 min; accuracy 0.05 ft; coverage site; stale_after 15 min }
 machine dz1 { class dozer; blade 10 ft; max_speed 3 mph }
@@ -318,7 +318,7 @@ def test_offset_polygon():
     """A polygon grows by the same distance on every side, whichever way its corners are listed, including at an
     inside corner; a negative distance shrinks it.
     """
-    from loam.geo import offset_polygon
+    from dirtlathe.geo import offset_polygon
     square = [(0, 0), (10, 0), (10, 10), (0, 10)]
     grown = [(-2, -2), (12, -2), (12, 12), (-2, 12)]
     close = np.testing.assert_allclose
@@ -334,8 +334,8 @@ def test_site_limits_become_vehicle_fences():
     outside it), grown by a margin; each exclusion zone, grown by its buffer, is an exclusion fence. Converted
     back from latitude and longitude the corners are where the program put them. No areas, no fence.
     """
-    from loam.geo import convex_hull
-    from loam.runtime.mavlink import CMD_FENCE_INSIDE, CMD_FENCE_OUTSIDE, fence_items
+    from dirtlathe.geo import convex_hull
+    from dirtlathe.runtime.mavlink import CMD_FENCE_INSIDE, CMD_FENCE_OUTSIDE, fence_items
     model, diags = check(parse(FENCED))
     assert not has_errors(diags)
     frame = Frame(0.3048, 30.0, 34.4459, -85.7197)                                        # a site turned 30 degrees
@@ -365,7 +365,7 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
     sends a heartbeat every second, and reports a fence breach as a fault. Older parameter names are found; a
     vehicle that will not be set up is refused, with the link closed.
     """
-    from loam.runtime.mavlink import VEHICLE_SETUP, Vehicle, fence_items
+    from dirtlathe.runtime.mavlink import VEHICLE_SETUP, Vehicle, fence_items
     model, _ = check(parse(FENCED))
     lat0, lon0 = 34.4459, -85.7197
     frame = Frame(0.3048, 0.0, lat0, lon0)
@@ -417,7 +417,7 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
 def test_mavlink_no_vehicle_closes_the_link():
     """If no vehicle answers, the bridge says so and leaves no socket open."""
     pytest.importorskip("pymavlink")
-    from loam.runtime.mavlink import Vehicle
+    from dirtlathe.runtime.mavlink import Vehicle
     with pytest.raises(ValueError, match="no MAVLink heartbeat"):
         Vehicle(f"udpin:127.0.0.1:{free_port()}", Frame(1.0), timeout=0.5)
     # the leak check (conftest) fails this test if the UDP socket was left open
@@ -445,7 +445,7 @@ def test_urdf_kinematics_and_ik():
     """The arm's geometry is read from a URDF; the solver puts the bucket tip on reachable targets within the joint
     limits and returns None for one out of reach.
     """
-    from loam.runtime.opera import Chain, ExcavatorIK
+    from dirtlathe.runtime.opera import Chain, ExcavatorIK
     c = Chain(ARM, tip="tip")
     assert c.moving == ["swing_joint", "boom_joint", "arm_joint", "bucket_joint"]
     np.testing.assert_allclose(c.tip({"boom_joint": -0.6}), [0.5 + 9.0, 0, 1.5], atol=1e-9)   # arm level
@@ -464,7 +464,7 @@ def test_urdf_kinematics_and_ik():
 
 def test_map_frame_round_trip():
     """Site to map and back gives the same point, and distances scale by the unit (feet to metres)."""
-    from loam.runtime.opera import MapFrame
+    from dirtlathe.runtime.opera import MapFrame
     f = MapFrame(0.3048, (100.0, -50.0, 12.0), 30.0)
     p = f.to_map(10.0, 20.0, 5.0)
     np.testing.assert_allclose(f.to_site(p), [10.0, 20.0, 5.0], atol=1e-12)
@@ -482,7 +482,7 @@ def test_carrier_splits_work_lines_travel_and_dump():
     """A carrier's order becomes travel, a work line inside the window, a haul that ends with a dump, and the return.
     Back-and-forth roller passes are all work lines.
     """
-    from loam.runtime.opera import Carrier, MapFrame
+    from dirtlathe.runtime.opera import Carrier, MapFrame
     f = MapFrame(1.0)
     c = bare(Carrier, frame=f, dumper=object(), goal=None, lock=threading.Lock(), state="idle")
     win = [[60, 25], [100, 25], [100, 35], [60, 35]]
@@ -506,8 +506,8 @@ def test_excavator_plan_follows_the_target_and_never_goes_below_design(tmp_path)
     """The planned bucket-tip points lie on the target surface (checked by forward kinematics, to a millimetre), the
     target is never below design, and a relative target without a survey is refused.
     """
-    from loam.grid import SiteGrid
-    from loam.runtime.opera import Chain, Excavator, ExcavatorIK, MapFrame
+    from dirtlathe.grid import SiteGrid
+    from dirtlathe.runtime.opera import Chain, Excavator, ExcavatorIK, MapFrame
     m = load(EXAMPLE)
     g = SiteGrid(m, EXAMPLES)
     design = g.surface(m.site["design"], allow_gaps=True)
@@ -537,7 +537,7 @@ def test_excavator_plan_follows_the_target_and_never_goes_below_design(tmp_path)
 # -- monitor and resume ----------------------------------------------------------------------------------------
 def test_monitor_serves_and_shuts_down_with_a_live_connection(mqtt_broker):
     """The dashboard serves metrics and a live stream, and still shuts down cleanly while a browser is connected."""
-    from loam import monitor
+    from dirtlathe import monitor
     m = load(EXAMPLE)
     port = free_port()
     t = threading.Thread(target=monitor.serve, args=(m, EXAMPLES, mqtt_broker, port, None, "127.0.0.1"))
@@ -547,7 +547,7 @@ def test_monitor_serves_and_shuts_down_with_a_live_connection(mqtt_broker):
         for _ in range(50):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=2) as r:
-                    assert "loam_messages_total" in r.read().decode()
+                    assert "dirtlathe_messages_total" in r.read().decode()
                 break
             except OSError:
                 time.sleep(0.1)
@@ -565,17 +565,17 @@ def test_monitor_serves_and_shuts_down_with_a_live_connection(mqtt_broker):
 
 
 def test_resume_command(mqtt_broker, capsys):
-    """`loam resume` sends the site-wide resume, or one machine's, with the reason given; an unknown machine is an
+    """`dirtlathe resume` sends the site-wide resume, or one machine's, with the reason given; an unknown machine is an
     error.
     """
     m = load(EXAMPLE)
     site, name = m.site["name"], next(iter(m.machines))
-    sub = Bus(mqtt_broker, "resume-test").start([f"loam/v0/{site}/#"])
+    sub = Bus(mqtt_broker, "resume-test").start([f"dirtlathe/v0/{site}/#"])
     try:
         main(["resume", EXAMPLE, "--broker", mqtt_broker, "--json"])
         main(["resume", EXAMPLE, "--broker", mqtt_broker, "--machine", name, "--reason", "checked", "--json"])
         got = sub.drain(1.0)
-        assert (f"loam/v0/{site}/safety", "resume") in [(t, x.get("command")) for t, x in got]
+        assert (f"dirtlathe/v0/{site}/safety", "resume") in [(t, x.get("command")) for t, x in got]
         act = [x for t, x in got if t.endswith("/instantAction")]
         assert act and act[0]["action"] == "resume" and act[0]["reason"] == "checked"
         first, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
@@ -594,17 +594,17 @@ def test_sigterm_still_holds_the_vehicle(mqtt_broker, tmp_path):
     import sys
 
     from test_bridges import SRC, Controller
-    (tmp_path / "s.loam").write_text(SRC)
+    (tmp_path / "s.dirt").write_text(SRC)
     lat0, lon0 = 34.4459, -85.7197
     port = free_port()
     rover = FakeRover(port, lat0, lon0)
     rover.origin = True
     rover.start()
     ctl = Controller(mqtt_broker, "yard", "dz1")
-    conn = Bus(mqtt_broker, "conn-watch").start(["loam/v0/yard/dz1/connection"])
-    proc = subprocess.Popen([sys.executable, "-m", "loam.cli", "mavlink", str(tmp_path / "s.loam"), "--machine", "dz1",
-                             "--vehicle", f"udpin:127.0.0.1:{port}", "--broker", mqtt_broker, "--min-fix", "3",
-                             "--origin", f"{lat0},{lon0}"], stderr=subprocess.PIPE, text=True)
+    conn = Bus(mqtt_broker, "conn-watch").start(["dirtlathe/v0/yard/dz1/connection"])
+    proc = subprocess.Popen([sys.executable, "-m", "dirtlathe.cli", "mavlink", str(tmp_path / "s.dirt"),
+                             "--machine", "dz1", "--vehicle", f"udpin:127.0.0.1:{port}", "--broker", mqtt_broker,
+                             "--min-fix", "3", "--origin", f"{lat0},{lon0}"], stderr=subprocess.PIPE, text=True)
     try:
         ctl.wait(lambda s: s["safetyState"] == "ok", timeout=20)
         rover.items = []
@@ -638,8 +638,8 @@ def test_bridge_state_position_and_ok_come_from_one_reading():
     the placeholder position from before the first reading."""
     from types import SimpleNamespace
 
-    from loam.runtime.bridge import bridge_state
-    from loam.runtime.bus import Clock
+    from dirtlathe.runtime.bridge import bridge_state
+    from dirtlathe.runtime.bus import Clock
     ms = machine()
     ms.last_hb = time.time()
     vehicle = SimpleNamespace(pose=None, fault=None, order_error=None, blocked=None, fix_ok=True, fix_name="rtk-fixed")

@@ -15,14 +15,14 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES, wire_valid
 
-from loam import sensors, wire
-from loam.cli import load, main
-from loam.grid import SiteGrid
-from loam.pointcloud import write_las
-from loam.runtime.bus import Bus, Clock
-from loam.runtime.controller import Controller
-from loam.runtime.machine import MachineSim
-from loam.sensors import Area, Camera, People, Rain, load_areas, run_sense
+from dirtlathe import sensors, wire
+from dirtlathe.cli import load, main
+from dirtlathe.grid import SiteGrid
+from dirtlathe.pointcloud import write_las
+from dirtlathe.runtime.bus import Bus, Clock
+from dirtlathe.runtime.controller import Controller
+from dirtlathe.runtime.machine import MachineSim
+from dirtlathe.sensors import Area, Camera, People, Rain, load_areas, run_sense
 
 CAMERAS = {"yard": Camera(Area(80.0, 50.0, 60.0), {"gate": Area(120.0, 40.0, 30.0), "dock": Area(20.0, 80.0, 15.0)}),
            "ramp": Camera(Area(150.0, 90.0, 25.0), {})}
@@ -131,22 +131,22 @@ def test_controller_measures_from_the_edge_of_a_detection():
     """
     c = Controller(load(EXAMPLE), EXAMPLES, _Out(), Clock(0, 60, 1796108400.0), log=lambda x: None)
     n = next(iter(c.machines))
-    c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 100.0, 40.0, 0, False, 0, ts=1796108400.0))
+    c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 100.0, 40.0, 0, False, 0, ts=1796108400.0))
     assert c.proximity("person", "machine") == float("inf")
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam/gate", 1, "person", 180.0, 40.0, radius=30.0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam/gate", 1, "person", 180.0, 40.0, radius=30.0))
     assert c.proximity("person", "machine") == pytest.approx(50 * 0.3048)        # 80 ft away, less the 30 ft radius
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam/near", 2, "person", 110.0, 40.0, radius=30.0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam/near", 2, "person", 110.0, 40.0, radius=30.0))
     assert c.proximity("person", "machine") == 0.0                                # the machine is inside the circle
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam/near", 3, "clear", 0, 0))
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam/gate", 4, "clear", 0, 0))
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam", 5, "unknown", 0, 0, radius=wire.EVERYWHERE))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam/near", 3, "clear", 0, 0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam/gate", 4, "clear", 0, 0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam", 5, "unknown", 0, 0, radius=wire.EVERYWHERE))
     assert c.proximity("person", "machine") == 0.0
-    c.handle("loam/v0/s/detection", wire.detection("s", "cam", 6, "clear", 0, 0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam", 6, "clear", 0, 0))
     assert c.proximity("person", "machine") == float("inf")
 
 
 class _Frigate:
-    """Frigate, as far as `loam sense` can tell: a retained status, and its full camera picture published whenever
+    """Frigate, as far as `dirtlathe sense` can tell: a retained status, and its full camera picture published whenever
     someone publishes to `frigate/onConnect`.
     """
 
@@ -182,7 +182,7 @@ class _Frigate:
 
 
 def test_sense_republishes_frigate_and_fails_safe(mqtt_broker, monkeypatch):
-    """`loam sense` against a stand-in Frigate, end to end over a real broker.
+    """`dirtlathe sense` against a stand-in Frigate, end to end over a real broker.
 
     In order: until Frigate is known to be up, the whole site counts as unwatched, and whatever an earlier run of
     the program last said about any camera or zone is withdrawn; a person already in view when the program starts
@@ -270,7 +270,7 @@ def test_sense_republishes_frigate_and_fails_safe(mqtt_broker, monkeypatch):
 
 
 def test_sense_needs_something_to_sense():
-    """`loam sense` with neither cameras nor a gauge explains itself instead of starting."""
+    """`dirtlathe sense` with neither cameras nor a gauge explains itself instead of starting."""
     with pytest.raises(SystemExit):
         main(["sense", EXAMPLE])
 
@@ -306,7 +306,7 @@ def test_rain_over_mqtt(mqtt_broker):
                     reason="needs rtl_433, mosquitto_pub and rtl_433's WH40 test samples")
 def test_rtl_433_decodes_a_real_gauge_into_weather(mqtt_broker):
     """The real rtl_433 decodes two recorded radio transmissions of an Ecowitt WH40 rain gauge (totals 0.0 and
-    4.1 mm); its JSON goes to the broker through `mosquitto_pub`; `loam sense` turns it into a rain rate.
+    4.1 mm); its JSON goes to the broker through `mosquitto_pub`; `dirtlathe sense` turns it into a rain rate.
 
     (rtl_433's own MQTT output only runs with a live radio, so a recording is piped instead:
     `rtl_433 -F json | mosquitto_pub -l -t rtl_433/<host>/events`, which also works on site.)
@@ -336,7 +336,7 @@ def test_rtl_433_decodes_a_real_gauge_into_weather(mqtt_broker):
 
 
 def test_terrain_watch_publishes_scans_as_they_arrive(mqtt_broker, tmp_path):
-    """`loam terrain --watch`: of the scans already in the folder only the newest is published; each new scan is
+    """`dirtlathe terrain --watch`: of the scans already in the folder only the newest is published; each new scan is
     published once it has stopped changing, stamped with the file's time; an unreadable file is skipped.
     """
     model = load(EXAMPLE)
@@ -378,7 +378,7 @@ def test_terrain_watch_publishes_scans_as_they_arrive(mqtt_broker, tmp_path):
 
 
 def test_terrain_publishes_one_scan(mqtt_broker, tmp_path):
-    """`loam terrain --broker` publishes a single scan and exits."""
+    """`dirtlathe terrain --broker` publishes a single scan and exits."""
     model = load(EXAMPLE)
     g = SiteGrid(model, EXAMPLES)
     gx, gy = np.meshgrid(g.xs, g.ys)
@@ -396,7 +396,7 @@ def test_terrain_publishes_one_scan(mqtt_broker, tmp_path):
 
 
 def test_estop_command_reaches_machines_that_connect_later(mqtt_broker):
-    """`loam estop` publishes a retained, schema-valid press. A machine told of it stops; a release leaves it
+    """`dirtlathe estop` publishes a retained, schema-valid press. A machine told of it stops; a release leaves it
     stopped until someone resumes.
     """
     model = load(EXAMPLE)
@@ -428,15 +428,15 @@ def test_controller_refuses_orders_to_a_machine_with_a_wrong_clock():
     no orders until its clock is right, and the status reports the difference. A simulated site, which runs
     faster than real time, is not judged this way. A survey stamped in the future is ignored.
     """
-    from loam.runtime.controller import MAX_CLOCK_SKEW_S
+    from dirtlathe.runtime.controller import MAX_CLOCK_SKEW_S
     logs: list = []
     c = Controller(load(EXAMPLE), EXAMPLES, _Out(), Clock(), log=logs.append)             # real time, starting now
     n = next(iter(c.machines))
-    c.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+    c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
 
     def state(offset_s):
         """The machine reports, with its clock `offset_s` seconds ahead of ours."""
-        c.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=time.time() + offset_s))
+        c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=time.time() + offset_s))
 
     state(0.0)
     assert c.machine_ready(n) and abs(c.status()["machines"][n]["clock_skew_s"]) < 0.5
@@ -452,7 +452,7 @@ def test_controller_refuses_orders_to_a_machine_with_a_wrong_clock():
     def survey(offset_s):
         """A survey of the site's own ground, stamped `offset_s` seconds from now."""
         c.t = c.clock.minutes()
-        c.handle("loam/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+        c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
                                                    data=wire.encode_heights(c.z), ts=time.time() + offset_s))
         c.terrain_since = 0.0
         c.probe()
@@ -463,19 +463,19 @@ def test_controller_refuses_orders_to_a_machine_with_a_wrong_clock():
     assert c.probe_count == 1
 
     sim = Controller(load(EXAMPLE), EXAMPLES, _Out(), Clock(0, 60, 1796108400.0), log=logs.append)
-    sim.handle(f"loam/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
-    sim.handle(f"loam/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
+    sim.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+    sim.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 0, 0, 0, False, 0, ts=1796108400.0))
     assert sim.machine_ready(n)                                   # site time is not wall time there
 
 
 def test_monitor_records_every_wire_message_to_mcap(mqtt_broker, tmp_path):
-    """`loam monitor --mcap` writes each Wire message, unchanged, to an MCAP file that the reference MCAP reader
+    """`dirtlathe monitor --mcap` writes each Wire message, unchanged, to an MCAP file that the reference MCAP reader
     opens: one channel per topic, the message's own time as publish time, the time it was seen as log time.
     """
     reader = pytest.importorskip("mcap.reader")
     import socket
 
-    from loam import monitor
+    from dirtlathe import monitor
     model = load(EXAMPLE)
     out = tmp_path / "run.mcap"
     with socket.socket() as s:
@@ -507,7 +507,7 @@ def test_monitor_records_every_wire_message_to_mcap(mqtt_broker, tmp_path):
         got = [(ch.topic, ch.message_encoding, sch.name, json.loads(m.data), m.publish_time, m.log_time)
                for sch, ch, m in reader.make_reader(f).iter_messages()]
     assert [(g[0], g[3]) for g in got] == sent
-    assert {g[1] for g in got} == {"json"} and {g[2] for g in got} == {"loam.wire"}
+    assert {g[1] for g in got} == {"json"} and {g[2] for g in got} == {"dirtlathe.wire"}
     assert got[0][4] == int(stamp * 1e9) and got[3][4] == int((stamp + 1) * 1e9)       # the message's own time
     assert all(before - 1 < g[5] / 1e9 < time.time() for g in got)                     # when it was seen
     assert abs(got[2][4] - got[2][5]) < 1e6                                            # no timestamp: both the same

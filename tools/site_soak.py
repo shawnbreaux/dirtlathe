@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run a whole simulated Loam site as on a real one, and watch what each process does to the computer.
+"""Run a whole simulated Dirtlathe site as on a real one, and watch what each process does to the computer.
 
-A broker, `loam simulate-site` (world, lidar probe, one process per machine), `loam run` (the controller) and
-`loam monitor` (dashboard, metrics, MCAP log) are started as separate processes. While the job runs, every
+A broker, `dirtlathe simulate-site` (world, lidar probe, one process per machine), `dirtlathe run` (the controller) and
+`dirtlathe monitor` (dashboard, metrics, MCAP log) are started as separate processes. While the job runs, every
 process's memory, open files and threads are sampled every two seconds and the monitor is polled like a Prometheus
 server would. Optionally the broker or the controller is stopped and started again in the middle of the job.
 
@@ -83,9 +83,9 @@ def label(cmd: str) -> str | None:
     """A short name for a process of the site: "broker", "run", "monitor", "machine dz1", ...; None for others."""
     if "mosquitto" in cmd:
         return "broker"
-    if "loam.cli " not in cmd:
+    if "dirtlathe.cli " not in cmd:
         return None
-    args = cmd.split("loam.cli ", 1)[1].split()
+    args = cmd.split("dirtlathe.cli ", 1)[1].split()
     if args[0] != "_role":
         return args[0]
     role = args[args.index("--role") + 1] if "--role" in args else "role"
@@ -101,7 +101,7 @@ def check_wire(mcap_path: str) -> tuple[int, dict[str, int]] | None:
         from mcap.reader import make_reader
     except ImportError:
         return None
-    with open(os.path.join(ROOT, "schemas", "wire", "loam-wire-0.0.1.schema.json"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "schemas", "wire", "dirtlathe-wire-0.0.1.schema.json"), encoding="utf-8") as f:
         defs = json.load(f)["$defs"]
     checkers: dict[str, jsonschema.Draft202012Validator] = {}
     n, bad = 0, {}
@@ -127,7 +127,7 @@ def main() -> int:
     """Run the site, report, and return the exit code."""
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     ap.add_argument("out", help="folder for logs, recordings and soak.json")
-    ap.add_argument("--site", default=os.path.join(ROOT, "examples", "pad_north.loam"))
+    ap.add_argument("--site", default=os.path.join(ROOT, "examples", "pad_north.dirt"))
     ap.add_argument("--speed", default="60", help="site minutes per wall minute (default 60)")
     ap.add_argument("--event", help="broker-restart@S, controller-restart@S or controller-kill@S: S seconds in")
     ap.add_argument("--down", type=float, default=4.0, help="seconds the broker or controller stays down")
@@ -137,7 +137,7 @@ def main() -> int:
     if not os.path.exists(exe) or not os.path.isdir("/proc"):
         sys.exit("site_soak needs Linux and the mosquitto broker")
     os.makedirs(a.out, exist_ok=True)
-    loam = [sys.executable, "-m", "loam.cli"]
+    dirtlathe = [sys.executable, "-m", "dirtlathe.cli"]
     port, http = free_port(), free_port()
     b = f"127.0.0.1:{port}"
 
@@ -150,16 +150,18 @@ def main() -> int:
         return subprocess.Popen([exe, "-p", str(port)], stdout=subprocess.DEVNULL, stderr=log(logname))
 
     def start_controller(n: int) -> subprocess.Popen:
-        """Start `loam run`; `n` numbers its output files."""
-        return subprocess.Popen([*loam, "run", a.site, "--broker", b, "--record", f"{a.out}/orders{n}.jsonl", "--json"],
+        """Start `dirtlathe run`; `n` numbers its output files."""
+        return subprocess.Popen([*dirtlathe, "run", a.site, "--broker", b,
+                                 "--record", f"{a.out}/orders{n}.jsonl", "--json"],
                                 stdout=log(f"run{n}.out"), stderr=log(f"run{n}.log"), cwd=ROOT)
 
     procs = {"broker": start_broker("broker.log")}
     time.sleep(0.5)
     procs["monitor"] = subprocess.Popen(
-        [*loam, "monitor", a.site, "--broker", b, "--port", str(http), "--mcap", f"{a.out}/run.mcap",
+        [*dirtlathe, "monitor", a.site, "--broker", b, "--port", str(http), "--mcap", f"{a.out}/run.mcap",
          "--record", f"{a.out}/frames.jsonl"], stdout=log("monitor.log"), stderr=subprocess.STDOUT, cwd=ROOT)
-    procs["site"] = subprocess.Popen([*loam, "simulate-site", a.site, "--broker", b, "--speed", a.speed, "--quiet"],
+    procs["site"] = subprocess.Popen([*dirtlathe, "simulate-site", a.site, "--broker", b,
+                                      "--speed", a.speed, "--quiet"],
                                      stdout=log("site.out"), stderr=log("site.log"), cwd=ROOT)
     time.sleep(1.5)
     procs["run"] = start_controller(1)
@@ -234,7 +236,7 @@ def main() -> int:
             codes.setdefault(name, rc)
         time.sleep(0.5)
         left = [s[0] for p in os.listdir("/proc") if p.isdigit() and (s := sample(int(p))) and b in s[0]
-                and "loam.cli" in s[0]]
+                and "dirtlathe.cli" in s[0]]
         procs["broker"].terminate()
         procs["broker"].wait(10)
 

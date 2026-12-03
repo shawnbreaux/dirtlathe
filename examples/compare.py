@@ -1,4 +1,4 @@
-"""Run pad_north.loam open-loop and closed-loop and plot the results side by side.
+"""Run pad_north.dirt open-loop and closed-loop and plot the results side by side.
 
     python examples/compare.py   ->  examples/pad_north_compare.png
 """
@@ -8,15 +8,15 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import matplotlib
 
-from loam.checker import check
-from loam.parser import parse_file
-from loam.sim import Sim
+from dirtlathe.checker import check
+from dirtlathe.parser import parse_file
+from dirtlathe.sim import Sim
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 here = os.path.dirname(os.path.abspath(__file__))
-model, _ = check(parse_file(os.path.join(here, "pad_north.loam")))
+model, _ = check(parse_file(os.path.join(here, "pad_north.dirt")))
 runs = {}
 for mode in (True, False):
     s = Sim(model, base_dir=here, open_loop=mode, log=lambda *a: None)
@@ -38,7 +38,7 @@ for ax, key, label in ((axes[1], "open", "Open loop: one survey, no feedback"),
 fig.colorbar(im, ax=axes[1:], label="ft from design (red high, blue low)", shrink=0.85)
 for ax in axes:
     ax.set_xlabel("ft")
-fig.suptitle("Same Loam program, same machines, same soil: feedback is what gets the pad to grade", fontsize=12)
+fig.suptitle("Same Dirtlathe program, same machines, same soil: feedback is what gets the pad to grade", fontsize=12)
 out = os.path.join(here, "pad_north_compare.png")
 fig.savefig(out, dpi=120)
 print(f"wrote {out}")

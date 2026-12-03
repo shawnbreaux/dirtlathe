@@ -1,6 +1,6 @@
 # Reference simulator: model, assumptions and validation
 
-`loam/sim.py` runs a checked Loam program against a simulated site. It exists to
+`dirtlathe/sim.py` runs a checked Dirtlathe program against a simulated site. It exists to
 test the language's semantics (closed-loop completion, rules, replanning) and to
 give implementers a conformance target. It is **not** a production planner and
 its soil parameters are illustrative, not calibrated to field data.
@@ -80,7 +80,7 @@ carries the path and the tool width, and a pattern that is zero outside the lane
 
 ## Randomness
 
-All noise comes from `loam/rng.py`, a counter-based SplitMix64 generator with
+All noise comes from `dirtlathe/rng.py`, a counter-based SplitMix64 generator with
 Irwin–Hall normals (sum of 12 uniforms − 6). It is fully specified, so results
 are bit-for-bit reproducible across platforms, NumPy versions and the planned
 Assembly port. The reference values are pinned in the tests.

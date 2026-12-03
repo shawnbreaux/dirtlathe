@@ -2,7 +2,7 @@
 
 The world-side tests use small hand-made tables and need no Chrono. The physics
 tests run Chrono itself: in this interpreter if pychrono imports, or in the
-interpreter named by LOAM_CHRONO_PYTHON (e.g. a conda env with pychrono).
+interpreter named by DIRTLATHE_CHRONO_PYTHON (e.g. a conda env with pychrono).
 They are skipped when neither is available.
 """
 import json
@@ -14,9 +14,9 @@ import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES
 
-from loam.cli import load, main
-from loam.runtime.chrono_soil import SoilParams, bekker_wheel_sinkage, load_tables, settlement
-from loam.runtime.world import World
+from dirtlathe.cli import load, main
+from dirtlathe.runtime.chrono_soil import SoilParams, bekker_wheel_sinkage, load_tables, settlement
+from dirtlathe.runtime.world import World
 
 # A hand-made roller table: total settlement (m) after 1, 2, 3 and 4 passes.
 TABLE = {"settlement_m": [0.010, 0.018, 0.024, 0.028]}
@@ -119,19 +119,19 @@ def test_bekker_wong_closed_form():
 
 # -- Chrono itself ------------------------------------------------------------------------------------
 def chrono_python():
-    """A Python interpreter that can import pychrono: this one, or the one named by LOAM_CHRONO_PYTHON, or None."""
+    """A Python interpreter that can import pychrono: this one, or the one named by DIRTLATHE_CHRONO_PYTHON, or None."""
     try:
         import pychrono  # noqa: F401
         return sys.executable
     except ImportError:
-        return os.environ.get("LOAM_CHRONO_PYTHON")
+        return os.environ.get("DIRTLATHE_CHRONO_PYTHON")
 
 
 CHRONO = chrono_python()
 # The script run inside the Chrono interpreter: roll each drum and print the results as JSON.
 PROBE = """
 import json, sys
-from loam.runtime.chrono_soil import drum_passes, bekker_wheel_sinkage, SoilParams
+from dirtlathe.runtime.chrono_soil import drum_passes, bekker_wheel_sinkage, SoilParams
 out = {}
 for name, kw in json.loads(sys.argv[1]).items():
     r = drum_passes(**kw)
@@ -142,7 +142,7 @@ print(json.dumps(out))
 
 
 @pytest.mark.slow
-@pytest.mark.skipif(CHRONO is None, reason="needs pychrono (or LOAM_CHRONO_PYTHON)")
+@pytest.mark.skipif(CHRONO is None, reason="needs pychrono (or DIRTLATHE_CHRONO_PYTHON)")
 def test_chrono_drum_matches_bekker_wong_and_compacts_less_each_pass():
     """Chrono's simulated drum sinks 1.15 to 1.40 times the textbook value for three drums, sinks more when heavier or
     narrower, and settles the soil less with each pass.

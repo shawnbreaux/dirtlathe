@@ -1,5 +1,5 @@
-"""`loam conform`: the check a machine has to pass to be driven by Loam, run against a machine that keeps its side
-of the wire (the MAVLink bridge with a fake ArduPilot), one that does not, and one that is not there."""
+"""`dirtlathe conform`: the check a machine has to pass to be driven by Dirtlathe, run against a machine that keeps its
+side of the wire (the MAVLink bridge with a fake ArduPilot), one that does not, and one that is not there."""
 import json
 import threading
 import time
@@ -8,13 +8,13 @@ import pytest
 from test_bridges import SRC
 from test_safety import FakeRover, free_port
 
-from loam import wire
-from loam.checker import check
-from loam.cli import main
-from loam.conform import conform, malformed
-from loam.geo import Frame
-from loam.parser import parse
-from loam.runtime.bus import Bus
+from dirtlathe import wire
+from dirtlathe.checker import check
+from dirtlathe.cli import main
+from dirtlathe.conform import conform, malformed
+from dirtlathe.geo import Frame
+from dirtlathe.parser import parse
+from dirtlathe.runtime.bus import Bus
 
 WINDOW = (20.0, -5.0, 60.0, 5.0)
 
@@ -62,7 +62,7 @@ def test_a_bridged_vehicle_conforms(mqtt_broker):
     order once and only once, stops on a stop, on a silent controller and on the e-stop, and stays stopped when the
     e-stop is released."""
     pytest.importorskip("pymavlink")
-    from loam.runtime.mavlink import run_mavlink
+    from dirtlathe.runtime.mavlink import run_mavlink
     model, _ = check(parse(SRC))
     lat0, lon0 = 34.4459, -85.7197
     port = free_port()
@@ -115,9 +115,9 @@ def test_a_machine_that_does_not_listen_fails(mqtt_broker):
 def test_no_machine_and_the_command(mqtt_broker, tmp_path, capsys):
     """With nothing answering, the first two checks fail and the rest are not attempted; the command prints the
     result and exits with status 1."""
-    (tmp_path / "yard.loam").write_text(SRC)
+    (tmp_path / "yard.dirt").write_text(SRC)
     with pytest.raises(SystemExit) as stop:
-        main(["conform", str(tmp_path / "yard.loam"), "--machine", "dz1", "--window", "20,-5,60,5", "--broker",
+        main(["conform", str(tmp_path / "yard.dirt"), "--machine", "dz1", "--window", "20,-5,60,5", "--broker",
               mqtt_broker, "--json"])
     assert stop.value.code == 1
     r = json.loads(capsys.readouterr().out)
@@ -136,14 +136,14 @@ def test_malformed_states_are_named():
 
 
 def test_nav2_is_the_ros_carrier_under_its_own_name(tmp_path, capsys):
-    """`loam nav2` needs a ROS 2 environment, and says so where there is none."""
+    """`dirtlathe nav2` needs a ROS 2 environment, and says so where there is none."""
     try:
         import rclpy  # noqa: F401
     except ImportError:
         pass
     else:
         pytest.skip("ROS 2 is installed here; the vehicle test covers it")
-    (tmp_path / "yard.loam").write_text(SRC)
+    (tmp_path / "yard.dirt").write_text(SRC)
     with pytest.raises(SystemExit):
-        main(["nav2", str(tmp_path / "yard.loam"), "--machine", "dz1", "--namespace", "rover"])
+        main(["nav2", str(tmp_path / "yard.dirt"), "--machine", "dz1", "--namespace", "rover"])
     assert "ROS 2" in capsys.readouterr().err

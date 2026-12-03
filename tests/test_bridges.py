@@ -1,4 +1,4 @@
-"""Vehicle bridges: VDA 5050 3.0 robots and MAVLink (ArduPilot Rover) vehicles as Loam machines.
+"""Vehicle bridges: VDA 5050 3.0 robots and MAVLink (ArduPilot Rover) vehicles as Dirtlathe machines.
 
 The VDA 5050 robot here is a small protocol-faithful stand-in. Every message the
 bridge sends it is checked against the official VDA 5050 3.0 JSON schemas
@@ -19,19 +19,19 @@ import time
 import numpy as np
 import pytest
 
-from loam import wire
-from loam.checker import check, has_errors
-from loam.geo import Frame
-from loam.parser import parse
+from dirtlathe import wire
+from dirtlathe.checker import check, has_errors
+from dirtlathe.geo import Frame
+from dirtlathe.parser import parse
 
 pytest.importorskip("paho.mqtt")
-from loam.runtime.bus import Bus
-from loam.runtime.vda5050 import iso, run_vda5050, vda_order
+from dirtlathe.runtime.bus import Bus
+from dirtlathe.runtime.vda5050 import iso, run_vda5050, vda_order
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FT = 0.3048
 # A one-dozer site in feet, used by all the bridge tests.
-SRC = """loam 0.0.2
+SRC = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
 probe p { kind static; sensor lidar; rate 5 min; accuracy 0.05 ft }
 machine dz1 { class dozer; blade 10 ft; max_speed 4 mph }
@@ -166,7 +166,7 @@ class VdaRobot(threading.Thread):
 
 
 class Controller:
-    """Plays the Loam controller's part of the Wire: heartbeats, orders, actions, e-stop."""
+    """Plays the Dirtlathe controller's part of the Wire: heartbeats, orders, actions, e-stop."""
 
     def __init__(self, broker, site, machine):
         """Connect, listen to the machine's state and start the heartbeat."""
@@ -221,38 +221,38 @@ class Controller:
         raise AssertionError(f"timed out; last state {self.states[-1] if self.states else None}")
 
 
-def loam_order(site, machine, oid, window, speed=None):
-    """A Loam cut order over `window`, optionally with a speed limit (m/s)."""
+def dirtlathe_order(site, machine, oid, window, speed=None):
+    """A Dirtlathe cut order over `window`, optionally with a speed limit (m/s)."""
     return wire.order(site, machine, 1, oid, 0, "cut", "cut", window, {}, {"maxSpeed": speed} if speed else {})
 
 
 def test_vda_order_matches_the_schema(model):
-    """A Loam order converts to a valid VDA 5050 order: even sequence numbers on nodes, odd on edges, positions in
+    """A Dirtlathe order converts to a valid VDA 5050 order: even sequence numbers on nodes, odd on edges, positions in
     metres, and the work as an action on the work edge. A one-point path puts the action on the node.
     """
     v = schemas()
-    o = loam_order("yard", "dz1", "o1", [(20, 40), (60, 40), (60, 50), (20, 50)], 1.5)
+    o = dirtlathe_order("yard", "dz1", "o1", [(20, 40), (60, 40), (60, 50), (20, 50)], 1.5)
     hdr = {"headerId": 1, "timestamp": iso(), "version": "3.0.0", "manufacturer": "a", "serialNumber": "b"}
     m = vda_order(lambda **b: {**hdr, **b}, o, [(0, 0), (20, 45), (60, 45)], "yard", FT, 1.5)
     assert not list(v["order"].iter_errors(m))
     assert [n["sequenceId"] for n in m["nodes"]] == [0, 2, 4] and [e["sequenceId"] for e in m["edges"]] == [1, 3]
     assert m["nodes"][2]["nodePosition"] == {"x": round(60 * FT, 4), "y": round(45 * FT, 4), "mapId": "yard"}
     work = m["edges"][1]["actions"][0]
-    assert work["actionType"] == "loam.cut" and {p["key"] for p in work["actionParameters"]} >= {"loamOrderId",
-                                                                                                   "window"}
+    assert work["actionType"] == "dirtlathe.cut"
+    assert {p["key"] for p in work["actionParameters"]} >= {"dirtlatheOrderId", "window"}
     one = vda_order(lambda **b: {**hdr, **b}, o, [(5, 5)], "yard", FT, None)
-    assert one["edges"] == [] and one["nodes"][0]["actions"][0]["actionType"] == "loam.cut"
+    assert one["edges"] == [] and one["nodes"][0]["actions"][0]["actionType"] == "dirtlathe.cut"
     assert not list(v["order"].iter_errors(one))
 
 
-def test_vda5050_robot_runs_loam_orders(model, mqtt_broker, monkeypatch):
+def test_vda5050_robot_runs_dirtlathe_orders(model, mqtt_broker, monkeypatch):
     """The VDA 5050 bridge from end to end against the stand-in robot.
 
     In order: an order is driven and reported done; a robot that ignores an order fails it instead of hanging; stop
-    pauses and resume continues; the robot's own e-stop holds the Loam machine; the site e-stop cancels the order
+    pauses and resume continues; the robot's own e-stop holds the Dirtlathe machine; the site e-stop cancels the order
     on the robot; a dropped robot link is reported. Every message in both directions must be valid VDA 5050.
     """
-    monkeypatch.setattr("loam.runtime.vda5050.ORDER_ACK_S", 2.0)
+    monkeypatch.setattr("dirtlathe.runtime.vda5050.ORDER_ACK_S", 2.0)
     robot = VdaRobot(mqtt_broker, "yard", speed=3.0)
     robot.start()
     ctl = Controller(mqtt_broker, "yard", "dz1")
@@ -263,7 +263,7 @@ def test_vda5050_robot_runs_loam_orders(model, mqtt_broker, monkeypatch):
     try:
         ctl.wait(lambda m: m["pose"]["x"] == 0 and m["safetyState"] == "ok")
         # 1: a pass from the robot's spot through a 40 ft window, at 1.5 m/s
-        ctl.send("order", loam_order("yard", "dz1", "o1", [(20, 40), (60, 40), (60, 50), (20, 50)], 1.5))
+        ctl.send("order", dirtlathe_order("yard", "dz1", "o1", [(20, 40), (60, 40), (60, 50), (20, 50)], 1.5))
         mid = ctl.wait(lambda m: m["orderId"] == "o1" and 0 < m["progress"] < 1 and m["driving"])
         assert mid["safetyState"] == "ok"
         end = ctl.wait(lambda m: m["orderId"] == "o1" and m["progress"] == 1.0)
@@ -271,7 +271,7 @@ def test_vda5050_robot_runs_loam_orders(model, mqtt_broker, monkeypatch):
         assert robot.x == pytest.approx(60 * FT, abs=1e-3)
         # a robot that does not take an order is reported; the pass is never left silently "driving"
         robot.refuse = True
-        ctl.send("order", loam_order("yard", "dz1", "ox", [(60, 40), (160, 40), (160, 50), (60, 50)]))
+        ctl.send("order", dirtlathe_order("yard", "dz1", "ox", [(60, 40), (160, 40), (160, 50), (60, 50)]))
         st = ctl.wait(lambda m: m["orderId"] == "ox" and m["errors"], timeout=10)
         assert st["safetyState"] == "stopped" and not st["driving"] and st["progress"] < 1
         assert wire.error("orderFailed", "vehicleOrderRejected") in st["errors"]
@@ -280,7 +280,7 @@ def test_vda5050_robot_runs_loam_orders(model, mqtt_broker, monkeypatch):
         assert robot.x == pytest.approx(60 * FT, abs=1e-3)
         robot.refuse = False
         # 2: stop pauses it, resume goes on, the robot's own e-stop holds the machine
-        ctl.send("order", loam_order("yard", "dz1", "o2", [(60, 40), (160, 40), (160, 50), (60, 50)]))
+        ctl.send("order", dirtlathe_order("yard", "dz1", "o2", [(60, 40), (160, 40), (160, 50), (60, 50)]))
         ctl.wait(lambda m: m["orderId"] == "o2" and m["driving"])
         ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test"))
         ctl.wait(lambda m: m["safetyState"] == "stopped")
@@ -325,7 +325,7 @@ def test_mission_items_and_heading(model):
     """A path becomes a mission (home slot, speed change, waypoints) whose coordinates convert back to the same site
     points, on a site rotated 30 degrees. Compass bearings convert to site headings.
     """
-    from loam.runtime.mavlink import CMD_CHANGE_SPEED, CMD_WAYPOINT, bearing_to_heading, mission_items
+    from dirtlathe.runtime.mavlink import CMD_CHANGE_SPEED, CMD_WAYPOINT, bearing_to_heading, mission_items
     f = Frame(FT, 30.0, 34.4459, -85.7197)
     path = [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)]
     items = mission_items(path, f, 1.5)
@@ -352,7 +352,7 @@ def test_ardupilot_rover_sitl(model, mqtt_broker, tmp_path):
     quickly it reacted to the e-stop.
     """
     pytest.importorskip("pymavlink")
-    from loam.runtime.mavlink import run_mavlink
+    from dirtlathe.runtime.mavlink import run_mavlink
     root = os.path.dirname(os.path.dirname(os.path.dirname(ARDUROVER)))
     parms = [os.path.join(root, "..", "Tools", "autotest", "default_params", p) for p in ("rover.parm",
                                                                                          "rover-skid.parm")]
@@ -372,13 +372,13 @@ def test_ardupilot_rover_sitl(model, mqtt_broker, tmp_path):
         bridges.append(bridge)
         first = ctl.wait(lambda m: m["safetyState"] == "ok", timeout=90)       # EKF settled, 3D fix
         assert math.hypot(first["pose"]["x"], first["pose"]["y"]) < 5          # within 5 ft of home
-        ctl.send("order", loam_order("yard", "dz1", "r1", [(20, -5), (60, -5), (60, 5), (20, 5)], 2.0))
+        ctl.send("order", dirtlathe_order("yard", "dz1", "r1", [(20, -5), (60, -5), (60, 5), (20, 5)], 2.0))
         ctl.wait(lambda m: m["orderId"] == "r1" and m["driving"], timeout=30)
         end = ctl.wait(lambda m: m["orderId"] == "r1" and m["progress"] == 1.0, timeout=90)
         assert math.hypot(end["pose"]["x"] - 60, end["pose"]["y"]) < 7         # ArduPilot WP_RADIUS 2 m (6.6 ft)
         track = np.array([[s["pose"]["x"], s["pose"]["y"]] for s in ctl.states if s["orderId"] == "r1"])
         assert np.abs(track[track[:, 0] > 25, 1]).max() < 2                    # held the work line (0.6 ft seen)
-        ctl.send("order", loam_order("yard", "dz1", "r2", [(60, -5), (160, -5), (160, 5), (60, 5)], 2.0))
+        ctl.send("order", dirtlathe_order("yard", "dz1", "r2", [(60, -5), (160, -5), (160, 5), (60, 5)], 2.0))
         ctl.wait(lambda m: m["orderId"] == "r2" and m["driving"], timeout=30)
         ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test"))
         stop = ctl.wait(lambda m: m["safetyState"] == "stopped")
@@ -394,7 +394,7 @@ def test_ardupilot_rover_sitl(model, mqtt_broker, tmp_path):
 
 
 # The yard again, with a well machines must keep away from, right on the straight line from the cut to the dump.
-FENCED = """loam 0.0.2
+FENCED = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
 probe p { kind tethered_uav; rate 5 min; accuracy 0.05 ft; coverage site; stale_after 15 min }
 machine dz1 { class dozer; blade 10 ft; max_speed 3 mph }
@@ -406,7 +406,7 @@ task cut_pad { op cut; zone pad; by dz1; until in_tolerance(pad) }
 
 @pytest.mark.skipif(ARDUROVER is None, reason="needs the ArduPilot Rover SITL binary (ARDUROVER)")
 def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
-    """The real ArduPilot Rover firmware protects itself once `loam mavlink` has set it up.
+    """The real ArduPilot Rover firmware protects itself once `dirtlathe mavlink` has set it up.
 
     1. A haul whose straight line runs through an exclusion zone is driven around it: the rover never enters the
        zone or its buffer, and still arrives.
@@ -423,7 +423,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
     lat0, lon0 = 34.4459, -85.7197
     frame = Frame(FT, 0.0, lat0, lon0)
     home_lat, home_lon = frame.local_to_wgs84(20.0, 50.0)                   # the rover starts inside the yard
-    program = tmp_path / "yard.loam"
+    program = tmp_path / "yard.dirt"
     program.write_text(FENCED)
     sitl = subprocess.Popen([ARDUROVER, "--model", "rover-skid", "--home", f"{home_lat:.7f},{home_lon:.7f},200,0",
                              "--speedup", "1", "-I", "4", *(["--defaults", ",".join(parms)] if parms else [])],
@@ -433,9 +433,10 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
     try:
         time.sleep(2)
         with open(tmp_path / "bridge.log", "w") as log:
-            bridge = subprocess.Popen([sys.executable, "-m", "loam.cli", "mavlink", str(program), "--machine", "dz1",
-                                       "--vehicle", "tcp:127.0.0.1:5800", "--origin", f"{lat0},{lon0}",
-                                       "--min-fix", "3", "--broker", mqtt_broker], stdout=log, stderr=log)
+            bridge = subprocess.Popen([sys.executable, "-m", "dirtlathe.cli", "mavlink", str(program),
+                                       "--machine", "dz1", "--vehicle", "tcp:127.0.0.1:5800",
+                                       "--origin", f"{lat0},{lon0}", "--min-fix", "3", "--broker", mqtt_broker],
+                                      stdout=log, stderr=log)
         first = ctl.wait(lambda m: m["safetyState"] == "ok", timeout=120)
         assert math.hypot(first["pose"]["x"] - 20, first["pose"]["y"] - 50) < 5
         setup = (tmp_path / "bridge.log").read_text()
@@ -455,7 +456,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
         assert len(beside) and np.abs(beside[:, 1] - 50).min() > 15         # it passed beside the well, not over it
 
         # 2. a long run along y = 20; then the bridge dies
-        ctl.send("order", loam_order("yard", "dz1", "r2", [(30, 15), (190, 15), (190, 25), (30, 25)], 1.5))
+        ctl.send("order", dirtlathe_order("yard", "dz1", "r2", [(30, 15), (190, 15), (190, 25), (30, 25)], 1.5))
         ctl.wait(lambda m: m["orderId"] == "r2" and m["driving"] and m["pose"]["x"] > 60 and m["pose"]["y"] < 25,
                  timeout=120)
         watch = mavutil.mavlink_connection("tcp:127.0.0.1:5802", source_system=200)    # not the rover's ground station
@@ -494,7 +495,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
         sitl.wait(10)
 
 
-# -- RTKLIB stream -> loam nmea -> MQTT -----------------------------------------------------------
+# -- RTKLIB stream -> dirtlathe nmea -> MQTT -----------------------------------------------------------
 # Where RTKLIB's stream relay is, if it is installed.
 STR2STR = os.environ.get("STR2STR") or shutil.which("str2str") or next(
     (p for p in ("/opt/src/RTKLIB/app/consapp/str2str/gcc/str2str",) if os.path.exists(p)), None)
@@ -502,8 +503,8 @@ STR2STR = os.environ.get("STR2STR") or shutil.which("str2str") or next(
 
 @pytest.mark.skipif(STR2STR is None, reason="needs RTKLIB str2str (STR2STR)")
 def test_rtklib_stream_to_wire(model, mqtt_broker, tmp_path):
-    """GNSS positions flow from a receiver, through RTKLIB's `str2str` relay, into `loam nmea`, and out as Loam Wire
-    state.
+    """GNSS positions flow from a receiver, through RTKLIB's `str2str` relay, into `dirtlathe nmea`, and out as
+    Dirtlathe Wire state.
 
     The receiver here is a socket sending NMEA GGA sentences for eight known points; the positions that arrive must
     match within 0.05 ft.
@@ -525,7 +526,7 @@ def test_rtklib_stream_to_wire(model, mqtt_broker, tmp_path):
             return s.getsockname()[1]
     src_port, out_port = free(), free()
     srv = socket.create_server(("127.0.0.1", src_port))
-    (tmp_path / "s.loam").write_text(SRC)
+    (tmp_path / "s.dirt").write_text(SRC)
     relay = subprocess.Popen([STR2STR, "-in", f"tcpcli://127.0.0.1:{src_port}", "-out", f"tcpsvr://:{out_port}"],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ctl = Controller(mqtt_broker, "yard", "dz1")
@@ -534,10 +535,10 @@ def test_rtklib_stream_to_wire(model, mqtt_broker, tmp_path):
         srv.settimeout(10)
         feed, _ = srv.accept()                                  # str2str connected to the receiver
         time.sleep(0.3)
-        rx = subprocess.Popen([sys.executable, "-m", "loam.cli", "nmea", str(tmp_path / "s.loam"),
+        rx = subprocess.Popen([sys.executable, "-m", "dirtlathe.cli", "nmea", str(tmp_path / "s.dirt"),
                                f"tcp://127.0.0.1:{out_port}", "--machine", "dz1", "--broker", mqtt_broker,
                                "--origin", f"{lat0},{lon0}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        time.sleep(1.5)                                         # loam connected to str2str
+        time.sleep(1.5)                                         # dirtlathe connected to str2str
         for ln in lines:
             feed.sendall((ln + "\r\n").encode())
             time.sleep(0.1)

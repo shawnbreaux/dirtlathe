@@ -1,4 +1,4 @@
-"""`loam level`: a levelling design from the ground alone, and the field-boundary files it reads."""
+"""`dirtlathe level`: a levelling design from the ground alone, and the field-boundary files it reads."""
 import json
 import math
 import zipfile
@@ -6,11 +6,11 @@ import zipfile
 import numpy as np
 import pytest
 
-from loam.cli import load, main
-from loam.landxml import read_project, read_tin, write_grid_tin
-from loam.level import balance, edge_distance, fit_plane, level, shape_grade
-from loam.plan import plan
-from loam.sim import Events, Sim
+from dirtlathe.cli import load, main
+from dirtlathe.landxml import read_project, read_tin, write_grid_tin
+from dirtlathe.level import balance, edge_distance, fit_plane, level, shape_grade
+from dirtlathe.plan import plan
+from dirtlathe.sim import Events, Sim
 
 SQUARE = [(0.0, 0.0), (100.0, 0.0), (100.0, 80.0), (0.0, 80.0)]
 
@@ -106,7 +106,7 @@ def test_level_designs_a_plane_that_balances_and_the_program_finishes(tmp_path):
     """From a LandXML ground alone: the design is one plane within the slope limits, its cut is 1.3 times its
     fill, and the program written for it checks clean, has no compaction and, simulated, finishes in tolerance."""
     _, _, z = _ground(tmp_path / "ground.xml")
-    r = level(str(tmp_path / "ground.xml"), str(tmp_path / "field.loam"), min_slope=0.2, max_slope=0.5)
+    r = level(str(tmp_path / "ground.xml"), str(tmp_path / "field.dirt"), min_slope=0.2, max_slope=0.5)
     assert r["units"] == "ft" and r["slope_pct"] == pytest.approx(0.5) and r["existing"] == "EG"
     pts, _, name = read_tin(r["design_file"])
     assert name == "level" and r["ground_file"].endswith("ground.xml")
@@ -118,10 +118,10 @@ def test_level_designs_a_plane_that_balances_and_the_program_finishes(tmp_path):
     d = pts[:, 2] - _height(z, pts)
     assert -d[d < 0].sum() / d[d > 0].sum() == pytest.approx(1.3, rel=0.01)
     assert r["deepest_cut_ft"] == pytest.approx(-d.min(), abs=0.01)
-    m = load(str(tmp_path / "field.loam"))
+    m = load(str(tmp_path / "field.dirt"))
     assert set(m.tasks) == {"cut_to_fill", "top_up", "finish_grade"} and set(m.machines) == {"dz1", "dz2"}
     assert "compaction" not in m.zones["fill_area"]
-    text = (tmp_path / "field.loam").read_text()
+    text = (tmp_path / "field.dirt").read_text()
     assert "cut/fill ratio 1.3" in text and "topsoil" in text and "hold all" in text
     assert max(len(ln) for ln in text.splitlines()) <= 120
     rep = Sim(m, str(tmp_path), events=Events.none(), log=lambda x: None).run()
@@ -140,7 +140,7 @@ def test_the_edge_blend_meets_the_ground_at_the_boundary(tmp_path):
     _, _, z = _ground(tmp_path / "ground.xml")
     (tmp_path / "field.geojson").write_text(json.dumps({"type": "Polygon", "coordinates": [[
         [20, 20], [200, 20], [200, 180], [20, 180], [20, 20]]]}))
-    r = level(str(tmp_path / "ground.xml"), str(tmp_path / "field.loam"), boundary=str(tmp_path / "field.geojson"),
+    r = level(str(tmp_path / "ground.xml"), str(tmp_path / "field.dirt"), boundary=str(tmp_path / "field.geojson"),
               edge="30 ft", max_cells=10_000)
     pts, _, _ = read_tin(r["design_file"])
     ring = [(20.0, 20.0), (200.0, 20.0), (200.0, 180.0), (20.0, 180.0)]
@@ -150,8 +150,8 @@ def test_the_edge_blend_meets_the_ground_at_the_boundary(tmp_path):
     inner = dist >= 30
     a, b = fit_plane(pts[inner, 0], pts[inner, 1], pts[inner, 2])
     assert np.ptp(pts[inner, 2] - a * pts[inner, 0] - b * pts[inner, 1]) < 2e-3
-    assert np.abs(change).max() > 0.2 and "blended into the ground over 30 ft" in (tmp_path / "field.loam").read_text()
-    m = load(str(tmp_path / "field.loam"))
+    assert np.abs(change).max() > 0.2 and "blended into the ground over 30 ft" in (tmp_path / "field.dirt").read_text()
+    m = load(str(tmp_path / "field.dirt"))
     assert [tuple(p) for p in m.site["boundary"]["polygon"]] == ring  # the surveyed boundary, not a staircase
 
 
@@ -203,7 +203,7 @@ def test_level_from_an_elevation_raster_and_a_kml_boundary(tmp_path, capsys):
     back = pyproj.Transformer.from_crs("EPSG:26916", "EPSG:4326", always_xy=True)
     _kml(tmp_path / "field.kml", [back.transform(*p) for p in ring])
     main(["level", str(tmp_path / "dem.tif"), "--boundary", str(tmp_path / "field.kml"), "-o",
-          str(tmp_path / "out" / "field.loam"), "--max-slope", "0.3", "--json"])
+          str(tmp_path / "out" / "field.dirt"), "--max-slope", "0.3", "--json"])
     r = json.loads(capsys.readouterr().out)
     assert r["check"] == "ok" and r["units"] == "m" and r["slope_pct"] == pytest.approx(0.3)
     assert r["falls_toward_deg"] == pytest.approx(math.degrees(math.atan2(-0.004, 0.002)) % 360, abs=2)
@@ -214,12 +214,12 @@ def test_level_from_an_elevation_raster_and_a_kml_boundary(tmp_path, capsys):
     # The same field with the boundary as GeoJSON in longitude and latitude, recognised by its numbers.
     (tmp_path / "field.geojson").write_text(json.dumps({"type": "Feature", "geometry": {
         "type": "Polygon", "coordinates": [[list(back.transform(*p)) for p in [*ring, ring[0]]]]}}))
-    r2 = level(str(tmp_path / "dem.tif"), str(tmp_path / "g" / "f.loam"), boundary=str(tmp_path / "field.geojson"),
+    r2 = level(str(tmp_path / "dem.tif"), str(tmp_path / "g" / "f.dirt"), boundary=str(tmp_path / "field.geojson"),
                max_slope=0.3)
     assert r2["cut_m3"] == pytest.approx(r["cut_m3"], abs=5) and r2["slope_pct"] == r["slope_pct"]
     # Heights in feet on a metre grid: say so, and the design comes out the same.
     _dem(tmp_path / "ft.tif", "EPSG:26916", e0, n0, scale=1 / 0.3048)
-    r3 = level(str(tmp_path / "ft.tif"), str(tmp_path / "h" / "f.loam"), boundary=str(tmp_path / "field.kml"),
+    r3 = level(str(tmp_path / "ft.tif"), str(tmp_path / "h" / "f.dirt"), boundary=str(tmp_path / "field.kml"),
                max_slope=0.3, height_unit="ft")
     assert r3["cut_m3"] == pytest.approx(r["cut_m3"], abs=5) and r3["slope_pct"] == pytest.approx(0.3)
 
@@ -235,7 +235,7 @@ def test_level_from_a_raster_in_degrees_or_with_no_boundary(tmp_path):
     _kml(tmp_path / "field.kml", ll)
     with zipfile.ZipFile(tmp_path / "field.kmz", "w") as zf:        # Google Earth saves KMZ by default
         zf.write(tmp_path / "field.kml", "doc.kml")
-    r = level(str(tmp_path / "geo.tif"), str(tmp_path / "a" / "f.loam"), boundary=str(tmp_path / "field.kmz"))
+    r = level(str(tmp_path / "geo.tif"), str(tmp_path / "a" / "f.dirt"), boundary=str(tmp_path / "field.kmz"))
     m = load(r["out"])
     assert m.site["crs"] == "EPSG:32616" and r["units"] == "m"       # UTM zone 16 north
     xy = np.array(m.site["boundary"]["polygon"])
@@ -243,9 +243,9 @@ def test_level_from_a_raster_in_degrees_or_with_no_boundary(tmp_path):
     assert sides[0] == pytest.approx(160 * d * 111320 * math.cos(math.radians(lat0)), rel=0.01)
     assert sides[1] == pytest.approx(140 * d * 110950, rel=0.01)
     with pytest.raises(ValueError, match="which field"):
-        level(str(tmp_path / "geo.tif"), str(tmp_path / "b" / "f.loam"))
+        level(str(tmp_path / "geo.tif"), str(tmp_path / "b" / "f.dirt"))
     _dem(tmp_path / "odm.tif", "EPSG:32616", 640000.0, 3846000.0, n=120)
-    r = level(str(tmp_path / "odm.tif"), str(tmp_path / "c" / "f.loam"), max_cells=4000)
+    r = level(str(tmp_path / "odm.tif"), str(tmp_path / "c" / "f.dirt"), max_cells=4000)
     m = load(r["out"])
     assert r["grid"] == "2 m" and len(m.site["boundary"]["polygon"]) == 4
     xy = np.array(m.site["boundary"]["polygon"])
@@ -258,28 +258,28 @@ def test_level_refuses_what_it_cannot_place(tmp_path, capsys):
     pytest.importorskip("pyproj")
     _dem(tmp_path / "bare.tif", None, 0.0, 0.0, n=60)
     with pytest.raises(SystemExit):
-        main(["level", str(tmp_path / "bare.tif"), "-o", str(tmp_path / "x.loam")])
+        main(["level", str(tmp_path / "bare.tif"), "-o", str(tmp_path / "x.dirt")])
     assert "--units" in capsys.readouterr().err
-    r = level(str(tmp_path / "bare.tif"), str(tmp_path / "u" / "x.loam"), units="ft")
-    assert r["units"] == "ft" and "LOCAL:ft" in (tmp_path / "u" / "x.loam").read_text()
+    r = level(str(tmp_path / "bare.tif"), str(tmp_path / "u" / "x.dirt"), units="ft")
+    assert r["units"] == "ft" and "LOCAL:ft" in (tmp_path / "u" / "x.dirt").read_text()
     _kml(tmp_path / "far.kml", [(-85.7, 34.75), (-85.699, 34.75), (-85.699, 34.751)])
     with pytest.raises(ValueError, match="no coordinate system"):
-        level(str(tmp_path / "bare.tif"), str(tmp_path / "x.loam"), units="ft", boundary=str(tmp_path / "far.kml"))
+        level(str(tmp_path / "bare.tif"), str(tmp_path / "x.dirt"), units="ft", boundary=str(tmp_path / "far.kml"))
     _dem(tmp_path / "dem.tif", "EPSG:26916", 640000.0, 3846000.0, n=60)
     with pytest.raises(ValueError, match="uncovered"):
-        level(str(tmp_path / "dem.tif"), str(tmp_path / "x.loam"), boundary=str(tmp_path / "far.kml"))
+        level(str(tmp_path / "dem.tif"), str(tmp_path / "x.dirt"), boundary=str(tmp_path / "far.kml"))
     with pytest.raises(ValueError, match="--boundary"):
-        level(str(tmp_path / "dem.tif"), str(tmp_path / "x.loam"), max_cells=100)
+        level(str(tmp_path / "dem.tif"), str(tmp_path / "x.dirt"), max_cells=100)
     _ground(tmp_path / "ground.xml")
     with pytest.raises(ValueError, match="raster"):
-        level(str(tmp_path / "ground.xml"), str(tmp_path / "x.loam"), height_unit="m")
+        level(str(tmp_path / "ground.xml"), str(tmp_path / "x.dirt"), height_unit="m")
 
 
 def test_reading_a_raster_takes_only_the_window_it_needs(tmp_path, monkeypatch):
     """Sampling a corner of a large elevation tile reads that corner, not the tile, and gives the same heights as
     the whole tile would."""
     rasterio = pytest.importorskip("rasterio")
-    from loam.surfaces import raster_at
+    from dirtlathe.surfaces import raster_at
     _dem(tmp_path / "tile.tif", "EPSG:26916", 0.0, 0.0, n=1200)
     gx, gy = np.meshgrid(np.linspace(30.3, 90.7, 40), np.linspace(1100.2, 1150.9, 30))
     read = []
@@ -303,7 +303,7 @@ def test_reading_a_raster_takes_only_the_window_it_needs(tmp_path, monkeypatch):
 
 def test_field_boundaries_from_kml_and_shapefile(tmp_path):
     """The outer ring of the first polygon, closing point dropped, with the coordinate system the file states."""
-    from loam.surfaces import polygon_from_file, polygon_from_kml
+    from dirtlathe.surfaces import polygon_from_file, polygon_from_kml
     ll = [(-85.7, 34.75), (-85.699, 34.75), (-85.699, 34.751), (-85.7, 34.751)]
     _kml(tmp_path / "f.kml", ll)
     assert polygon_from_file(str(tmp_path / "f.kml")) == (ll, "EPSG:4326")
@@ -343,7 +343,7 @@ def test_a_shapefile_with_a_prj_places_the_field(tmp_path):
     back = pyproj.Transformer.from_crs("EPSG:26916", "EPSG:4269", always_xy=True)
     _shp(tmp_path / "clu.shp", [[back.transform(*p) for p in [*ring, ring[0]]]])
     (tmp_path / "clu.prj").write_text(pyproj.CRS("EPSG:4269").to_wkt("WKT1_ESRI"))
-    r = level(str(tmp_path / "dem.tif"), str(tmp_path / "o" / "f.loam"), boundary=str(tmp_path / "clu.shp"))
+    r = level(str(tmp_path / "dem.tif"), str(tmp_path / "o" / "f.dirt"), boundary=str(tmp_path / "clu.shp"))
     assert np.allclose(load(r["out"]).site["boundary"]["polygon"], ring, atol=0.01)
 
 
@@ -351,47 +351,47 @@ def test_area_files_in_a_program_may_be_shapefiles_but_not_kml(tmp_path):
     """A zone's `area file` is in site coordinates: a shapefile exported in the site's CRS works as GeoJSON does, and
     a KML, which is always latitude and longitude, is refused with the reason."""
     pytest.importorskip("shapefile")
-    from loam.grid import SiteGrid
+    from dirtlathe.grid import SiteGrid
     _ground(tmp_path / "ground.xml")
-    level(str(tmp_path / "ground.xml"), str(tmp_path / "field.loam"))
+    level(str(tmp_path / "ground.xml"), str(tmp_path / "field.dirt"))
     ring = [(40.0, 40.0), (40.0, 120.0), (160.0, 120.0), (160.0, 40.0)]
     _shp(tmp_path / "wet.shp", [[*ring, ring[0]]])
-    text = (tmp_path / "field.loam").read_text()
+    text = (tmp_path / "field.dirt").read_text()
     zone = 'zone wet {{ role exclusion; area file "{}" }}\n'
-    (tmp_path / "shp.loam").write_text(text + zone.format("wet.shp"))
-    g = SiteGrid(load(str(tmp_path / "shp.loam")), str(tmp_path))
+    (tmp_path / "shp.dirt").write_text(text + zone.format("wet.shp"))
+    g = SiteGrid(load(str(tmp_path / "shp.dirt")), str(tmp_path))
     assert g.masks["wet"].sum() * g.area == pytest.approx(120 * 80, rel=0.02)
     _kml(tmp_path / "wet.kml", [(-85.7, 34.75), (-85.699, 34.75), (-85.699, 34.751)])
-    (tmp_path / "kml.loam").write_text(text + zone.format("wet.kml"))
+    (tmp_path / "kml.dirt").write_text(text + zone.format("wet.kml"))
     with pytest.raises(ValueError, match="site coordinates"):
-        SiteGrid(load(str(tmp_path / "kml.loam")), str(tmp_path))
+        SiteGrid(load(str(tmp_path / "kml.dirt")), str(tmp_path))
 
 
 def test_a_fleet_without_dozers_gets_its_tasks_by_capability(tmp_path, capsys):
-    """A tractor-drawn scraper and a land plane (a grader, to Loam) do a farm's levelling. The tasks are then
+    """A tractor-drawn scraper and a land plane (a grader, to Dirtlathe) do a farm's levelling. The tasks are then
     given by capability, the stale rule follows the fleet's own probe, and the job still finishes. A pad is
     levelled with compaction on request."""
     _ground(tmp_path / "ground.xml")
-    (tmp_path / "fleet.loam").write_text(
+    (tmp_path / "fleet.dirt").write_text(
         "probe rover1 { kind rover; sensor lidar; rate 10 min; accuracy 0.05 ft; coverage site; stale_after 30 min }\n"
         "machine sc1 { class scraper; blade 10 ft; max_speed 5 mph }\n"
         "machine lp1 { class grader; blade 12 ft; max_speed 4 mph }\n")
-    main(["level", str(tmp_path / "ground.xml"), "-o", str(tmp_path / "farm.loam"), "--fleet",
-          str(tmp_path / "fleet.loam"), "--fall", "300", "--min-slope", "0.2", "--max-slope", "0.4",
+    main(["level", str(tmp_path / "ground.xml"), "-o", str(tmp_path / "farm.dirt"), "--fleet",
+          str(tmp_path / "fleet.dirt"), "--fall", "300", "--min-slope", "0.2", "--max-slope", "0.4",
           "--cross-slope", "0.1", "--edge", "15 ft", "--json"])
     r = json.loads(capsys.readouterr().out)
     assert r["check"] == "ok" and 0.4 <= r["slope_pct"] <= math.hypot(0.4, 0.1) + 1e-3
-    text = (tmp_path / "farm.loam").read_text()
+    text = (tmp_path / "farm.dirt").read_text()
     assert "by      cap cut" in text and "by     cap spread" in text and "by     cap finish" in text
     assert "age(rover1) > 30 min" in text and "class dozer" not in text
-    m = load(str(tmp_path / "farm.loam"))
+    m = load(str(tmp_path / "farm.dirt"))
     rep = Sim(m, str(tmp_path), events=Events.none(), log=lambda x: None).run()
     assert rep["finished"] and rep["true_ground"]["within_tolerance_pct"] >= 95
-    r = level(str(tmp_path / "ground.xml"), str(tmp_path / "pad.loam"), compaction=True)
+    r = level(str(tmp_path / "ground.xml"), str(tmp_path / "pad.dirt"), compaction=True)
     m = load(r["out"])
     assert "compact" in m.tasks and "rl1" in m.machines
-    assert "pause task compact" in (tmp_path / "pad.loam").read_text()
-    # `loam plan` keeps writing for dozers and a roller by default, and takes the same option.
-    r = plan(r["design_file"], str(tmp_path / "p.loam"), design="level", existing="EG",
+    assert "pause task compact" in (tmp_path / "pad.dirt").read_text()
+    # `dirtlathe plan` keeps writing for dozers and a roller by default, and takes the same option.
+    r = plan(r["design_file"], str(tmp_path / "p.dirt"), design="level", existing="EG",
              existing_file=str(tmp_path / "ground.xml"), compaction=False)
     assert "compact" not in load(r["out"]).tasks

@@ -5,12 +5,12 @@ from conftest import MINI, errors
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from loam.checker import check
-from loam.compiler import explain, manifest
-from loam.evaluate import Stat
-from loam.lexer import LoamSyntaxError, tokenize
-from loam.parser import parse
-from loam.units import Quantity, UnitError, lookup
+from dirtlathe.checker import check
+from dirtlathe.compiler import explain, manifest
+from dirtlathe.evaluate import Stat
+from dirtlathe.lexer import DirtlatheSyntaxError, tokenize
+from dirtlathe.parser import parse
+from dirtlathe.units import Quantity, UnitError, lookup
 
 
 def test_example_checks_clean(example_model):
@@ -20,7 +20,7 @@ def test_example_checks_clean(example_model):
     assert example_model.order == ["strip_A", "top_up_C", "compact_C", "finish_pad"]
     assert "strip_A" in explain(example_model)
     topics = manifest(example_model)["topics"]["machines"]["dz1"]
-    assert topics["order"] == "loam/v0/pad_north/dz1/order"
+    assert topics["order"] == "dirtlathe/v0/pad_north/dz1/order"
 
 
 def test_minimal_program_is_clean():
@@ -29,30 +29,30 @@ def test_minimal_program_is_clean():
 
 
 def test_version_header():
-    """A program must start with `loam <version>`, and the version must be one this implementation supports."""
+    """A program must start with `dirtlathe <version>`, and the version must be one this implementation supports."""
     assert parse(MINI).version == "0.0.1"
-    assert any("unsupported Loam version" in e for e in errors(MINI.replace("loam 0.0.1", "loam 0.1")))
-    with pytest.raises(LoamSyntaxError, match="must start with"):
+    assert any("unsupported Dirtlathe version" in e for e in errors(MINI.replace("dirtlathe 0.0.1", "dirtlathe 0.1")))
+    with pytest.raises(DirtlatheSyntaxError, match="must start with"):
         parse("site s { }")
 
 
 @pytest.mark.parametrize("src, line, col", [
-    ('loam 0.0.1\nsite s {\n  crs "x\n}', 3, 7),             # unterminated string
-    ("loam 0.0.1\nsite s { crs @ }", 2, 14),                  # bad character
-    ("loam 0.0.1\nsite s { crs \"x\"", 2, 17),                # missing }
-    ("loam 0.0.1\nwidget w { }", 2, 1),                       # unknown kind
-    ("loam 0.0.1\ntask t { until a < b < c }", 2, 22),        # chained comparison
+    ('dirtlathe 0.0.1\nsite s {\n  crs "x\n}', 3, 7),             # unterminated string
+    ("dirtlathe 0.0.1\nsite s { crs @ }", 2, 14),                  # bad character
+    ("dirtlathe 0.0.1\nsite s { crs \"x\"", 2, 17),                # missing }
+    ("dirtlathe 0.0.1\nwidget w { }", 2, 1),                       # unknown kind
+    ("dirtlathe 0.0.1\ntask t { until a < b < c }", 2, 22),        # chained comparison
 ])
 def test_syntax_error_positions(src, line, col):
     """A syntax error reports the line and column where the problem is, so an editor can jump to it."""
-    with pytest.raises(LoamSyntaxError) as e:
+    with pytest.raises(DirtlatheSyntaxError) as e:
         parse(src)
     assert (e.value.line, e.value.col) == (line, col)
 
 
 def test_lists_span_lines_and_allow_trailing_comma():
     """A list may run over several lines and end with a comma."""
-    prog = parse('loam 0.0.1\nzone z { role cut; area polygon [\n (0, 0),\n (1, 0),\n (1, 1),\n] }')
+    prog = parse('dirtlathe 0.0.1\nzone z { role cut; area polygon [\n (0, 0),\n (1, 0),\n (1, 1),\n] }')
     assert len(prog.decls[0].get("area").args[1].items) == 3
 
 
@@ -135,7 +135,7 @@ def test_warnings_are_reported():
     """Things that are legal but probably wrong (a cut with nowhere for the spoil, a machine without the capability)
     are warnings, not errors.
     """
-    from loam.checker import check
+    from dirtlathe.checker import check
     _, diags = check(parse(MINI.replace("spoil -> A; ", "").replace("blade 10 ft", "blade 10 ft; caps [haul]")
                            .replace("by class dozer", "by d1")))
     warns = [d.msg for d in diags if d.level == "warning"]
@@ -180,7 +180,7 @@ def test_stat_attributes():
 
 def test_comparisons_absorb_unit_rounding():
     """0.95 compared with `95 %` is equal, despite floating-point rounding in the unit conversion."""
-    from loam.evaluate import Context, evaluate
+    from dirtlathe.evaluate import Context, evaluate
 
     class Ctx(Context):
         """A site where every zone is compacted to exactly 95 %."""
@@ -192,7 +192,7 @@ def test_comparisons_absorb_unit_rounding():
 
 
 # Property test (Hypothesis): random sequences of these pieces are thrown at the parser and checker.
-TOKENS = st.sampled_from(["loam", "0.0.1", "site", "task", "zone", "s", "{", "}", "(", ")", "[", "]", ",", ";",
+TOKENS = st.sampled_from(["dirtlathe", "0.0.1", "site", "task", "zone", "s", "{", "}", "(", ")", "[", "]", ",", ";",
                           "\n", "->", "<", ">=", "±", "0.5", "ft", "min", "%", '"x"', "until", "when", "and", "#c",
                           "residual", ".", "rect", "where", "area"])
 
@@ -200,11 +200,11 @@ TOKENS = st.sampled_from(["loam", "0.0.1", "site", "task", "zone", "s", "{", "}"
 @settings(max_examples=400, deadline=None)
 @given(st.lists(TOKENS, max_size=40))
 def test_parser_and_checker_never_crash(tokens):
-    """Any input either parses or raises LoamSyntaxError; the checker never raises."""
-    src = "loam 0.0.1\n" + " ".join(tokens)
+    """Any input either parses or raises DirtlatheSyntaxError; the checker never raises."""
+    src = "dirtlathe 0.0.1\n" + " ".join(tokens)
     try:
         prog = parse(src)
-    except LoamSyntaxError:
+    except DirtlatheSyntaxError:
         return
     check(prog)
 

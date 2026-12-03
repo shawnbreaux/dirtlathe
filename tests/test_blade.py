@@ -1,5 +1,5 @@
-"""A blade held to the next-pass surface by the bridge, for a machine with nobody aboard (`loam.runtime.blade`,
-`loam mavlink --blade-servo`)."""
+"""A blade held to the next-pass surface by the bridge, for a machine with nobody aboard (`dirtlathe.runtime.blade`,
+`dirtlathe mavlink --blade-servo`)."""
 import math
 import threading
 import time
@@ -10,17 +10,17 @@ import pytest
 from test_bridges import Controller
 from test_safety import FakeRover, free_port
 
-from loam import wire
-from loam.checker import check, has_errors
-from loam.cli import main
-from loam.geo import Frame
-from loam.grid import SiteGrid
-from loam.landxml import write_grid_tin
-from loam.parser import parse
-from loam.runtime.blade import DEADBAND_FT, Blade
+from dirtlathe import wire
+from dirtlathe.checker import check, has_errors
+from dirtlathe.cli import main
+from dirtlathe.geo import Frame
+from dirtlathe.grid import SiteGrid
+from dirtlathe.landxml import write_grid_tin
+from dirtlathe.parser import parse
+from dirtlathe.runtime.blade import DEADBAND_FT, Blade
 
 # A 200 by 100 ft yard. The ground lies flat at 101 ft; the pad is to come down to 100 ft, half a foot a pass.
-SRC = """loam 0.0.2
+SRC = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; existing "e.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
 probe p { kind static; sensor lidar; rate 5 min; accuracy 0.05 ft }
 machine dz1 { class dozer; blade 10 ft; max_speed 4 mph }
@@ -39,7 +39,7 @@ def yard(tmp_path):
     flat = np.ones((len(ys), len(xs)))
     write_grid_tin(str(tmp_path / "d.xml"), "FG", xs, ys, 100.0 * flat, "ft")
     write_grid_tin(str(tmp_path / "e.xml"), "EG", xs, ys, 101.0 * flat, "ft")
-    (tmp_path / "yard.loam").write_text(SRC)
+    (tmp_path / "yard.dirt").write_text(SRC)
     model, diags = check(parse(SRC))
     assert not has_errors(diags), [d.msg for d in diags]
     return model, SiteGrid(model, str(tmp_path))
@@ -188,12 +188,12 @@ def test_the_last_small_step_to_fully_raised_is_sent(tmp_path):
 
 
 def test_the_bridge_holds_the_blade_of_a_vehicle(tmp_path, mqtt_broker, capsys):
-    """`loam mavlink --blade-servo` against the fake ArduPilot, over a real broker. Before any order the blade is
+    """`dirtlathe mavlink --blade-servo` against the fake ArduPilot, over a real broker. Before any order the blade is
     raised. On a cut order the servo is moved to put the edge on the next-pass surface while the vehicle is in the
     window, and raised when it leaves and when the order is done. A survey published on the site's terrain topic
     changes where the edge is put on the next order. `--blade-zero` measures the blade's height first."""
     pytest.importorskip("pymavlink")
-    from loam.runtime.mavlink import blade_zero, run_mavlink
+    from dirtlathe.runtime.mavlink import blade_zero, run_mavlink
     model, g = yard(tmp_path)
     lat0, lon0 = 34.4459, -85.7197
     frame = Frame(FT, 0.0, lat0, lon0)
@@ -258,7 +258,7 @@ def test_the_bridge_holds_the_blade_of_a_vehicle(tmp_path, mqtt_broker, capsys):
     # The command refuses a blade without its height, and a zero without the servo.
     for extra in (["--blade-servo", "9"], ["--blade-zero", "99.5"]):
         with pytest.raises(SystemExit):
-            main(["mavlink", str(tmp_path / "yard.loam"), "--machine", "dz1", "--vehicle", "udpin:127.0.0.1:1",
+            main(["mavlink", str(tmp_path / "yard.dirt"), "--machine", "dz1", "--vehicle", "udpin:127.0.0.1:1",
                   "--origin", f"{lat0},{lon0}", *extra])
     assert "--blade-height" in capsys.readouterr().err
 
@@ -268,7 +268,7 @@ def test_the_blade_height_can_come_from_a_second_gps():
     the vehicle's own altitude is not used, a second GPS without an RTK fix gives no height, and a height that
     stops arriving is gone within a second."""
     pytest.importorskip("pymavlink")
-    from loam.runtime.mavlink import Vehicle, blade_zero
+    from dirtlathe.runtime.mavlink import Vehicle, blade_zero
     lat0, lon0 = 34.4459, -85.7197
     frame = Frame(FT, 0.0, lat0, lon0)
     port = free_port()

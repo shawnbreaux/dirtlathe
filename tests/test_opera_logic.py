@@ -153,7 +153,7 @@ def odom(x=0.0, y=0.0, speed=0.0):
 
 def carrier(**kw):
     """A Carrier adapter wired to the stand-ins instead of ROS. `kw` overrides any attribute."""
-    from loam.runtime.opera import Carrier, MapFrame
+    from dirtlathe.runtime.opera import Carrier, MapFrame
     c = Carrier.__new__(Carrier)
     c.__dict__.update(frame=MapFrame(1.0), dumper=None, goal=None, lock=threading.Lock(), state="idle",
                       nav=Client(), follow=Client(), speed_pub=Pub(), odom=odom(), line_step=0.25, k=0, left=[],
@@ -304,10 +304,10 @@ def test_bridge_reports_a_protective_stop_without_pausing_the_vehicle():
     """
     from conftest import EXAMPLE
 
-    from loam.cli import load
-    from loam.runtime.bridge import bridge_state
-    from loam.runtime.bus import Clock
-    from loam.runtime.machine import MachineSim
+    from dirtlathe.cli import load
+    from dirtlathe.runtime.bridge import bridge_state
+    from dirtlathe.runtime.bus import Clock
+    from dirtlathe.runtime.machine import MachineSim
     ms = MachineSim(load(EXAMPLE), "dz1", "unused", (0.0, 0.0))
     ms.last_hb, ms.order, ms.waiting = time.time(), {"orderId": "o1"}, False
     adapter = Msg(pose=(1.0, 2.0, 0.0), fault=None, blocked=None, fix_name="odom")
@@ -324,7 +324,7 @@ def test_bridge_reports_a_protective_stop_without_pausing_the_vehicle():
 
 def test_carrier_dumps_only_standing_still(ros_stubs, monkeypatch):
     """The vessel is raised only once the machine has stopped moving, then lowered, and then the machine drives on."""
-    from loam.runtime import opera
+    from dirtlathe.runtime import opera
     dumper = Client()
     c = carrier(dumper=dumper, SetDumpAngle=_action("Dump"))
     c.odom.speed = 0.5                                                # still rolling
@@ -361,7 +361,7 @@ def excavator(points, times):
     """An Excavator adapter with a ready-made trajectory, wired to the stand-ins instead of ROS."""
     from test_safety import ARM
 
-    from loam.runtime.opera import Chain, Excavator, ExcavatorIK
+    from dirtlathe.runtime.opera import Chain, Excavator, ExcavatorIK
     ik = ExcavatorIK(Chain(ARM, tip="tip"))
     e = Excavator.__new__(Excavator)
     e.__dict__.update(ik=ik, arm=Client(), points=points, times=times, targets=[None] * len(points),

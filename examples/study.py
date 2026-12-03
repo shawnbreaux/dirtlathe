@@ -1,4 +1,4 @@
-"""Monte Carlo study of open-loop vs closed-loop execution of examples/pad_north.loam.
+"""Monte Carlo study of open-loop vs closed-loop execution of examples/pad_north.dirt.
 
     python examples/study.py [--seeds 50] [--jobs 8]
 
@@ -24,9 +24,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
-from loam.checker import check  # noqa: E402
-from loam.parser import parse_file  # noqa: E402
-from loam.sim import Beliefs, Events, Sim, Soil  # noqa: E402
+from dirtlathe.checker import check  # noqa: E402
+from dirtlathe.parser import parse_file  # noqa: E402
+from dirtlathe.sim import Beliefs, Events, Sim, Soil  # noqa: E402
 
 MODEL = None
 
@@ -35,7 +35,7 @@ def _model():
     """The example program, parsed and checked once per worker process."""
     global MODEL
     if MODEL is None:
-        MODEL, _ = check(parse_file(os.path.join(HERE, "pad_north.loam")))
+        MODEL, _ = check(parse_file(os.path.join(HERE, "pad_north.dirt")))
     return MODEL
 
 
@@ -109,7 +109,7 @@ def main() -> None:
         return [r[key] for r in rows if r["exp"] == exp and r["mode"] == mode]
 
     md = ["# Simulation study: open loop vs closed loop", "",
-          f"Program `examples/pad_north.loam`; {a.seeds} seeds per mode in A, {nb} in B, {nc} per level in C.",
+          f"Program `examples/pad_north.dirt`; {a.seeds} seeds per mode in A, {nb} in B, {nc} per level in C.",
           "Values are means with 95 % bootstrap confidence intervals. \"In tolerance\" is the share of pad cells",
           "within ±0.1 ft on the *true* ground; \"program saw\" is the same share on what the program measured",
           "(closed loop) or predicted (open loop).", "",
