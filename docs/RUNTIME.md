@@ -89,9 +89,9 @@ DIR for the next run of the same program; `dirtlathe schedule` writes the plan b
 
 A rock, a geode or a material found in the ground is an `obstacle` report (from `dirtlathe obstacle`, the page, a
 sensor, or a machine about what it met). The controller does not stop for what the site's machines can move: it
-stops the work only for a find the size of a person or more, larger or heavier than every machine that can push,
-dig or load takes (its declared `max_object` and `max_object_mass`, or its class's), or reported as impossible to
-move. It sends the site stop itself and records the stoppage with the reason; `dirtlathe resume` ends it. Every
+stops the work only for a find the size of a person or more, larger or heavier than every machine online and working
+can move (worked out from each machine's declared `blade_height`, `bucket_width`, `weight` and `lift`, or its
+`max_object` and `max_object_mass`; see `dirtlathe/obstacle.py`), or reported as impossible to move. It sends the site stop itself and records the stoppage with the reason; `dirtlathe resume` ends it. Every
 find, stopped for or not, is logged and kept in the schedule JSON under `finds`.
 
 A stoppage is any time the work was stopped: `dirtlathe delay <cause>` (sends a site `stop` and a retained

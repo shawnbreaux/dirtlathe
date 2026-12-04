@@ -10,9 +10,13 @@ Added
   reported with `dirtlathe obstacle` (or the page, a sensor, or a machine about what it met), with its size and
   mass if known. The controller stops every machine only if the find is the size of a person (1.7 m, 5.6 ft) or
   more, larger or heavier than every machine on the site can move, or reported as impossible to move; anything
-  smaller is moved and the work goes on, logged and kept with the schedule. Machines take `max_object` and
-  `max_object_mass` (new mass units: kg, lb, tonne, ton); without them each class has a small, safe limit, and no
-  declared limit goes past the size of a person. `dirtlathe delay` no longer takes rock or material: those are
+  smaller is moved and the work goes on, logged and kept with the schedule. What a machine can move is worked out
+  from its own specification, declared in the program: `weight`, `blade_height`, `bucket_width` and `lift` (new
+  mass units: kg, lb, tonne, ton). A dozer pushes up to its blade height and half its weight (traction against
+  rock friction, with a margin); an excavator its rated lift; a loader half its bucket width and its rated
+  capacity; a grader half its moldboard. `max_object` and `max_object_mass` take a manufacturer's figure instead;
+  none goes past a person's size. Only machines online and working count, and a rock's mass when not given is that
+  of a solid granite sphere its size. The checker names machines whose specification is missing. `dirtlathe delay` no longer takes rock or material: those are
   judged, not chosen. The page's Stop work card asks a find's size.
 - **Schedules for project managers.** `dirtlathe schedule` writes the planned schedule (the program run in the
   simulator) and `dirtlathe run --status-dir` keeps it current, as Microsoft Project XML (Microsoft Project,

@@ -155,6 +155,7 @@ class Controller(Sim):
                 self.log(f"{n}: clock is {skew:+.1f} s from the controller's; no orders until it is synchronised"
                          if abs(skew) > MAX_CLOCK_SKEW_S else f"{n}: clock synchronised")
             s["skew"] = skew
+            s["errors"] = [e.get("code") for e in msg.get("errors", [])]
             s.update(seen=time.time(), safety=msg["safetyState"], x=msg["pose"]["x"], y=msg["pose"]["y"],
                      order=msg.get("orderId"), progress=msg.get("progress", 0.0), ts=max(s["ts"], ts))
             if s["conn"] == "unknown":
@@ -239,7 +240,8 @@ class Controller(Sim):
         `dirtlathe.obstacle` for the rule."""
         from ..obstacle import judge
         kind = str(msg.get("kind") or "other")
-        v = judge(self.m.machines, kind, msg.get("sizeM"), msg.get("massKg"), msg.get("movable"), msg.get("machine"))
+        v = judge(self.m.machines, kind, msg.get("sizeM"), msg.get("massKg"), msg.get("movable"), msg.get("machine"),
+                  self.working())
         where = f" at ({msg['x']:.0f}, {msg['y']:.0f})" if msg.get("x") is not None and msg.get("y") is not None \
             else ""
         note = v.why + where + (f"; {msg['note']}" if msg.get("note") else "")
@@ -439,6 +441,16 @@ class Controller(Sim):
         if self.estop or "delay" in self.open_stop:
             eff["stop"] = True
         return eff
+
+    def working(self) -> set[str]:
+        """The machines on site that could move something now: online, heard from within 3 s, and either "ok" or
+        stopped only by the site (a stop, an e-stop, the heartbeat). One stopped for its own reason (rolled over, a
+        fault) or degraded (no RTK fix: it is given no orders) is not counted."""
+        now = time.time()
+        site_stop = {"stop", "estop", "estopReset", "heartbeatLost"}
+        return {n for n, s in self.mstate.items()
+                if s["conn"] == "online" and now - s["seen"] < STATE_TIMEOUT_S
+                and (s["safety"] == "ok" or (s["safety"] == "stopped" and set(s.get("errors", [])) <= site_stop))}
 
     def machine_ready(self, name: str) -> bool:
         """May this machine be given an order? It must be online, heard from within 3 s, reporting "ok", not held by

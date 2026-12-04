@@ -490,7 +490,8 @@ class Checker:
         and its top speed.
         """
         tool_keys = {"blade": "length", "bucket": "volume", "drum": "length", "capacity": "volume",
-                     "width": "length", "max_object": "length", "max_object_mass": "mass"}
+                     "width": "length", "weight": "mass", "blade_height": "length", "bucket_width": "length",
+                     "lift": "mass", "max_object": "length", "max_object_mass": "mass"}
         self.unknown_keys(d, {"class", "caps", "max_speed", "endpoint", *tool_keys})
         self.required(d, ["class"])
         out: dict[str, Any] = {"name": d.name}
@@ -511,6 +512,11 @@ class Checker:
         if (s := d.get("endpoint")) and self.one(s):
             out["endpoint"] = self.string(s.args[0], "endpoint")
         self.model.machines[d.name] = out
+        from .obstacle import missing
+        if need := missing(out):
+            self.warn(f"machine '{d.name}' declares no {' or '.join(need)}: what it can move out of the way is "
+                      "unknown, so a rock reported with a size stops the work unless another machine can move it",
+                      d.pos)
 
     def decl_zone(self, d: A.Decl) -> None:
         """A zone: a part of the site with a role (cut, fill, finish, or an exclusion nothing may enter), a finish

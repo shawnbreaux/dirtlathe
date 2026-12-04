@@ -23,9 +23,11 @@ probe overhead {        # where measured ground comes from: a lidar on a tethere
   stale_after 15 min            # no survey for this long: all machines hold
 }
 
-# The fleet. A machine's class says what work it can do; its width sets the width of a pass.
-machine dz1 { class dozer;   blade 12 ft;  max_speed 3 mph }
-machine dz2 { class dozer;   blade 10 ft;  max_speed 3 mph }
+# The fleet. A machine's class says what work it can do; its width sets the width of a pass. Blade height and
+# operating weight (from each machine's spec sheet: these are typical of dozers with these blades) say what rocks
+# it can push out of the way; a find bigger than every working machine can move stops the work.
+machine dz1 { class dozer;   blade 12 ft;  blade_height 4.3 ft; weight 44000 lb; max_speed 3 mph }
+machine dz2 { class dozer;   blade 10 ft;  blade_height 3.6 ft; weight 29000 lb; max_speed 3 mph }
 machine rl1 { class roller;  drum 7 ft;    max_speed 4 mph }
 
 # Zones give areas a role. The whole pad must end within a tenth of a foot of design.

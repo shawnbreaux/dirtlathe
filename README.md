@@ -219,10 +219,14 @@ dirtlathe resume   job.dirt                                         # restart it
 - **A rock, a geode or a material does not stop the work unless it must.** `dirtlathe obstacle` (or a machine's
   own report) gives what was found and its size, and the work stops only if it is the size of a person (5.6 ft) or
   more, larger or heavier than every machine on the site can move, or a machine tried and could not move it.
-  Anything smaller is moved and the work goes on; the find is logged and kept with the schedule. Each machine
-  moves objects up to its class's limit (a dozer or excavator 3 ft and 1,500 kg, a loader 2.5 ft, a compact track
-  loader 1.5 ft, a grader or scraper 1 ft, a roller or truck nothing) or what it declares:
-  `machine dz1 { class dozer; max_object 4 ft; max_object_mass 3 tonne }`. The site e-stop and the program's rules (rain, people near machines, no recent survey) are
+  Anything smaller is moved and the work goes on; the find is logged and kept with the schedule. What each
+  machine can move is worked out from its own specification, and only machines online and working count: a dozer
+  pushes a rock up to its `blade_height` and half its `weight`; an excavator lifts its rated `lift` (or a fifth of
+  its weight); a loader takes half its `bucket_width` and its rated `lift`; a grader half its moldboard and a tenth
+  of its weight; a roller or truck nothing. A rock's mass, when not given, is taken as a solid granite sphere of its
+  size. A manufacturer's or engineer's figure can be declared instead (`max_object`, `max_object_mass`); none goes
+  past a person's size. The checker names any machine whose specification is missing:
+  `machine dz1 { class dozer; blade 12 ft; blade_height 4.3 ft; weight 44000 lb }`. The site e-stop and the program's rules (rain, people near machines, no recent survey) are
   recorded too. Each is an activity under "Work stoppages", and a task it interrupted carries MS Project's Stop
   and Resume dates and a note.
 - **The same IDs every time.** A task's ID comes from its name, so re-importing a newer file updates the same
@@ -473,13 +477,13 @@ Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the c
 | `dirtlathe/monitor.py`, `dirtlathe/monitor.html` | Live dashboard and replay pages |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 349 tests: finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 350 tests: finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 349 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 350 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe

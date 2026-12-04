@@ -15,7 +15,8 @@ from dirtlathe import wire
 from dirtlathe.broker import ACL
 from dirtlathe.checker import check, has_errors
 from dirtlathe.cli import load, main
-from dirtlathe.obstacle import HUMAN_M, judge, limits
+from dirtlathe.obstacle import HUMAN_M, estimated_mass, judge, missing
+from dirtlathe.obstacle import limit as limits
 from dirtlathe.parser import parse
 
 FT = 0.3048
@@ -31,40 +32,60 @@ def fleet(*decls: str) -> dict:
     return m.machines
 
 
-def test_small_finds_are_moved_and_big_ones_stop_the_work():
-    """With two dozers (3 ft, 1500 kg each by class) and a roller (moves nothing): an 8-inch geode and a 2 ft rock
-    are moved; a 4 ft rock, a rock too heavy, a person-sized boulder and a material a machine could not handle stop
-    the work. A material with no size is not judged too big."""
-    m = load(EXAMPLE).machines
-    cases = [("geode", 8 / 12 * FT, None, None, False), ("rock", 2 * FT, None, None, False),
-             ("rock", 3 * FT, None, None, False), ("rock", 4 * FT, None, None, True),
-             ("rock", 2 * FT, 3000.0, None, True), ("boulder", HUMAN_M, None, None, True),
-             ("material", None, None, None, False), ("material", None, None, False, True),
-             ("rock", 0.2, None, False, True)]
-    for kind, size, mass, movable, stop in cases:
-        v = judge(m, kind, size, mass, movable, "dz1")
-        assert v.stop == stop, (kind, size, mass, movable, v.why)
-        assert (v.movers == ["dz1", "dz2"]) == (not stop)
-    assert "rl1" not in judge(m, "rock", 0.1).movers                 # a roller moves nothing
-
-
-def test_declared_limits_count_but_never_past_the_size_of_a_person():
-    """A machine's own `max_object` and `max_object_mass` replace its class's; a limit declared above a person's
-    size is held to it. Mass units: kg, lb, tonne, short ton."""
-    m = fleet("machine big { class excavator; max_object 8 ft; max_object_mass 5 tonne }",
-              "machine ctl { class ctl }", "machine rl { class roller }")
-    assert limits(m["big"]) == (HUMAN_M, 5000.0)
-    assert limits(m["ctl"]) == (pytest.approx(1.5 * FT), 300.0)
-    assert not judge(m, "rock", 5 * FT, 4000.0).stop and judge(m, "rock", 5 * FT, 4000.0).movers == ["big"]
-    assert judge(m, "rock", 5 * FT, 6000.0).stop
-    assert judge(m, "boulder", 6 * FT).stop                               # past a person: stop, whatever the machine
-    assert fleet("machine a { class dozer; max_object_mass 3000 lb }")["a"]["max_object_mass"].si == \
-        pytest.approx(1360.78, abs=0.01)
-    assert fleet("machine a { class dozer; max_object_mass 2 ton }")["a"]["max_object_mass"].si == \
-        pytest.approx(1814.37, abs=0.01)
+def test_what_each_machine_moves_comes_from_its_own_specification():
+    """A dozer: its blade height, and half its weight (traction 0.6 against rock friction 0.6, half kept back). An
+    excavator: its rated lift, else a fifth of its weight, up to a person's size. A loader: half its bucket width and
+    its rated capacity. A grader: half its moldboard and a tenth of its weight. A roller or truck: nothing. A
+    declared max_object or max_object_mass wins, but never past a person's size. Units of mass: kg, lb, tonne, ton."""
+    m = fleet("machine dz { class dozer; blade 12 ft; blade_height 4 ft; weight 20 tonne }",
+              "machine ex { class excavator; weight 30000 lb }",
+              "machine ex2 { class excavator; lift 4 ton }",
+              "machine ld { class loader; bucket_width 8 ft; lift 5000 kg }",
+              "machine gr { class grader; blade_height 2 ft; weight 15 tonne }",
+              "machine big { class dozer; max_object 9 ft; max_object_mass 30 tonne }",
+              "machine rl { class roller }")
+    assert (limits(m["dz"]).size, limits(m["dz"]).mass) == (pytest.approx(4 * FT), pytest.approx(10000))
+    assert limits(m["ex"]).size == HUMAN_M and limits(m["ex"]).mass == pytest.approx(30000 * 0.45359237 / 5)
+    assert limits(m["ex2"]).mass == pytest.approx(4 * 907.18474)
+    assert (limits(m["ld"]).size, limits(m["ld"]).mass) == (pytest.approx(4 * FT), 5000)
+    assert (limits(m["gr"]).size, limits(m["gr"]).mass) == (pytest.approx(1 * FT), pytest.approx(1500))
+    assert (limits(m["big"]).size, limits(m["big"]).mass) == (HUMAN_M, 30000)
+    assert (limits(m["rl"]).size, limits(m["rl"]).mass) == (0, 0)
+    assert estimated_mass("rock", 1.0) == pytest.approx(2700 * 3.14159265 / 6) and estimated_mass("material", 1) is None
     with pytest.raises(AssertionError, match="length"):
-        fleet("machine a { class dozer; max_object 3 kg }")
-    assert judge({"t": {"class": "truck", "caps": ["haul"]}}, "rock", 0.1).stop     # nothing here moves a pebble
+        fleet("machine a { class dozer; blade_height 3 kg }")
+
+
+def test_a_machine_without_its_specification_is_named_and_not_counted():
+    """The checker names what a machine that moves things should declare; until then it moves nothing found."""
+    with open(EXAMPLE, encoding="utf-8") as f:
+        src = f.read().replace("blade_height 4.3 ft; weight 44000 lb;", "")
+    m, diags = check(parse(src))
+    warns = [d.msg for d in diags if "declares no" in d.msg]
+    assert warns == ["machine 'dz1' declares no blade_height or weight: what it can move out of the way is unknown, "
+                     "so a rock reported with a size stops the work unless another machine can move it"]
+    assert missing(m.machines["dz2"]) == [] and missing(m.machines["rl1"]) == []
+    assert judge(m.machines, "rock", 2 * FT).movers == ["dz2"]                # dz1 not counted
+
+
+def test_finds_against_the_example_fleet_and_the_machines_at_work():
+    """The example's dozers move 4.3 ft / 10 t and 3.6 ft / 6.6 t. Geodes and rocks they can push go on; a rock
+    only the bigger dozer can push goes on while it is working, and stops the work when it is not; a rock too heavy
+    for either, a person-sized boulder, a material a machine could not handle, and anything with no machine at work
+    stop the work. A material with no size is not judged too big."""
+    m = load(EXAMPLE).machines
+    both = {"dz1", "dz2", "rl1"}
+    cases = [("geode", 8 / 12 * FT, None, None, both, False), ("rock", 3.5 * FT, None, None, both, False),
+             ("rock", 4 * FT, None, None, both, False), ("rock", 4 * FT, None, None, {"dz2", "rl1"}, True),
+             ("rock", 2 * FT, 12000.0, None, both, True), ("boulder", HUMAN_M, None, None, both, True),
+             ("material", None, None, None, both, False), ("material", None, None, False, both, True),
+             ("rock", 0.1, None, None, set(), True)]
+    for kind, size, mass, movable, working, stop in cases:
+        v = judge(m, kind, size, mass, movable, "dz1", working)
+        assert v.stop == stop, (kind, size, mass, movable, working, v.why)
+    assert judge(m, "rock", 4 * FT, working=both).movers == ["dz1"]
+    assert "up to 2,562 kg as solid rock" in judge(m, "rock", 4 * FT, working={"dz2"}).why
+    assert "rl1" not in judge(m, "rock", 0.1).movers                     # a roller moves nothing
 
 
 def test_the_controller_moves_on_past_small_finds_and_stops_for_big_ones(site):  # noqa: F811
@@ -112,7 +133,7 @@ def test_dirtlathe_obstacle_reports_and_says_the_verdict(tmp_path, mqtt_broker, 
     try:
         main(["obstacle", EXAMPLE, "geode", "--size", "8 in", "--at", "12,34", "--broker", mqtt_broker, "--json"])
         assert json.loads(capsys.readouterr().out)["work"] == "goes on"
-        main(["obstacle", EXAMPLE, "rock", "--size", "120cm", "--mass", "2 tonne", "--broker", mqtt_broker, "--json"])
+        main(["obstacle", EXAMPLE, "rock", "--size", "150cm", "--mass", "2 tonne", "--broker", mqtt_broker, "--json"])
         r = json.loads(capsys.readouterr().out)
         assert r["work"] == "stops" and r["resume with"].startswith("dirtlathe resume")
         got: list = []
