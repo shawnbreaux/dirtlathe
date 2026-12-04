@@ -44,7 +44,8 @@ ACL = """\
 user controller
 topic readwrite dirtlathe/v0/#
 
-# The supervisor's laptop (dashboard, `dirtlathe resume`, `dirtlathe estop`, `dirtlathe deliver`, `dirtlathe delay`).
+# The supervisor's laptop (dashboard, `dirtlathe resume`, `dirtlathe estop`, `dirtlathe deliver`, `dirtlathe delay`,
+# `dirtlathe obstacle`).
 user supervisor
 topic read dirtlathe/v0/#
 topic write dirtlathe/v0/+/safety
@@ -52,6 +53,7 @@ topic write dirtlathe/v0/+/+/instantAction
 topic write dirtlathe/v0/+/estop
 topic write dirtlathe/v0/+/stockpile
 topic write dirtlathe/v0/+/delay
+topic write dirtlathe/v0/+/obstacle
 
 # Site sensors (`dirtlathe sense`, `dirtlathe terrain`, the e-stop radio) report; they command nothing.
 # They read the camera system's and the weather receiver's own topics.
@@ -60,6 +62,7 @@ topic write dirtlathe/v0/+/detection
 topic write dirtlathe/v0/+/weather
 topic write dirtlathe/v0/+/terrain
 topic write dirtlathe/v0/+/estop
+topic write dirtlathe/v0/+/obstacle
 topic read frigate/#
 topic write frigate/onConnect
 topic read rtl_433/#
@@ -96,6 +99,7 @@ topic read dirtlathe/v0/+/safety
 topic read dirtlathe/v0/+/estop
 topic write dirtlathe/v0/+/{name}/state
 topic write dirtlathe/v0/+/{name}/connection
+topic write dirtlathe/v0/+/{name}/obstacle
 """
 
 CONF = """\

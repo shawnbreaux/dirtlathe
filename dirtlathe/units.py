@@ -42,6 +42,11 @@ UNITS: dict[str, tuple[str, float]] = {
     "%": ("ratio", 0.01),
     # angle
     "deg": ("angle", 3.141592653589793 / 180),
+    # mass (an object's, for what a machine can move)
+    "kg": ("mass", 1.0),
+    "lb": ("mass", 0.45359237),
+    "tonne": ("mass", 1000.0),
+    "ton": ("mass", 907.18474),             # US short ton
 }
 
 # compound "a/b" units are built on demand: length/time -> rate

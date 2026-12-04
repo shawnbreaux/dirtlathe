@@ -6,7 +6,8 @@
     Work with field data     export, terrain, score, nmea
     One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser)
     Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill),
-                             delay (stop work for a cause), schedule (files for project managers)
+                             delay (stop work for a cause), obstacle (report a find: rock, material),
+                             schedule (files for project managers)
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire)
@@ -382,9 +383,21 @@ def add_field_commands(sub) -> None:
     p = sub.add_parser("delay", help="stop the work for a cause (cave-in, weather, rock, ...) and record it for the "
                                      "schedule; `dirtlathe resume` ends it")
     p.add_argument("file")
-    p.add_argument("cause", help="weather, cave-in, material, rock, utility, water, equipment, safety, inspection, "
-                                 "survey, or other")
+    p.add_argument("cause", help="weather, cave-in, utility, water, equipment, safety, inspection, survey, or "
+                                 "other (a rock or a material: `dirtlathe obstacle`)")
     p.add_argument("--note", default="", help="what happened, in a few words")
+    p.add_argument("--broker", default="localhost:1883")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("obstacle", help="report something found in the ground (rock, geode, material, ...); the "
+                                        "work stops only if no machine here can move it")
+    p.add_argument("file")
+    p.add_argument("kind", help="rock, geode, boulder, material, debris or other")
+    p.add_argument("--size", help="its largest dimension, e.g. '2 ft' or '60 cm'")
+    p.add_argument("--mass", help="its mass if known, e.g. '800 kg', '2 tonne' or '1500 lb'")
+    p.add_argument("--cannot-move", action="store_true", help="a machine tried and could not move it, or you judge "
+                                                              "that none can: the work stops")
+    p.add_argument("--at", help="where it is, site coordinates 'x,y'")
+    p.add_argument("--note", default="")
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("simulate-site", help="start a simulated world, probe and machines as separate processes")
@@ -924,6 +937,11 @@ def cmd_delay(model, a) -> None:
     cause = a.cause.lower()
     if cause not in CAUSES:
         sys.exit(f"dirtlathe: the cause is one of {', '.join(CAUSES)}")
+    if cause in ("rock", "material"):
+        # A rock or a material stops the work only if no machine here can deal with it: that is judged, not chosen.
+        sys.exit(f"dirtlathe: a {cause} stops the work only if no machine here can move or handle it. Report it "
+                 f"with `dirtlathe obstacle {a.file} {cause} --size '2 ft'` (or --cannot-move if a machine tried "
+                 "and could not): it stops the work if it must")
     site = model.site["name"]
     bus = Bus(a.broker, f"dirtlathe-delay-{os.getpid()}").start([])
     try:
@@ -935,6 +953,57 @@ def cmd_delay(model, a) -> None:
     finally:
         bus.stop()
     _show({"stopped": CAUSES[cause], "note": a.note, "resume with": f"dirtlathe resume {a.file}"}, a.json)
+
+
+def _amount(text: str | None, dim: str) -> float | None:
+    """A number with a unit ('2 ft', '60cm', '2 tonne') in SI, or None for no text. Exits on anything else."""
+    if text is None:
+        return None
+    import re
+
+    from .units import UnitError, lookup
+    m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*([A-Za-z0-9%/]+)\s*", text)
+    try:
+        if m is None:
+            raise UnitError(text)
+        d, factor = lookup(m.group(2))
+        if d != dim:
+            raise UnitError(text)
+    except UnitError:
+        sys.exit(f"dirtlathe: '{text}' is not a {dim} with a unit")
+    return float(m.group(1)) * factor
+
+
+def cmd_obstacle(model, a) -> None:
+    """`dirtlathe obstacle`: report something found in the ground. The verdict is given here, by the rule the
+    controller applies (see `dirtlathe.obstacle`): the work stops only if the find is the size of a person, or
+    beyond every machine on the site, or reported as impossible to move. The report goes to the controller, which
+    stops the site if so and records it either way.
+    """
+    from . import wire
+    from .obstacle import KINDS, judge
+    from .runtime.bus import Bus
+    kind = a.kind.lower()
+    if kind not in KINDS:
+        sys.exit(f"dirtlathe: the kind is one of {', '.join(KINDS)}")
+    size, mass = _amount(a.size, "length"), _amount(a.mass, "mass")
+    x = y = None
+    if a.at:
+        try:
+            x, y = (float(v) for v in a.at.split(","))
+        except ValueError:
+            sys.exit("dirtlathe: --at is 'x,y' in site coordinates")
+    v = judge(model.machines, kind, size, mass, False if a.cannot_move else None)
+    site = model.site["name"]
+    bus = Bus(a.broker, f"dirtlathe-obstacle-{os.getpid()}").start([])
+    try:
+        bus.pub(wire.topic(site, None, "obstacle"),
+                wire.obstacle(site, int(time.time()), kind, size, mass, False if a.cannot_move else None, x, y,
+                              a.note, ts=time.time()), qos=1, wait=5.0)
+    finally:
+        bus.stop()
+    _show({"work": "stops" if v.stop else "goes on", "why": v.why}
+          | ({"resume with": f"dirtlathe resume {a.file}"} if v.stop else {}), a.json)
 
 
 def cmd_simulate_site(model, a) -> None:
@@ -1241,7 +1310,7 @@ def cmd_role(model, a) -> None:
 FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink, "vda5050": cmd_vda5050,
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
                   "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "delay": cmd_delay,
-                  "schedule": cmd_schedule, "sense": cmd_sense,
+                  "obstacle": cmd_obstacle, "schedule": cmd_schedule, "sense": cmd_sense,
                   "broker": cmd_broker, "conform": cmd_conform, "nav2": cmd_nav2, "blade": cmd_blade,
                   "_role": cmd_role, "monitor": cmd_monitor,
                   "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea}

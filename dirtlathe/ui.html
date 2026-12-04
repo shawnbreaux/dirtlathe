@@ -125,8 +125,8 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
       <h2>Stop work</h2>
       <div class="row">
         <select id="cause" aria-label="Cause">
-          <option value="cave-in">Cave-in or slope failure</option><option value="rock">Rock, boulder or geode</option>
-          <option value="material">Material problem</option><option value="utility">Utility found or struck</option>
+          <option value="cave-in">Cave-in or slope failure</option><option value="rock">Rock, boulder or geode found</option>
+          <option value="material">Material found</option><option value="utility">Utility found or struck</option>
           <option value="water">Water or flooding</option><option value="weather">Weather</option>
           <option value="equipment">Equipment breakdown</option><option value="safety">Safety</option>
           <option value="inspection">Inspection or hold point</option><option value="survey">Survey or design question</option>
@@ -134,9 +134,13 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
         </select>
         <button id="stopWork" class="danger">Stop work</button>
       </div>
+      <div class="row" id="findRow" style="display:none">
+        <input id="size" placeholder="largest size, e.g. 2 ft" style="width:150px" aria-label="Size">
+        <label class="muted"><input type="checkbox" id="cannot"> a machine cannot move it</label>
+      </div>
       <div class="row"><input id="note" placeholder="what happened (optional)" style="flex:1" aria-label="Note"></div>
-      <p class="muted" style="margin:8px 0 0">Every machine stops and the cause goes into the schedule files.
-        <b>Resume</b> at the top restarts the work.</p>
+      <p class="muted" style="margin:8px 0 0" id="stopHelp">Every machine stops and the cause goes into the schedule
+        files. <b>Resume</b> at the top restarts the work.</p>
     </div>
 
     <div class="card">
@@ -256,9 +260,33 @@ $("runReal").onclick = () => {
   confirmReal = 0; $("runReal").textContent = "Real machines"; $("runReal").className = "";
   act("/api/start", {mode: "real"}, "Starting the controller for the real machines…");
 };
-$("stopWork").onclick = () => {
-  act("/api/delay", {cause: $("cause").value, note: $("note").value}, "Work stopped: every machine stops");
+// A rock or a material is reported, not stopped for: the work stops only if no machine here can move it, it is the
+// size of a person, or a machine could not move it. Everything else stops the work at once.
+const FIND = {rock: "rock", material: "material"};
+$("cause").onchange = () => {
+  const find = $("cause").value in FIND;
+  $("findRow").style.display = find ? "" : "none";
+  $("stopWork").textContent = find ? "Report it" : "Stop work";
+  $("stopWork").className = find ? "primary" : "danger";
+  $("stopHelp").innerHTML = find
+    ? "The work stops only if it is the size of a person, larger than every machine here can move, or a machine " +
+      "could not move it. Otherwise the machines move it and carry on; the find is logged."
+    : "Every machine stops and the cause goes into the schedule files. <b>Resume</b> at the top restarts the work.";
+};
+$("stopWork").onclick = async () => {
+  const cause = $("cause").value, note = $("note").value;
+  if (cause in FIND) {
+    if (!$("size").value.trim() && !$("cannot").checked) return toast("Give its size, or tick that a machine cannot move it");
+    try {
+      const r = await post("/api/obstacle", {kind: FIND[cause], size: $("size").value.trim(), cannotMove: $("cannot").checked, note});
+      toast(r.verdict.replace(/\n/g, ". "), 9000);
+    } catch (e) { toast(e.message, 8000); }
+    $("size").value = ""; $("cannot").checked = false;
+  } else {
+    act("/api/delay", {cause, note}, "Work stopped: every machine stops");
+  }
   $("note").value = "";
+  refresh();
 };
 $("planSched").onclick = () => act("/api/schedule", {}, "Writing the planned schedule…");
 const FILE_KIND = {xml: "MS Project XML", xer: "Primavera P6", csv: "Excel / CSV", ics: "Calendar", pdf: "PDF status",

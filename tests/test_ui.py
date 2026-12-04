@@ -303,12 +303,20 @@ def test_schedule_files_and_stopping_work_from_the_page(page, mqtt_broker):
             urllib.request.urlopen(p.url + bad)
         e.value.close()
         assert e.value.code == 404
-    bus = Bus(mqtt_broker, "test-ui-delay").start(["dirtlathe/v0/pad_north/delay"])
+    bus = Bus(mqtt_broker, "test-ui-delay").start(["dirtlathe/v0/pad_north/delay", "dirtlathe/v0/pad_north/obstacle"])
     try:
-        assert p.post("/api/delay", {"cause": "rock", "note": "geode"})[0] == 200
+        assert p.post("/api/delay", {"cause": "water", "note": "spring at 4 ft"})[0] == 200
         got = bus.drain(5.0)
-        assert got and got[0][1]["cause"] == "rock" and got[0][1]["note"] == "geode"
+        assert got and got[0][1]["cause"] == "water" and got[0][1]["note"] == "spring at 4 ft"
         assert "the cause is one of" in p.post("/api/delay", {"cause": "aliens"})[1]["error"]
+        assert "dirtlathe obstacle" in p.post("/api/delay", {"cause": "rock"})[1]["error"]
+        # A rock is reported, and the page says whether the work stops.
+        code, r = p.post("/api/obstacle", {"kind": "rock", "size": "2 ft", "note": "geode"})
+        assert code == 200 and "work: goes on" in r["verdict"]
+        code, r = p.post("/api/obstacle", {"kind": "material", "cannotMove": True, "note": "dozer bogged"})
+        assert code == 200 and "work: stops" in r["verdict"]
+        got = bus.drain(3.0)
+        assert [m["kind"] for _, m in got] == ["rock", "material"] and got[1][1]["movable"] is False
     finally:
         bus.stop()
     ws.kids.stop()

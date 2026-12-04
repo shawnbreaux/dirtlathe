@@ -110,6 +110,7 @@ class Controller(Sim):
         self.open_stop: dict[str, Stoppage] = {}            # "delay", "estop", or "rule:<name>"
         self.work_at_start: dict[str, float] = {}
         self.events = 0                                      # counts what the schedule files must show at once
+        self.finds: list[dict[str, Any]] = []                # things found in the ground, and what was done
 
     # -- outgoing -------------------------------------------------------------------------
     def emit(self, topic: str, msg: dict) -> None:
@@ -191,6 +192,8 @@ class Controller(Sim):
                 self._open("delay", cause, str(msg.get("note") or ""), "delay")
             else:
                 self._close("delay")
+        elif kind == "obstacle":
+            self.obstacle(msg)
         elif kind == "safety" and msg.get("command") == "resume":
             if "delay" in self.open_stop:
                 self.log("work resumed")
@@ -229,6 +232,29 @@ class Controller(Sim):
                       sum(v is not None for v in self.done_at.values())):
             self.events += 1                                 # a task started or finished
         return done
+
+    def obstacle(self, msg: dict) -> None:
+        """Something found in the ground. Work goes on if a machine here can move it; otherwise every machine is
+        stopped (a site stop, as `dirtlathe delay`) and the stoppage is recorded, until a resume. See
+        `dirtlathe.obstacle` for the rule."""
+        from ..obstacle import judge
+        kind = str(msg.get("kind") or "other")
+        v = judge(self.m.machines, kind, msg.get("sizeM"), msg.get("massKg"), msg.get("movable"), msg.get("machine"))
+        where = f" at ({msg['x']:.0f}, {msg['y']:.0f})" if msg.get("x") is not None and msg.get("y") is not None \
+            else ""
+        note = v.why + where + (f"; {msg['note']}" if msg.get("note") else "")
+        self.finds.append({"time": self.ts(), "kind": kind, "stopped": v.stop, "note": note})
+        del self.finds[:-500]
+        self.events += 1
+        if not v.stop:
+            self.log(f"found {note}")
+            return
+        self.log(f"WORK STOPPED: {note}")
+        cause = "rock" if kind in ("rock", "geode", "boulder") else "material" if kind in ("material", "debris") \
+            else "other"
+        self._open("delay", cause, note, "obstacle")
+        self.bus.pub(wire.topic(self.m.site["name"], None, "safety"),
+                     wire.safety(self.m.site["name"], int(time.time()), "stop", note[:200], ts=self.ts()), qos=1)
 
     # -- the record of stoppages -------------------------------------------------------------------
     def _open(self, key: str, cause: str, note: str, source: str) -> None:
@@ -553,6 +579,8 @@ class StatusFiles:
         with open(path, encoding="utf-8") as f:
             doc = json.load(f)
         doc["key"] = self.key
+        doc["finds"] = self.prior.get("finds", [])[-500:] + [f for f in ctl.finds
+                                                             if f not in self.prior.get("finds", [])]
         with open(path + ".part", "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=1)
         os.replace(path + ".part", path)

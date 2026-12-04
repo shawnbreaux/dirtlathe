@@ -6,6 +6,14 @@ before 1.0 any minor release may change the language.
 ## [Unreleased]
 
 Added
+- **Finds in the ground stop the work only when they must.** A rock, geode, boulder, material or debris is
+  reported with `dirtlathe obstacle` (or the page, a sensor, or a machine about what it met), with its size and
+  mass if known. The controller stops every machine only if the find is the size of a person (1.7 m, 5.6 ft) or
+  more, larger or heavier than every machine on the site can move, or reported as impossible to move; anything
+  smaller is moved and the work goes on, logged and kept with the schedule. Machines take `max_object` and
+  `max_object_mass` (new mass units: kg, lb, tonne, ton); without them each class has a small, safe limit, and no
+  declared limit goes past the size of a person. `dirtlathe delay` no longer takes rock or material: those are
+  judged, not chosen. The page's Stop work card asks a find's size.
 - **Schedules for project managers.** `dirtlathe schedule` writes the planned schedule (the program run in the
   simulator) and `dirtlathe run --status-dir` keeps it current, as Microsoft Project XML (Microsoft Project,
   Procore, Autodesk Construction Cloud, Primavera P6), Primavera P6 XER, CSV (Excel, and Buildertrend by hand

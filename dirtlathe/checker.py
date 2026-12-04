@@ -490,7 +490,7 @@ class Checker:
         and its top speed.
         """
         tool_keys = {"blade": "length", "bucket": "volume", "drum": "length", "capacity": "volume",
-                     "width": "length"}
+                     "width": "length", "max_object": "length", "max_object_mass": "mass"}
         self.unknown_keys(d, {"class", "caps", "max_speed", "endpoint", *tool_keys})
         self.required(d, ["class"])
         out: dict[str, Any] = {"name": d.name}

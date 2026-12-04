@@ -324,12 +324,12 @@ def test_dirtlathe_delay_stops_the_site_and_resume_clears_it(site, mqtt_broker, 
     prog = str(site / "pad_north.dirt")
     with pytest.raises(SystemExit, match="the cause is one of"):
         main(["delay", prog, "earthquake", "--broker", mqtt_broker])
-    main(["delay", prog, "rock", "--note", "geode, 4 ft", "--broker", mqtt_broker, "--json"])
-    assert json.loads(capsys.readouterr().out)["stopped"] == "Rock, boulder or geode"
+    main(["delay", prog, "utility", "--note", "gas line at 3 ft", "--broker", mqtt_broker, "--json"])
+    assert json.loads(capsys.readouterr().out)["stopped"] == "Utility found or struck"
     bus = Bus(mqtt_broker, "test-delay").start(["dirtlathe/v0/pad_north/delay"])
     try:
         got = bus.drain(3.0)
-        assert got and got[0][1]["cause"] == "rock" and got[0][1]["note"] == "geode, 4 ft"
+        assert got and got[0][1]["cause"] == "utility" and got[0][1]["note"] == "gas line at 3 ft"
         wire_valid("delay", got[0][1])
     finally:
         bus.stop()

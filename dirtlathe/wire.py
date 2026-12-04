@@ -15,6 +15,8 @@ Topics (all JSON, UTF-8):
     dirtlathe/v0/<site>/weather                  site sensors -> controller
     dirtlathe/v0/<site>/stockpile                supervisor -> controller (fill delivered to a stockpile)
     dirtlathe/v0/<site>/delay                    supervisor -> controller (work stopped for a cause)
+    dirtlathe/v0/<site>/obstacle                 supervisor, sensors -> controller (something found in the ground)
+    dirtlathe/v0/<site>/<machine>/obstacle       machine -> controller (what it met and could, or could not, move)
     dirtlathe/v0/<site>/status                   controller -> monitors (task progress, holds)
 """
 from __future__ import annotations
@@ -200,6 +202,22 @@ def delay(site: str, seq: int, cause: str, note: str = "", active: bool = True, 
     stop knows of it."""
     msg = header(seq, ts)
     msg.update({"site": site, "cause": cause, "note": note, "active": active})
+    return msg
+
+
+def obstacle(site: str, seq: int, kind: str, size_m: float | None = None, mass_kg: float | None = None,
+             movable: bool | None = None, x: float | None = None, y: float | None = None, note: str = "",
+             machine: str | None = None, ts: float = 0) -> dict:
+    """Something found in the ground: its `kind` (rock, geode, boulder, material, debris, other), its largest
+    dimension and mass if known, whether it can be moved (false: the machine tried and could not, or the person who
+    saw it judged so), where it is in site coordinates, and a note. The controller decides whether it stops the work
+    (see `dirtlathe.obstacle`). Not retained: it is a report of an event."""
+    msg = header(seq, ts)
+    msg.update({"site": site, "kind": kind, "note": note})
+    for k, v in (("sizeM", size_m), ("massKg", mass_kg), ("movable", movable), ("x", x), ("y", y),
+                 ("machine", machine)):
+        if v is not None:
+            msg[k] = v
     return msg
 
 

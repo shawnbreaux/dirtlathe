@@ -543,6 +543,12 @@ def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
                     ws.command(site, ["resume"])
                 elif url.path == "/api/delay":
                     ws.command(site, ["delay", str(a["cause"]), "--note", str(a.get("note") or "")[:200]])
+                elif url.path == "/api/obstacle":
+                    # A find: the work stops only if no machine can move it (see dirtlathe.obstacle).
+                    out = ws.command(site, ["obstacle", str(a["kind"]), "--note", str(a.get("note") or "")[:200],
+                                            *(["--size", str(a["size"])] if a.get("size") else []),
+                                            *(["--cannot-move"] if a.get("cannotMove") else [])])
+                    return self._json({"ok": True, "verdict": out})
                 elif url.path == "/api/schedule":
                     ws.plan_schedule(site)
                 elif url.path == "/api/deliver":

@@ -798,6 +798,69 @@
       ],
       "additionalProperties": false
     },
+    "obstacle": {
+      "type": "object",
+      "description": "dirtlathe/v0/<site>/obstacle (supervisor, sensors) or dirtlathe/v0/<site>/<machine>/obstacle (a machine): something found in the ground. The controller stops the work only if it is the size of a person, beyond every machine on the site, or movable=false. Not retained.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "0.0.1"
+        },
+        "headerId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "site": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "rock",
+            "geode",
+            "boulder",
+            "material",
+            "debris",
+            "other"
+          ]
+        },
+        "sizeM": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Largest dimension, metres"
+        },
+        "massKg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "movable": {
+          "type": "boolean",
+          "description": "false: it was tried and could not be moved"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "machine": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "headerId",
+        "timestamp",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
     "status": {
       "type": "object",
       "description": "dirtlathe/v0/<site>/status \u2014 the controller's summary for monitors (retained). Fields may be added.",
