@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dirtlathe"
-version = "0.0.13"
+version = "0.0.14"
 description = "dirtlathe: an open language for programmable, closed-loop earthmoving"
 readme = "README.md"
 license = "Apache-2.0"

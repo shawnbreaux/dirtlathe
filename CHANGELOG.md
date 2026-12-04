@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.14] - 2026-12-04
 
 Added
 - **Finds in the ground stop the work only when they must.** A rock, geode, boulder, material or debris is
