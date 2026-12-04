@@ -122,6 +122,7 @@ const EMBED = /*DIRTLATHE_DATA*/null;
 (EMBED ? Promise.resolve(EMBED) : fetch("run.json").then((r) => r.json())).then(start).catch((e) => {
   document.getElementById("clock").textContent = "could not load the recording: " + e.message;
 });
+// Everything below runs once the site description (and any recorded frames) is in hand.
 function start(DATA) {
 const site = DATA.site;
 // Shorthands: an element by id, and the current value of a CSS colour variable.
@@ -415,6 +416,7 @@ if (DATA.frames) {
   const mapAt = []; let last = null;                  // the latest map at or before each frame
   frames.forEach((f, i) => { if (f.map) last = f.map; mapAt[i] = last; });
   let shownAt = -1;
+  // Show frame i. Stepping forward one frame keeps the trails; a jump rebuilds them from the frames before it.
   function show(i) {
     const f = frames[i]; const shown = view.map;
     if (i !== shownAt + 1) { trails = {}; for (let k = Math.max(0, i - TRAIL); k < i; k++) track(frames[k].machines); }

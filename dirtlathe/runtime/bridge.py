@@ -41,40 +41,64 @@ class Adapter(Protocol):
 
     The MAVLink, VDA 5050 and OPERA modules each implement it.
     """
-    #   pose         (x, y, heading) in site coordinates and radians, or None until the vehicle has reported one
-    #   fix_ok       whether its position is good enough to work by (RTK fixed, localized, ...)
-    #   fix_name     the position quality in words, for the error text
-    #   fault        why the vehicle cannot work at all right now (link lost, its own e-stop, ...), or None
-    #   order_error  why it cannot carry out the *current order* (refused, navigation failed, ...), or None
-    #   blocked      why the vehicle's own protection is holding it for the moment (an obstacle ahead), or None;
-    #                the bridge reports it and leaves the vehicle alone, since it carries on by itself
-    #   poll()       read whatever the vehicle has sent; called every cycle
-    #   start(path, order, max_speed_ms)   take a new order; the vehicle must not move until pause(False)
-    #   pause(on)    hold the vehicle (True) or let it work (False); called every cycle, so it must be cheap
-    #   estop()      the hardest stop the protocol offers
-    #   fraction()   share of the current order done, 0-1
-    #   done()       whether the vehicle has finished the current order
-    #   close()      release the vehicle connection
     pose: tuple[float, float, float] | None
+    """(x, y, heading) in site coordinates and radians, or None until the vehicle has reported one."""
 
     @property
-    def fix_ok(self) -> bool: ...
-    @property
-    def fix_name(self) -> str: ...
-    @property
-    def fault(self) -> str | None: ...
-    @property
-    def order_error(self) -> str | None: ...
-    @property
-    def blocked(self) -> str | None: ...
+    def fix_ok(self) -> bool:
+        """Whether its position is good enough to work by (RTK fixed, localized, ...)."""
+        ...
 
-    def poll(self) -> None: ...
-    def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None: ...
-    def pause(self, on: bool) -> None: ...
-    def estop(self) -> None: ...
-    def fraction(self) -> float: ...
-    def done(self) -> bool: ...
-    def close(self) -> None: ...
+    @property
+    def fix_name(self) -> str:
+        """The position quality in words, for the error text."""
+        ...
+
+    @property
+    def fault(self) -> str | None:
+        """Why the vehicle cannot work at all right now (link lost, its own e-stop, ...), or None."""
+        ...
+
+    @property
+    def order_error(self) -> str | None:
+        """Why it cannot carry out the current order (refused, navigation failed, ...), or None."""
+        ...
+
+    @property
+    def blocked(self) -> str | None:
+        """Why the vehicle's own protection is holding it for now (an obstacle ahead), or None.
+
+        The bridge reports it and leaves the vehicle alone, since it carries on by itself.
+        """
+        ...
+
+    def poll(self) -> None:
+        """Read whatever the vehicle has sent; called every cycle."""
+        ...
+
+    def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
+        """Take a new order; the vehicle must not move until `pause(False)`."""
+        ...
+
+    def pause(self, on: bool) -> None:
+        """Hold the vehicle (True) or let it work (False); called every cycle, so it must be cheap."""
+        ...
+
+    def estop(self) -> None:
+        """The hardest stop the protocol offers."""
+        ...
+
+    def fraction(self) -> float:
+        """Share of the current order done, 0-1."""
+        ...
+
+    def done(self) -> bool:
+        """Whether the vehicle has finished the current order."""
+        ...
+
+    def close(self) -> None:
+        """Release the vehicle connection."""
+        ...
 
 
 def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world: bool = False,

@@ -43,30 +43,54 @@ class Stat:
 class Context:
     """Interface the evaluator calls. Override in a simulator or a live runtime."""
 
-    # What each question means, and its units (all SI):
-    #   residual(zone)          measured minus design height of every cell in the zone, metres (+ is high)
-    #   tolerance(zone)         the zone's ± finish tolerance, metres
-    #   volume_remaining(zone)  material still to move to bring the zone to design, cubic metres
-    #   compaction(zone)        how compacted the zone's fill is, 0-1 (1 = fully compacted)
-    #   age(probe)              seconds since that probe's last survey
-    #   proximity(a, b)         smallest distance between any `a` and any `b` (people, machines), metres
-    #   weather(kind)           e.g. rain rate, metres per second
-    #   progress(task)          share of the task's work done, 0-1
-    #   done(task)              whether the task's `until` condition has held
-    #   deviation()             how far measured ground is from what the plan predicted, metres
-    #   elapsed()               seconds since the job started
-    def residual(self, zone: str) -> np.ndarray: raise NotImplementedError
-    def tolerance(self, zone: str) -> float: raise NotImplementedError
-    def volume_remaining(self, zone: str) -> float: raise NotImplementedError
-    def compaction(self, zone: str) -> float: raise NotImplementedError
-    def age(self, probe: str) -> float: raise NotImplementedError
-    def proximity(self, a: str, b: str) -> float: raise NotImplementedError
-    def weather(self, kind: str) -> float: raise NotImplementedError
-    def progress(self, task: str) -> float: raise NotImplementedError
-    def done(self, task: str) -> bool: raise NotImplementedError
-    def deviation(self) -> float: raise NotImplementedError
-    def elapsed(self) -> float: raise NotImplementedError
-    def reached(self, task: str) -> bool: raise NotImplementedError
+    # Every answer is in SI units.
+    def residual(self, zone: str) -> np.ndarray:
+        """Measured minus design height of every cell in the zone, metres (+ is high)."""
+        raise NotImplementedError
+
+    def tolerance(self, zone: str) -> float:
+        """The zone's ± finish tolerance, metres."""
+        raise NotImplementedError
+
+    def volume_remaining(self, zone: str) -> float:
+        """Material still to move to bring the zone to design, cubic metres."""
+        raise NotImplementedError
+
+    def compaction(self, zone: str) -> float:
+        """How compacted the zone's fill is, 0-1 (1 = fully compacted)."""
+        raise NotImplementedError
+
+    def age(self, probe: str) -> float:
+        """Seconds since that probe's last survey."""
+        raise NotImplementedError
+
+    def proximity(self, a: str, b: str) -> float:
+        """Smallest distance between any `a` and any `b` (people, machines), metres."""
+        raise NotImplementedError
+
+    def weather(self, kind: str) -> float:
+        """The weather reading named, in SI units (rain is a rate, metres per second)."""
+        raise NotImplementedError
+
+    def progress(self, task: str) -> float:
+        """Share of the task's work done, 0-1."""
+        raise NotImplementedError
+
+    def done(self, task: str) -> bool:
+        """Whether the task's `until` condition has held."""
+        raise NotImplementedError
+
+    def deviation(self) -> float:
+        """How far the measured ground is from what the plan predicted, metres."""
+        raise NotImplementedError
+
+    def elapsed(self) -> float:
+        """Seconds since the job started."""
+        raise NotImplementedError
+
+    def reached(self, task: str) -> bool:
+        """Whether an implied strip or pipe task's own cells are at its target height (see stages.py)."""
+        raise NotImplementedError
 
 
 def in_tolerance(ctx: Context, zone: str) -> bool:

@@ -55,11 +55,14 @@ MIN_STEP_US = 2              # a new pulse width is sent only if it differs by t
 
 class Grader(Protocol):
     """What a vehicle adapter adds to be given a blade to hold: its height and one actuator."""
-    #   altitude        the height to grade by, site units; None when the vehicle has none it can vouch for
-    #   implement(pwm)  set the blade actuator's pulse width, microseconds
     @property
-    def altitude(self) -> float | None: ...
-    def implement(self, pwm: int) -> None: ...
+    def altitude(self) -> float | None:
+        """The height to grade by, site units; None when the vehicle has none it can vouch for."""
+        ...
+
+    def implement(self, pwm: int) -> None:
+        """Set the blade actuator's pulse width, microseconds."""
+        ...
 
 
 class Surface:

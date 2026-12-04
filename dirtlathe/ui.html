@@ -187,7 +187,9 @@ const TOKEN = "__TOKEN__";
 const $ = (id) => document.getElementById(id);
 let S = null, logAfter = 0, viewKind = "", confirmReal = 0, busy = false;
 
+// Text made safe to put inside HTML: the five characters that could start markup become entities.
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// A short message at the foot of the page that hides itself after `ms` milliseconds; a new one replaces it.
 function toast(msg, ms = 4000) {
   const t = $("toast"); t.textContent = msg; t.style.display = "block";
   clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), ms);
@@ -201,6 +203,7 @@ async function post(path, body, raw = false) {
   if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 }
+// A button's action: post it, say so (or show the error), then redraw from the server's state.
 async function act(path, body, okMsg) {
   try { await post(path, body); if (okMsg) toast(okMsg); } catch (e) { toast(e.message, 7000); }
   refresh();
@@ -304,6 +307,7 @@ $("deliver").onclick = () => {
 // -- drawing the state -------------------------------------------------------------------------------------------
 function chip(id, cls, text) { $(id).className = `chip ${cls}`; $(id).lastElementChild.textContent = text; }
 
+// The program panel: its name, ready or not, files still needed, errors and warnings, and what it does.
 function drawProgram(s) {
   if (!s) return ($("prog").innerHTML = "No site yet. Import one above.");
   if (!s.program) {
@@ -327,6 +331,7 @@ function drawProgram(s) {
   $("prog").innerHTML = h;
 }
 
+// A finished simulation: headline numbers, each task's passes and times, and the before/after plot.
 function drawResult(sim) {
   const r = sim.report, tg = r.true_ground;
   const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
@@ -365,6 +370,7 @@ function drawView(s) {
   }
 }
 
+// Ask the page server for the current state and the log lines since the last ask, and redraw from it.
 async function refresh() {
   let s;
   try { s = await (await fetch(`/api/state?after=${logAfter}`)).json(); }
