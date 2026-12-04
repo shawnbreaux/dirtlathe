@@ -28,7 +28,7 @@ IN = 0.0254
 @pytest.mark.parametrize("name,key", [("#57", "no. 57"), ("No. 57 stone", "no. 57"), ("AASHTO 57", "no. 57"),
                                       ("57", "no. 57"), ("#467", "no. 467"), ("crusher run", "dense graded aggregate"),
                                       ("GAB", "dense graded aggregate"), ("ABC", "dense graded aggregate"),
-                                      ("Class B riprap", "ncdot class b"), ("VDOT Class II", "vdot class ii"),
+                                      ("NCDOT Class B riprap", "ncdot class b"), ("VDOT Class II", "vdot class ii"),
                                       ("CH", "fat clay"), ("clay", "lean clay"), ("structural fill", "select fill"),
                                       ("filter fabric", "geotextile"), ("topsoil", "topsoil"), ("blacktop", "asphalt"),
                                       ("slab", "concrete")])
@@ -103,7 +103,7 @@ zone apron { role finish; area rect (60, 0) (80, 20); layer geotextile; layer "N
 stockpile sel { area rect (0, 60) (20, 80); material "select fill"; available 300 yd3 }
 stockpile st { area rect (30, 60) (40, 70); material "#57"; available 120 ton }
 stockpile gab { area rect (50, 60) (60, 70); material GAB; available 200 ton; density 1.45 ton/yd3 }
-stockpile rr { area rect (70, 60) (80, 70); material "class b riprap"; available 60 ton }
+stockpile rr { area rect (70, 60) (80, 70); material "NCDOT Class B"; available 60 ton }
 stockpile ts { area rect (85, 60) (95, 70); material topsoil }
 task f { op fill; zone pad; by class dozer; source [sel]; until in_tolerance(pad) }
 """
@@ -149,7 +149,7 @@ def test_no_machine_to_set_riprap_is_a_warning():
     """Riprap is set by an excavator (`place`); a fleet without one is told so."""
     prog = (HEAD % "").replace("machine ex {", "machine ex2 { class roller; drum 7 ft }\n# ") + \
         'zone a { role finish; area rect (0,0) (10,10); layer "NCDOT Class B" 12 in }\n' \
-        'stockpile rr { area rect (20,20) (30,30); material "class b riprap" }'
+        'stockpile rr { area rect (20,20) (30,30); material "NCDOT Class B" }'
     _, d = check(parse(prog))
     assert any("no machine can place" in x.msg for x in d)
 
@@ -175,7 +175,7 @@ def site(tmp_path):
                   'stockpile sp1 { area rect (170, 0) (200, 40);  available 900 yd3;  material "select fill" }\n'
                   'stockpile st57 { area rect (170, 50) (190, 70); available 400 ton; material "#57" }\n'
                   'stockpile gab  { area rect (170, 75) (190, 95); available 600 ton; material GAB }\n'
-                  'stockpile rr   { area rect (-40, 60) (-10, 90); available 80 ton; material "class b riprap" }\n'
+                  'stockpile rr   { area rect (-40, 60) (-10, 90); available 80 ton; material "NCDOT Class B" }\n'
                   'stockpile top  { area rect (-40, 0) (-10, 40); material topsoil }')
     s = s.replace("until in_tolerance(pad)", "until in_tolerance(pad) and in_tolerance(apron)")
     (tmp_path / "layered.dirt").write_text(s)
@@ -490,3 +490,103 @@ def test_grade_model_zones_give_materials_and_mark_a_subgrade(tmp_path):
     assert [ly["material"] for ly in landxml_data.layers(info)] == ["riprap", "topsoil"]
     text = "\n".join(landxml_data.report(info))
     assert "grade zone 'Channel' (channel): riprap -> riprap" in text and "units: meter (m)" in text
+
+
+@pytest.mark.parametrize("name,label", [
+    ("ALDOT Class 2", "ALDOT Class 2 riprap"), ("aldot class 5 riprap", "ALDOT Class 5 riprap"),
+    ("GDOT Type 3 rip-rap", "GDOT Type 3 riprap"), ("GSWCC R-4", "GSWCC R-4 riprap"),
+    ("RAP", "reclaimed asphalt pavement"), ("millings", "reclaimed asphalt pavement"),
+    ("RCA", "recycled concrete aggregate"), ("chert", "chert"), ("muck", "organic soil"), ("MH", "elastic silt"),
+    ("lime stabilized subgrade", "lime stabilized subgrade"), ("soil cement", "cement stabilized subgrade"),
+    ("sod", "landscaping"), ("metal grate", "structure by others"), ("curb and gutter", "concrete"),
+    ("geogrid", "geogrid"), ("granular subbase", "dense graded aggregate"), ("surge stone", "surge stone"),
+    ("pavers", "pavers"), ("shale", "rock")])
+def test_the_southeastern_classes_recycled_base_stabilized_subgrade_and_work_by_others_are_known(name, label):
+    """ALDOT, GDOT and GSWCC riprap; recycled and local bases; stabilized subgrade; unsuitable soil; landscaping,
+    walls and pavers by others."""
+    assert materials.find(name).label == label
+
+
+@pytest.mark.parametrize("name", ["Class 1 riprap", "Type 1 riprap", "class 2 riprap"])
+def test_a_riprap_class_without_its_agency_is_not_guessed(name):
+    """"Class 1" is a different stone in each state: the name finds nothing, and the suggestions are riprap
+    classes of the agencies that have such a class."""
+    assert materials.find(name) is None
+    assert all(s.endswith("riprap") for s in materials.suggest(name))
+    assert any(s.startswith(("ALDOT", "GDOT")) for s in materials.suggest(name))
+
+
+def test_aldot_classes_are_sized_from_the_weight_of_their_largest_stone():
+    """A 200 lb stone of 165 lb/ft3 is a 15.9 in sphere; the median a quarter of the weight, 10.0 in."""
+    c2 = materials.find("ALDOT Class 2")
+    assert c2.dmax / IN == pytest.approx(15.9, abs=0.1) and c2.d50 / IN == pytest.approx(10.0, abs=0.1)
+    assert c2.min_layer / IN == pytest.approx(15.9, abs=0.1)
+    assert materials.find("GDOT Type 1").min_layer / IN == pytest.approx(24)
+
+
+@pytest.mark.parametrize("body,site,msg", [
+    ('zone a { role fill; area rect (0,0) (10,10); fill_with muck }', "", "never used as fill"),
+    ('zone a { role fill; area rect (0,0) (10,10) }\nstockpile w { area rect (20,20) (30,30); material muck; '
+     'available 10 yd3 }\ntask t { op fill; zone a; by class dozer; source [w]; until in_tolerance(a) }', "",
+     "never used as fill"),
+    ('zone a { role finish; area rect (0,0) (10,10); layer "No. 57" 4 in; layer "lime stabilized subgrade" 8 in }',
+     "", "it is the bottom layer"),
+    ('zone a { role fill; area rect (0,0) (10,10); structural }', '; soil MH', "is not fill under a structure"),
+])
+def test_unsuitable_soil_and_stabilized_subgrade_are_kept_in_their_place(body, site, msg):
+    """Organic soil is never fill; a stabilized subgrade is the bottom layer; elastic silt is not structural."""
+    assert any(msg in d for d in diags(body, site)), diags(body, site)
+
+
+def test_a_stabilized_subgrade_adds_no_height_and_is_noted_on_the_stone_above(site):
+    """8 in of lime under the pad: the subgrade is the design less the stone alone, and the first stone layer
+    is noted as going on the treated ground."""
+    p = site / "layered.dirt"
+    p.write_text(p.read_text().replace('layer "No. 57" 4 in;', 'layer "lime stabilized subgrade" 8 in; '
+                                                               'layer "No. 57" 4 in;'))
+    m = load(str(p))
+    lines: list[str] = []
+    s = Sim(m, str(site), log=lines.append)
+    mk = s.masks["pad"]
+    assert np.allclose(s.stages.subgrade[mk], (s.final - 10 / 12)[mk])
+    assert m.tasks["layer_pad_2"]["on"] == ["8 in of lime stabilized subgrade"]
+    assert any("by a reclaimer, not by this fleet" in ln for ln in lines)
+
+
+# LandXML 1.2's own material words (zoneMaterialType and shoulderMaterialType) and Civil 3D's standard shape codes.
+ZONE_WORDS = {"pavement-high-type": "asphalt", "pavement-intermediate-type": "asphalt",
+              "pavement-low-type": "asphalt", "soil": "site soil", "concrete": "concrete",
+              "stone": "dense graded aggregate", "riprap": "riprap", "turf": "topsoil",
+              "gravel": "dense graded aggregate", "paved": "asphalt", "metal": "structure by others",
+              "metal grate": "structure by others", "composite": None, "timber": "structure by others", "other": None}
+SHAPE_CODES = {"Pave1": "asphalt", "Pave2": "asphalt", "Base": "dense graded aggregate",
+               "SubBase": "dense graded aggregate", "Curb": "concrete", "Sidewalk": "concrete"}
+
+
+@pytest.mark.parametrize("word,key", [*ZONE_WORDS.items(), *SHAPE_CODES.items()])
+def test_every_landxml_material_word_and_civil3d_shape_code_has_a_meaning(word, key):
+    """Each of LandXML's fifteen material words maps to the catalogue, except "composite" and "other", which name
+    no one material and are reported for a person to name; Civil 3D's six standard shape codes map too."""
+    assert landxml_data.material_of(word) == key
+
+
+def test_curbs_and_walks_stand_beside_the_pavement_and_material_properties_are_read(tmp_path):
+    """A corridor's Curb and Sidewalk shapes are not stacked over the subgrade; the plan lists them. A property
+    of the design software that names a material is mapped."""
+    p = tmp_path / "c3d.xml"
+    civil3d(p)
+    root = ET.parse(p).getroot()
+    ns = {"x": "http://www.landxml.org/schema/LandXML-1.2"}
+    sec = root.find(".//x:CrossSect", ns)
+    ET.SubElement(sec, "DesignCrossSectSurf", {"name": "Curb", "typicalThickness": "0.5"})
+    ET.SubElement(sec, "DesignCrossSectSurf", {"name": "Pave2", "material": "Asphalt", "typicalThickness": "0.25"})
+    prop = root.find(".//x:Property", ns)
+    ET.SubElement(prop.getparent() if hasattr(prop, "getparent") else root.find(".//x:Feature", ns), "Property",
+                  {"label": "Material", "value": "Crushed Aggregate Base"})
+    ET.ElementTree(root).write(p, encoding="utf-8", xml_declaration=True)
+    info = landxml_data.read(str(p))
+    assert [ly["name"] for ly in landxml_data.layers(info)] == ["Pave1", "Pave2", "Base"]   # top first, by depth
+    assert info["property_materials"] == {"Crushed Aggregate Base": "dense graded aggregate"}
+    out = tmp_path / "job.dirt"
+    main(["plan", str(p), "-o", str(out)])
+    assert "The corridor also has Curb (concrete) beside the pavement" in out.read_text()

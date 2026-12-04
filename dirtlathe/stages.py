@@ -82,7 +82,8 @@ def subgrade(model: Model, design: Grid, masks: dict[str, Mask | None], unit: st
     for zn, z in model.zones.items():
         mk = masks.get(zn)
         if mk is not None and z.get("layers"):
-            out[mk] = design[mk] - sum(ly["thickness"].to(unit) for ly in z["layers"] if ly["thickness"] is not None)
+            out[mk] = design[mk] - sum(ly["thickness"].to(unit) for ly in z["layers"] if ly["thickness"] is not None
+                                       and getattr(find(ly["material"]), "kind", "") != "treatment")
     return out
 
 
@@ -159,8 +160,11 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
         for i, ly in enumerate(z["layers"], 1):
             m = find(ly["material"])
             assert m is not None
-            if ly["thickness"] is None:
-                fabric.append(m.label)
+            if ly["thickness"] is None or m.kind == "treatment":
+                fabric.append(m.label if m.kind == "fabric" else f"{ly['thickness']} of {m.label}")
+                if m.kind == "treatment":
+                    log(f"zone '{zn}': {ly['thickness']} of {m.label} is mixed into the subgrade in place by "
+                        "a reclaimer, not by this fleet; it is noted on the layer above")
                 continue
             if m.kind == "others":
                 log(f"zone '{zn}': {ly['thickness']} of {m.label} is work by others; the stone finishes under it")

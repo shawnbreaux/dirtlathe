@@ -597,6 +597,10 @@ class Checker:
         kinds = [(find(ly["material"]) or find("site soil")).kind for ly in out["layers"]]  # type: ignore[union-attr]
         if "others" in kinds and any(k != "others" for k in kinds[kinds.index("others"):]):
             self.error(f"zone '{d.name}': paving and slabs are work by others and must be its top layers", d.pos)
+        above = next((i for i, k in enumerate(kinds) if k != "treatment"), len(kinds))
+        if "treatment" in kinds[above:]:
+            self.error(f"zone '{d.name}': a stabilized subgrade is the ground itself, treated in place: it is the "
+                       "bottom layer", d.pos)
         if out["layers"] and out.get("role") in ("cut", "exclusion"):
             self.error(f"zone '{d.name}': layers are placed in fill and finish zones, not in a {out['role']} zone",
                        d.pos)
@@ -610,7 +614,8 @@ class Checker:
         if not s.args or len(s.args) > 2:
             self.error('layer reads \'layer <material> <thickness>\', e.g. layer "No. 57" 6 in', s.pos)
             return None
-        key = self.material(s.args[0], "layer", ("topsoil", "aggregate", "riprap", "fabric", "soil", "others"))
+        key = self.material(s.args[0], "layer", ("topsoil", "aggregate", "riprap", "fabric", "soil", "others",
+                                                  "treatment"))
         if key is None:
             return None
         m = find(key)
@@ -834,6 +839,8 @@ class Checker:
         caps = {c for m in md.machines.values() for c in m.get("caps") or []}
         for zn, z in md.zones.items():
             fw = find(z["fill_with"]) if z.get("fill_with") else None
+            if fw is not None and fw.unsuitable:
+                self.error(f"zone '{zn}': {fw.label} is dug out and wasted, never used as fill", pos[zn])
             body = fw or site_soil
             if z.get("structural") and body and not body.structural and z.get("role") in ("fill", "finish"):
                 how = "its fill_with" if fw else "the site's soil"
@@ -848,7 +855,7 @@ class Checker:
                           f"{lift} lift will not compact at its bottom", pos[zn])
             for ly in z.get("layers", []):
                 m = find(ly["material"])
-                if m is None or m.kind in ("fabric", "others"):
+                if m is None or m.kind in ("fabric", "others", "treatment"):
                     continue
                 if not any(sm is m for sm in mat.values()):
                     self.warn(f"zone '{zn}': no stockpile holds {m.label} for its layer; the layer waits until one is "
@@ -866,7 +873,10 @@ class Checker:
                     m = mat.get(src)
                     if m is None:
                         continue
-                    if fw is not None and m is not fw:
+                    if m.unsuitable:
+                        self.error(f"task '{tn}': stockpile '{src}' holds {m.label}, which is wasted, never used as "
+                                   "fill", pos[tn])
+                    elif fw is not None and m is not fw:
                         self.error(f"task '{tn}': zone '{zn}' is filled with {fw.label}, and stockpile '{src}' holds "
                                    f"{m.label}", pos[tn])
                     elif fw is None and m.kind in ("aggregate", "riprap"):

@@ -33,14 +33,17 @@ TOP = ("Units", "CoordinateSystem", "Project", "Application", "Alignments", "CgP
 SUBGRADE_NAMES = re.compile(r"(^|[^a-z])(sub-?grade|datum|sg|subbase|formation|bottom|bot)([^a-z]|$)", re.I)
 # Words in the names of corridor layers, top to bottom, and the material each stands for when it states none.
 LAYER_WORDS = (("pave|asph|ashph|hma|wearing|surface course|binder|blacktop", "asphalt"),
-               ("conc|pcc|slab", "concrete"), ("subbase|sub-base", "dense graded aggregate"),
+               ("conc|pcc|slab|curb|gutter|sidewalk|walk", "concrete"), ("subbase|sub-base", "dense graded aggregate"),
                ("base|abc|gab|dga|aggregate|gravel|crush", "dense graded aggregate"),
                ("riprap|rip rap|rock", "riprap"), ("topsoil|turf|seed|sod|grass|lawn|landscap", "topsoil"))
 # LandXML's own material words (zoneMaterialType, shoulderMaterialType) and what each is in dirtlathe's catalogue.
 ZONE_MATERIALS = {"pavement-high-type": "asphalt", "pavement-intermediate-type": "asphalt",
                   "pavement-low-type": "asphalt", "paved": "asphalt", "concrete": "concrete", "soil": "site soil",
                   "stone": "dense graded aggregate", "gravel": "dense graded aggregate", "riprap": "riprap",
-                  "turf": "topsoil"}
+                  "turf": "topsoil", "metal": "structure by others", "metal grate": "structure by others",
+                  "timber": "structure by others"}
+# LandXML material words that name no one material: a mix of several, or anything else. Reported, not guessed.
+UNNAMED = ("composite", "other")
 MAX_LIST = 200          # items kept of any one list, so a huge file gives a readable report
 
 
@@ -86,13 +89,15 @@ def _point(el) -> tuple[float, ...] | None:
 def material_of(*words: str | None) -> str | None:
     """The catalogue material a layer's or a zone's words stand for: the words themselves if the catalogue knows
     them, LandXML's own material words, or the usual words in a corridor layer's name (Pave1, Base, SubBase)."""
+    if any(w and w.lower() in UNNAMED for w in words):
+        return None
     for w in words:
         if not w:
             continue
-        if (m := find(w)) is not None:
-            return m.key
         if w.lower() in ZONE_MATERIALS:
             return ZONE_MATERIALS[w.lower()]
+        if (m := find(w)) is not None:
+            return m.key
     for w in words:
         for pat, key in LAYER_WORDS:
             if w and re.search(pat, w, re.I):
@@ -241,18 +246,41 @@ def read(path: str) -> dict[str, Any]:
             break
         if p.get("label"):
             out["properties"].setdefault(p.get("label"), p.get("value"))
+    # Design software's own properties that name a material (Civil 3D quantity takeoff, OpenRoads features).
+    out["property_materials"] = {v: material_of(v) for k, v in out["properties"].items()
+                                 if v and re.search(r"material", k, re.I)}
     return out
+
+
+# Corridor shapes that are not part of the pavement over the subgrade but stand beside it (Civil 3D's Curb and
+# Sidewalk shape codes): listed, not stacked.
+BESIDE = re.compile(r"curb|gutter|sidewalk|walk|barrier|median|ditch|daylight|shoulder", re.I)
+
+
+# Where each kind of material lies in a pavement, top first, whatever order the file lists its shapes in.
+_DEPTH = {"others": 0, "riprap": 1, "aggregate": 2, "topsoil": 3, "soil": 4, "treatment": 5}
+
+
+def _depth(ly: dict[str, Any]) -> tuple:
+    """A corridor layer's place from the top: by its material's kind, then a sub-base under a base, then by name
+    (Pave1 over Pave2)."""
+    m = find(ly["dirtlathe"] or "")
+    name = (ly["name"] or "").lower()
+    return (_DEPTH.get(m.kind if m else "", 9), "sub" in name, name)
 
 
 def layers(info: dict[str, Any]) -> list[dict[str, Any]]:
     """The layers the file states for its design, top to bottom, with the catalogue material and thickness of
-    each (thickness in the file's length unit, or None): from corridor cross sections, else from grade model
-    zones. Layers the file names more than once (one per side of a road) are given once."""
+    each (thickness in the file's length unit, or None): from corridor cross sections (the pavement structure:
+    Pave1, Pave2, Base, SubBase; not the curbs and walks beside it), else from grade model zones. Layers the file
+    names more than once (one per side of a road) are given once."""
     out: list[dict[str, Any]] = []
     seen: set[tuple] = set()
     for al in info["alignments"]:
-        for ly in al["layers"]:
-            key = (ly["dirtlathe"], ly["thickness"])
+        for ly in sorted(al["layers"], key=_depth):
+            if BESIDE.search(ly["name"] or ""):
+                continue
+            key = (ly["name"], ly["dirtlathe"], ly["thickness"])
             if ly["dirtlathe"] and key not in seen:
                 seen.add(key)
                 out.append({"name": ly["name"], "material": ly["dirtlathe"], "thickness": ly["thickness"],
@@ -263,7 +291,7 @@ def layers(info: dict[str, Any]) -> list[dict[str, Any]]:
         for gs in gm["surfaces"]:
             for z in gs["zones"]:
                 for m in z["materials"]:
-                    key = (m["dirtlathe"], None)
+                    key = (None, m["dirtlathe"], None)
                     if m["dirtlathe"] and key not in seen:
                         seen.add(key)
                         out.append({"name": z["name"], "material": m["dirtlathe"], "thickness": None,
@@ -343,6 +371,8 @@ def report(info: dict[str, Any]) -> list[str]:
     if info["properties"]:
         lines.append(f"  design software properties: {len(info['properties'])} (e.g. "
                      + ", ".join(f"{k}={v}" for k, v in list(info["properties"].items())[:4]) + ")")
+    for v, key in info.get("property_materials", {}).items():
+        lines.append(f"  material property {v!r} -> {key or 'not recognised: name it in the program'}")
     if info["other"]:
         lines.append("  other elements: " + ", ".join(f"{k} ({v})" for k, v in info["other"].items()))
     return lines

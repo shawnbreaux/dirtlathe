@@ -251,6 +251,12 @@ def _site_lines(data: dict, soil: str | None, topsoil: str | None, unit: str, co
         pile = ["# CHECK: where the topsoil is kept until it is spread back.",
                 f"stockpile topsoil {{ area polygon {_poly(poly, '                              ')};",
                 "                    material topsoil }"]
+    beside = sorted({f"{ly['name']} ({find(ly['dirtlathe']).label})" if ly["dirtlathe"] else str(ly["name"])  # type: ignore
+                     for al in data["alignments"] for ly in al["layers"]
+                     if landxml_data.BESIDE.search(ly["name"] or "")})
+    if beside:
+        notes.append("# The corridor also has " + ", ".join(beside) + " beside the pavement: give each that this "
+                     "site builds a zone of its own (CHECK).")
     for v in data["volumes"]:
         notes.append(f"# The file's own volumes '{v['name']}' ({v['base']} to {v['compare']}): cut {v['cut']}, "
                      f"fill {v['fill']}.")

@@ -37,8 +37,11 @@ its riprap. So each zone with layers is built in stages, and every condition of 
    done, from the stockpiles holding that material, nearest first. Riprap is set by a machine that can `place`
    (an excavator: its class can by default); anything else is spread by one that can `spread`. Fabric is laid by
    hand and gets no task; it is noted on the layer above it, and in the schedule files.
-4. **Paving and slabs** (asphalt, concrete), as the top layers, are work by others: the stone finishes under them,
-   and the job is measured against that surface.
+4. **Paving and slabs** (asphalt, concrete, pavers, landscaping, walls), as the top layers, are work by others:
+   the stone finishes under them, and the job is measured against that surface.
+5. **A stabilized subgrade** (lime or cement mixed in place, `layer "lime stabilized subgrade" 8 in`) is the
+   bottom layer. It adds no height: the subgrade is the design less the layers above it. A reclaimer mixes it, not
+   the fleet, so it gets no task and is noted on the layer above, as fabric is.
 
 ## Where each material may go
 
@@ -56,6 +59,9 @@ The checker refuses, or warns about, every misuse:
 | Paving or slabs anywhere but on top | error |
 | A layer whose material no stockpile holds, or no machine can place | warning |
 | Topsoil stripped with nowhere to keep it | warning |
+| Organic soil (muck, peat) as fill anywhere | error |
+| Elastic silt (MH) under a structure | error |
+| A stabilized subgrade anywhere but the bottom | error |
 | Soil by the ton without its density | error |
 
 ## Counting what a stockpile holds
@@ -77,7 +83,11 @@ in thickness, and does not apply the soil's uncertainty to it. Fabric is not sim
 Soil factors are the U.S. Army's (FM 5-434, Table 1-2): swell is loose volume per bank volume, shrink compacted
 volume per bank volume. Densities are short tons per cubic yard, typical figures for ordering (as delivered, and
 placed); declare a supplier's figure on the stockpile. Rollers by soil group follow Rogers (Missouri S&T, GE 441).
-Open-graded stone sizes are those of AASHTO M 43; riprap classes those of NCDOT and VDOT.
+Open-graded stone sizes are those of AASHTO M 43. Riprap classes are those of ALDOT (Section 814, Classes 1 to 5,
+sized from the weight of the largest stone: the sphere of that weight at 165 lb/ft3, and a median of a quarter of
+the weight), GDOT (Section 805, Types 1 and 3), the Georgia Soil and Water Conservation Commission's graded stone
+(R-2 to R-7), NCDOT and VDOT. A class is always named with its agency: "Class 1" and "Type 1" are different stones
+in each state, so `"Class 1 riprap"` alone is an error that lists the classes it could be.
 
 | Name | Kind | USCS | Swell / shrink | t/yd3 delivered | t/yd3 placed | Thickest lift | Under a structure | Roller | Notes | Also called |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -86,12 +96,18 @@ Open-graded stone sizes are those of AASHTO M 43; riprap classes those of NCDOT 
 | lean clay | soil | CL | 1.43 / 0.9 | - | - | 6 in | yes | padfoot |  | clay, cl, low plasticity clay, sandy clay |
 | fat clay | soil | CH | 1.43 / 0.9 | - | - | 6 in | no | padfoot | shrinks and swells with its water: not fill under a structure | ch, high plasticity clay, expansive clay, gumbo |
 | silt | soil | ML | 1.25 / 0.9 | - | - | 6 in | yes | padfoot | loses strength when wet; compact near optimum water | ml, silty soil, sandy silt |
+| elastic silt | soil | MH | 1.25 / 0.9 | - | - | 6 in | no | padfoot | compressible: not fill under a structure | mh, micaceous silt, high plasticity silt |
+| organic soil | soil | OH | 1.25 / 0.9 | - | - | - | no | none | dug out and wasted: never fill | ol, oh, pt, muck, peat, organic silt, organic clay, unsuitable |
 | sand | soil | SP | 1.11 / 0.95 | - | - | 12 in | yes | smooth drum vibratory |  | sw, sp, fill sand, clean sand, concrete sand, masonry sand, bedding sand |
 | silty sand | soil | SM | 1.15 / 0.92 | - | - | 8 in | yes | smooth drum vibratory |  | sm, clayey sand, sc |
 | gravel | soil | GW | 1.11 / 0.95 | - | - | 12 in | yes | smooth drum vibratory |  | gw, gp, pit run, bank run gravel, pit run gravel, river gravel |
-| rock | soil | - | 1.5 / 1.3 | - | - | 24 in | yes | vibratory, heavy |  | blasted rock, shot rock, rock fill, rockfill, ledge |
+| rock | soil | - | 1.5 / 1.3 | - | - | 24 in | yes | vibratory, heavy |  | blasted rock, shot rock, rock fill, rockfill, ledge, shale, weathered rock, rippable rock |
 | select fill | soil | SM | 1.15 / 0.92 | - | - | 8 in | yes | smooth drum vibratory | an engineer's fill specification, bought or approved; behaves as a silty sand | structural fill, engineered fill, select borrow, imported fill |
 | dense graded aggregate | aggregate | - | - | 1.40 | 1.65 | 6 in | yes | smooth drum vibratory | compacts into a structural base in lifts of about 6 in | dga, crusher run, gab, graded aggregate base, abc, aggregate base course, aggregate base, road base |
+| recycled concrete aggregate | aggregate | - | - | 1.30 | 1.53 | 6 in | yes | smooth drum vibratory | crushed concrete graded as a base; check it is free of steel and dirt | rca, recycled concrete, crushed concrete, recycled base |
+| reclaimed asphalt pavement | aggregate | - | - | 1.25 | 1.47 | 6 in | yes | smooth drum vibratory |  | rap, asphalt millings, millings, recycled asphalt, ground asphalt |
+| chert | aggregate | - | - | 1.35 | 1.59 | 6 in | yes | smooth drum vibratory | natural chert gravel dug from pits, used as road base and fill across the Southeast | pit chert, chert gravel, red rock, slate chert |
+| surge stone | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | heavy vibratory drum | 3 to 8 in stone bridged over soft subgrade | surge rock, surge, shot rock 3 to 8 |
 | screenings | aggregate | - | - | 1.35 | 1.59 | 4 in | yes | smooth drum vibratory |  | 10, stone dust, rock dust, quarry dust, manufactured sand |
 | No. 1 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3 1/2 to 1 1/2 in | 1, 1 stone, #1 |
 | No. 2 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 2 1/2 to 1 1/2 in | 2, 2 stone, #2 |
@@ -111,19 +127,38 @@ Open-graded stone sizes are those of AASHTO M 43; riprap classes those of NCDOT 
 | No. 89 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3/8 in to No. 16 | 89, 89 stone, #89 |
 | No. 9 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, No. 4 to No. 16 | 9, 9 stone, #9 |
 | pea gravel | aggregate | - | - | 1.35 | 1.42 | 12 in | no | none |  |  |
-| NCDOT Class A riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 4 in, largest 6 in, layer at least 6 in | class a riprap, class a stone, erosion control stone a |
-| NCDOT Class B riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 8 in, largest 12 in, layer at least 12 in | class b riprap, class b stone, erosion control stone b |
-| NCDOT Class 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10 in, largest 17 in, layer at least 17 in | class 1 riprap, class i riprap ncdot |
-| NCDOT Class 2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 14 in, largest 23 in, layer at least 23 in | class 2 riprap, class ii riprap ncdot |
-| VDOT Class AI riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.8 in, largest 16 in, layer at least 16 in | class ai riprap |
-| VDOT Class I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 13.2 in, largest 20 in, layer at least 20 in | class i riprap |
-| VDOT Class II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 19.2 in, largest 29 in, layer at least 29 in | class ii riprap |
-| VDOT Class III riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 26.4 in, largest 40 in, layer at least 40 in | class iii riprap |
-| VDOT Type I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 33.6 in, largest 50 in, layer at least 50 in | type i riprap |
-| VDOT Type II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 54 in, largest 81 in, layer at least 81 in | type ii riprap |
-| riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | a class with no stated size: name the class (NCDOT, VDOT) so its thickness can be checked | rip rap, rip-rap, rock riprap |
+| NCDOT Class A riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 4.0 in, largest 6.0 in, layer at least 6 in | erosion control stone a, erosion control stone class a |
+| NCDOT Class B riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 8.0 in, largest 12.0 in, layer at least 12 in | erosion control stone b, erosion control stone class b |
+| NCDOT Class 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.0 in, largest 17.0 in, layer at least 17 in |  |
+| NCDOT Class 2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 14.0 in, largest 23.0 in, layer at least 23 in |  |
+| VDOT Class AI riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.8 in, largest 16.0 in, layer at least 16 in |  |
+| VDOT Class I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 13.2 in, largest 20.0 in, layer at least 20 in |  |
+| VDOT Class II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 19.2 in, largest 29.0 in, layer at least 29 in |  |
+| VDOT Class III riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 26.4 in, largest 40.0 in, layer at least 40 in |  |
+| VDOT Type I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 33.6 in, largest 50.0 in, layer at least 50 in |  |
+| VDOT Type II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 54.0 in, largest 81.0 in, layer at least 81 in |  |
+| ALDOT Class 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 7.9 in, largest 12.6 in, layer at least 13 in |  |
+| ALDOT Class 2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.0 in, largest 15.9 in, layer at least 16 in |  |
+| ALDOT Class 3 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 13.6 in, largest 21.5 in, layer at least 22 in |  |
+| ALDOT Class 4 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 17.1 in, largest 27.1 in, layer at least 27 in |  |
+| ALDOT Class 5 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 21.5 in, largest 34.2 in, layer at least 34 in |  |
+| GDOT Type 3 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 9.0 in, largest 12.0 in, layer at least 14 in; general use, normal drainage: creek banks, pipe outlets |  |
+| GDOT Type 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 12.0 in, largest 24.0 in, layer at least 24 in; lakes, shorelines, rivers |  |
+| GSWCC R-2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 1.5 in, largest 3.0 in, layer at least 6 in |  |
+| GSWCC R-3 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 3.0 in, largest 6.0 in, layer at least 6 in |  |
+| GSWCC R-4 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 6.0 in, largest 12.0 in, layer at least 12 in |  |
+| GSWCC R-5 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 9.0 in, largest 18.0 in, layer at least 18 in |  |
+| GSWCC R-6 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 12.0 in, largest 24.0 in, layer at least 24 in |  |
+| GSWCC R-7 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 15.0 in, largest 30.0 in, layer at least 30 in |  |
+| riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | a class with no stated size: name the class with its agency (ALDOT Class 2, GDOT Type 3, NCDOT Class B ...) so its thickness can be checked | rip rap, rip-rap, rock riprap |
 | asphalt | others | - | - | - | - | - | no | none |  | pavement, paving, hma, hot mix asphalt, blacktop, bituminous, pavement high type, pavement intermediate type |
-| concrete | others | - | - | - | - | - | no | none |  | slab, concrete slab, pcc, portland cement concrete, sidewalk, curb, footing |
+| concrete | others | - | - | - | - | - | no | none |  | slab, concrete slab, pcc, portland cement concrete, sidewalk, curb, footing, gutter |
+| pavers | others | - | - | - | - | - | no | none |  | paver, brick pavers, concrete pavers, unit pavers, permeable pavers |
+| structure by others | others | - | - | - | - | - | no | none | a wall, deck or other built work on top of the ground | metal, metal grate, timber, retaining wall, wall, bridge deck, structure |
+| landscaping | others | - | - | - | - | - | no | none | laid by the landscaper on the topsoil | sod, seed, seeding, hydroseed, mulch, planting, landscape |
+| lime stabilized subgrade | treatment | - | - | - | - | - | yes | padfoot | lime mixed into the top of a clay subgrade in place | lime treated subgrade, lime stabilization, lime treatment, lime modified subgrade |
+| cement stabilized subgrade | treatment | - | - | - | - | - | yes | padfoot | cement mixed into the top of the subgrade in place | cement treated subgrade, cement stabilization, soil cement, cement modified subgrade, full depth reclamation, fdr |
+| geogrid | fabric | - | - | - | - | - | no | none |  | biaxial geogrid, triaxial geogrid, grid, reinforcement grid |
 | geotextile | fabric | - | - | - | - | - | no | none |  | filter fabric, fabric, geofabric, nonwoven geotextile, woven geotextile, separation fabric |
 
 ## From LandXML
@@ -136,7 +171,12 @@ with each (see `dirtlathe/landxml_data.py`). For materials:
 - The **corridor's layers** (`DesignCrossSectSurf`: name, material, typical thickness; Civil 3D's Pave1, Base,
   SubBase) or a **grade model's** `ZoneMaterial` give the materials. LandXML's own material words map to the
   catalogue: pavement and paved to asphalt, concrete to concrete, stone and gravel to dense-graded aggregate,
-  riprap to riprap, turf to topsoil, soil to site soil.
+  riprap to riprap, turf to topsoil, soil to site soil, metal, metal grate and timber to a structure by others.
+  "composite" and "other" name no one material: they are reported for a person to name. Civil 3D's six standard
+  shape codes map as Pave1 and Pave2 to asphalt, Base and SubBase to dense-graded aggregate, Curb and Sidewalk to
+  concrete. Only the pavement structure is stacked over the subgrade; curbs, walks, medians and ditches stand
+  beside it and are listed to confirm.
+- A design-software **property** that names a material (a Civil 3D quantity takeoff, say) is read and mapped.
 - The **cross sections' swell and shrink** factors (as factors or percent) become the site's `swell` and `shrink`.
 - LandXML 2.0 **material tables** mark areas of a surface by material (by name or by texture); they are listed as
   comments to confirm, because the file gives no thickness for them.

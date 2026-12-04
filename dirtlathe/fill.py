@@ -91,7 +91,7 @@ def fits(model: Model, task: dict[str, Any], stockpile: str) -> bool:
     only soil fit to be under one. Topsoil, stone and riprap are never earth fill unless the zone asks for them.
     """
     m = find(model.stockpiles[stockpile].get("material") or "site soil")
-    if m is None:
+    if m is None or m.unsuitable:
         return False
     if task.get("op") == "place":
         return m.key == task.get("material")
