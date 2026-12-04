@@ -25,6 +25,11 @@ What each material is used for decides where it may go (`checker` enforces it):
 * **Stabilized subgrade** (lime or cement mixed into the top of the subgrade) is a treatment of the ground in
   place: it has a depth but adds no height, and is the bottom layer when there is one.
 * **Unsuitable soil** (organic soil, muck, peat) is dug out and never used as fill.
+* **Flowable fill** (CLSM) is poured from a ready-mix truck: self-levelling, self-compacting, never rolled. It comes
+  from the plant, not from a stockpile.
+* **Pipe** is laid in a trench by an excavator, on bedding and in embedment of stone (see `pipes.py`). Rigid pipe
+  (concrete, clay, ductile iron) is bedded to its springline; flexible pipe (PVC, HDPE, corrugated metal) is
+  embedded to 12 in over its crown (ASTM D2321).
 * **Paving and slabs** (asphalt, concrete) are work by others. As the top layers of a zone they lower the surface
   the earthwork and stone finish at by their thickness; nothing here places them.
 """
@@ -35,7 +40,7 @@ from dataclasses import dataclass
 
 INCH = 0.0254
 TON_PER_YD3 = 907.18474 / 0.764554857984       # kg/m3 in one US short ton per cubic yard (1186.55)
-KINDS = ("soil", "topsoil", "aggregate", "riprap", "fabric", "treatment", "others")
+KINDS = ("soil", "topsoil", "aggregate", "riprap", "fabric", "treatment", "poured", "pipe", "others")
 # Agencies whose riprap classes are in the catalogue; a class is always named with its agency, because "Class 1" or
 # "Type 1" means a different stone in each state.
 AGENCIES = ("ncdot", "vdot", "aldot", "gdot", "gswcc")
@@ -67,12 +72,16 @@ class Material:
     aliases: tuple[str, ...] = ()
     note: str = ""
     unsuitable: bool = False            # dug out and wasted, never fill
+    supplied: bool = False              # comes straight from the plant or the supplier's truck, not a stockpile
+    rigid: bool = False                 # pipe: rigid (bedded to its springline) or flexible (embedded over its crown)
 
     @property
     def label(self) -> str:
         """The name as a person writes it: "No. 57", "NCDOT Class B riprap", "lean clay"."""
         if self.key.startswith("no. "):
             return "No. " + self.key[4:]
+        if self.kind == "pipe" and len(self.key) <= 4:
+            return self.key.upper()
         org, _, rest = self.key.partition(" ")
         if org in AGENCIES:
             rest = " ".join(w.upper() if w in ("i", "ii", "iii", "ai") or w[:2] == "r-" else w.title()
@@ -225,6 +234,25 @@ CATALOG: tuple[Material, ...] = (
     Material("cement stabilized subgrade", "treatment", max_lift=0.0, compactor="padfoot",
              aliases=("cement treated subgrade", "cement stabilization", "soil cement", "cement modified subgrade",
                       "full depth reclamation", "fdr"), note="cement mixed into the top of the subgrade in place"),
+    Material("flowable fill", "poured", density=1840.0, in_place=1840.0, max_lift=0.0, compactor="none",
+             supplied=True, aliases=("clsm", "controlled low strength material", "controlled density fill", "cdf",
+                                     "lean concrete slurry", "unshrinkable fill", "flowable", "lean mix backfill"),
+             note="poured from a ready-mix truck; self-levelling and self-compacting (about 115 lb/ft3)"),
+    *(Material(key, "pipe", max_lift=0.0, structural=False, compactor="none", supplied=True, rigid=rigid,
+               aliases=aliases, note=note)
+      for key, rigid, aliases, note in (
+          ("rcp", True, ("reinforced concrete pipe", "concrete pipe", "concrete", "cp", "class iii rcp"),
+           "rigid: bedded, haunched to its springline (ASTM C1479)"),
+          ("vcp", True, ("vitrified clay pipe", "clay pipe", "clay"), "rigid"),
+          ("dip", True, ("ductile iron pipe", "ductile iron", "di", "dip class 52", "cast iron"), "rigid"),
+          ("pvc", False, ("pvc pipe", "polyvinyl chloride", "c900", "c905", "sdr 35", "sdr35", "sdr 26"),
+           "flexible: embedded to 12 in over its crown (ASTM D2321)"),
+          ("hdpe", False, ("hdpe pipe", "corrugated polyethylene", "cpp", "n-12", "n12", "polyethylene", "pe",
+                           "dual wall hdpe"), "flexible"),
+          ("pp", False, ("polypropylene", "polypropylene pipe", "sanitite", "hp storm"), "flexible"),
+          ("cmp", False, ("corrugated metal pipe", "corrugated steel pipe", "csp", "cmp pipe", "aluminum pipe"),
+           "flexible"),
+          ("steel pipe", False, ("steel", "welded steel pipe"), "flexible"))),
     Material("geogrid", "fabric", max_lift=0.0, structural=False, compactor="none",
              aliases=("biaxial geogrid", "triaxial geogrid", "grid", "reinforcement grid")),
     Material("geotextile", "fabric", max_lift=0.0, structural=False, compactor="none",
@@ -256,6 +284,18 @@ def find(name: str) -> Material | None:
         m = _INDEX.get(re.sub(r"\s*rip ?-?rap\s*", " ", _norm(name)).strip())
         m = m if m is not None and m.kind == "riprap" else None
     return m
+
+
+def find_pipe(name: str) -> Material | None:
+    """The catalogue's pipe material for `name`, which in a pipe's context may also be a word that elsewhere names
+    another material ("Concrete" is RCP here, not a slab)."""
+    m = find(name)
+    if m is not None and m.kind == "pipe":
+        return m
+    for p in CATALOG:
+        if p.kind == "pipe" and _norm(name) in {_norm(a) for a in (p.key, *p.aliases)}:
+            return p
+    return None
 
 
 def suggest(name: str, n: int = 4) -> list[str]:

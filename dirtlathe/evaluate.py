@@ -66,7 +66,7 @@ class Context:
     def done(self, task: str) -> bool: raise NotImplementedError
     def deviation(self) -> float: raise NotImplementedError
     def elapsed(self) -> float: raise NotImplementedError
-    def stripped(self, task: str) -> bool: raise NotImplementedError
+    def reached(self, task: str) -> bool: raise NotImplementedError
 
 
 def in_tolerance(ctx: Context, zone: str) -> bool:
@@ -110,8 +110,8 @@ def evaluate(node, ctx: Context):
             return ctx.deviation()
         if f == "elapsed":
             return ctx.elapsed()
-        if f == "stripped":                     # only in tasks dirtlathe adds (stages.py): not in the language
-            return ctx.stripped(name(0))
+        if f == "reached":                      # only in tasks dirtlathe adds (stages.py): not in the language
+            return ctx.reached(name(0))
         raise ValueError(f"unknown function {f}")
     if isinstance(node, A.Attr):
         return evaluate(node.obj, ctx).get(node.name)

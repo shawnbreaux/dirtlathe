@@ -144,7 +144,7 @@ def _layers(project: str, info: dict, unit: str, design: str, existing: str, sub
     Areas the file only marks with a material (LandXML 2.0 textures) are written as commented zones to complete.
     """
     x0, y0, cell, nx, ny = grid
-    out: dict = {"zone": [], "stockpiles": [], "notes": [], "excavator": False, "layers": []}
+    out: dict = {"zone": [], "tons": {}, "notes": [], "excavator": False, "layers": []}
     names = [s["name"] for s in info["surfaces"]]
     sg = subgrade or next((s["name"] for s in info["surfaces"] if s["role"] == "subgrade"
                            and s["name"] not in (design, existing)), None)
@@ -196,8 +196,6 @@ def _layers(project: str, info: dict, unit: str, design: str, existing: str, sub
             f"zone layered {{ role finish; area polygon {_poly(ring, '                                 ')}",
             f"                tolerance ±{_fmt(tol)} {unit}" + ("; structural" if kinds & {"aggregate", "others"}
                                                                else "")]
-    bx, by = box
-    side = 4 * cell
     for k, (key, t) in enumerate(layers):
         m = find(key)
         assert m is not None
@@ -205,20 +203,128 @@ def _layers(project: str, info: dict, unit: str, design: str, existing: str, sub
         zone.append(f'                layer "{m.label}" {_fmt(t * per_lu)} {lu}' + (check if k == len(layers) - 1
                                                                                      else ""))
         out["excavator"] |= m.kind == "riprap"
-        if m.kind not in ("aggregate", "riprap"):
-            continue
-        tons = area * t * mpu ** 3 * m.in_place / 907.18474 * 1.10         # 10 % for waste and trimming
-        name = re.sub(r"[^a-z0-9]+", "_", m.label.lower()).strip("_")
-        if not name[0].isalpha():
-            name = "stone_" + name
-        y = by + len(out["layers"]) * (side + cell)
-        poly = [(bx - side - cell, y), (bx - cell, y), (bx - cell, y + side), (bx - side - cell, y + side)]
-        out["stockpiles"] += [f"# CHECK: where the {m.label} is tipped, and how much (the layer's volume + 10 %).",
-                              f"stockpile {name} {{ area polygon {_poly(poly, '                            ')};",
-                              f'                  material "{m.label}"; available {tons:.0f} ton }}']
+        _tons(out["tons"], m, area * t * mpu ** 3)
     zone.append("}")
     out["zone"] = zone
     return out
+
+
+def _tons(acc: dict[str, float], m, placed_m3: float) -> None:
+    """Add to `acc` the tons of stone to order for `placed_m3` of it laid: its placed density, and 10 % for waste
+    and trimming. Soil, topsoil and work by others are not ordered here."""
+    if m.kind in ("aggregate", "riprap"):
+        acc[m.label] = acc.get(m.label, 0.0) + placed_m3 * m.in_place / 907.18474 * 1.10
+
+
+def _stockpiles(tons: dict[str, float], box: tuple[float, float], cell: float) -> list[str]:
+    """A stockpile for each stone to order, in a column west of the job (CHECK: where it is tipped)."""
+    out: list[str] = []
+    bx, by = box
+    side = 4 * cell
+    for k, (label, t) in enumerate(tons.items()):
+        name = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
+        name = name if name[0].isalpha() else "stone_" + name
+        y = by + k * (side + cell)
+        poly = [(bx - side - cell, y), (bx - cell, y), (bx - cell, y + side), (bx - side - cell, y + side)]
+        out += [f"# CHECK: where the {label} is tipped, and how much (the volume it lays + 10 %).",
+                f"stockpile {name} {{ area polygon {_poly(poly, '                            ')};",
+                f'                  material "{label}"; available {t:.0f} ton }}']
+    return out
+
+
+# A typical section for an area the file marks only with its surface material, bottom to top, in inches: what a
+# site plan would show for a parking lot, a walk or a lawn. Written with a CHECK: the file gives no thickness.
+TYPICAL = {"asphalt": (("dense graded aggregate", 6), ("asphalt", 2)),
+           "concrete": (("no. 57", 4), ("concrete", 4)),
+           "pavers": (("dense graded aggregate", 6), ("sand", 1), ("pavers", 3)),
+           "dense graded aggregate": (("dense graded aggregate", 6),),
+           "topsoil": (("topsoil", 4),), "landscaping": (("topsoil", 4),)}
+
+
+def _areas(data: dict, unit: str, grid: tuple[float, float, float, int, int], fg: np.ndarray,
+           sub: np.ndarray | None, tons: dict[str, float]) -> tuple[list[str], bool]:
+    """A zone for each area a surface marks with a material (LandXML 2.0 textures), with its layers: the typical
+    section for that material, its bottom layer made up to the thickness between the design and the subgrade
+    surface when the file has one there. Returns the program lines, and whether any needs riprap (an excavator)."""
+    from .grid import polygon_mask
+    x0, y0, cell, nx, ny = grid
+    xs = (x0 + (np.arange(nx) + 0.5) * cell).astype(np.float64)
+    ys = (y0 + (np.arange(ny) + 0.5) * cell).astype(np.float64)
+    mpu = Quantity(1, unit).si
+    lu, per_in = ("cm", 2.54) if unit == "m" else ("in", 1.0)
+    lines: list[str] = []
+    counts: dict[str, int] = {}
+    for s in data["surfaces"]:
+        for b in s["boundaries"]:
+            key = b.get("material")
+            if key not in TYPICAL or len(b["points"]) < 3:
+                if key and key not in TYPICAL:
+                    lines.append(f"# An area of {find(key).label} in surface '{s['name']}': no typical section; "  # type: ignore
+                                 "give it a zone and its layers (CHECK).")
+                continue
+            ring = simplify([tuple(p) for p in b["points"]], cell / 2)
+            mk = polygon_mask(ring, xs, ys)
+            if mk.sum() < 4:
+                continue
+            section = [(k, t * INCH / mpu) for k, t in TYPICAL[key]]         # site units
+            how = "a typical section, not from the file"
+            if sub is not None and np.isfinite(sub[mk]).any():
+                total = float(np.nanmedian((fg - sub)[mk]))
+                rest = total - sum(t for _, t in section[1:])
+                if rest > 0:
+                    section[0] = (section[0][0], rest)
+                    how = f"the thickness between the design and the subgrade surface ({_fmt(total)} {unit})"
+            counts[key] = counts.get(key, 0) + 1
+            name = re.sub(r"[^a-z0-9]+", "_", f"area_{key}_{counts[key]}")
+            kinds = {find(k).kind for k, _ in section}                      # type: ignore[union-attr]
+            area = float(mk.sum() * cell * cell)
+            lines += [f"# CHECK: {find(key).label} area in surface '{s['name']}': layers from {how}.",  # type: ignore
+                      f"zone {name} {{ role finish; area polygon {_poly(ring, ' ' * (len(name) + 28))}"
+                      + ("; structural" if kinds & {"aggregate", "others"} else "")]
+            for k, t in section:
+                m = find(k)
+                assert m is not None
+                lines.append(f'  layer "{m.label}" {_fmt(t * mpu / INCH * per_in)} {lu}')
+                _tons(tons, m, area * t * mpu ** 3)
+            lines += ["}", ""]
+    return lines, False
+
+
+def _pipes(data: dict, unit: str, tons: dict[str, float]) -> tuple[list[str], bool]:
+    """A `pipe` declaration for each pipe of the file whose two ends have inverts: its line from structure to
+    structure, its diameter (in the file's diameter unit) and its material; the rest by national practice (see
+    `pipes.py`), and the No. 57 its bedding and embedment take added to `tons`. A pipe without inverts, or without
+    a known material, is marked CHECK. Returns the lines, and whether there are any."""
+    from . import pipes
+    from .materials import find_pipe
+    dunit = {"inch": "in", "millimeter": "mm", "centimeter": "cm", "foot": "ft", "meter": "m"}.get(
+        data["units"].get("diameterUnit", ""), "in" if data["units"].get("system") == "Imperial" else "mm")
+    lines: list[str] = []
+    for net in data["pipe_networks"]:
+        for p in net["pipes"]:
+            name = re.sub(r"[^a-z0-9_]", "_", f"pipe_{p['name']}".lower())
+            where = f"{net['type'] or ''} pipe {p['name']} ({p['from']} to {p['to']})".strip()
+            if p["invert_start"] is None or p["invert_end"] is None or len(p["line"]) < 2 or not p["diameter"]:
+                lines.append(f"# CHECK: {where}: the file gives no inverts, ends or diameter for it; declare it by "
+                             "hand.")
+                continue
+            m = find_pipe(p["material"] or "")
+            (ax, ay), (bx, by) = p["line"][0], p["line"][1]
+            d = Quantity(p["diameter"], dunit).si
+            od = pipes.outside(m or find_pipe("rcp"), d)                  # type: ignore[arg-type]
+            w = pipes.trench_width(od)
+            top = od / 2 if (m is None or m.rigid) else od + pipes.FLEX_COVER
+            stone = w * (pipes.BEDDING[1] + top) - math.pi * od * od / 4 * pipes.below(od, top)
+            length = float(np.hypot(bx - ax, by - ay)) * Quantity(1, unit).si
+            _tons(tons, find(pipes.BEDDING[0]), stone * length)
+            lines += [f"# {where}, {p['length']} {unit}" + (f"; the file's material {p['material']!r}"
+                                                             if p["material"] and m is None else "") + ".",
+                      f"pipe {name} {{ along [({_fmt(ax)}, {_fmt(ay)}), ({_fmt(bx)}, {_fmt(by)})]",
+                      f"  invert {_fmt(p['invert_start'])} {unit} {_fmt(p['invert_end'])} {unit}; diameter "
+                      f"{_fmt(p['diameter'])} {dunit}",
+                      f"  material {m.label if m else 'RCP'}; spoil -> sp1"
+                      + ("" if m else "   # CHECK: material not stated in the file"), "}", ""]
+    return lines, any(ln.startswith("pipe ") for ln in lines)
 
 
 def _site_lines(data: dict, soil: str | None, topsoil: str | None, unit: str, corner: tuple[float, float],
@@ -265,18 +371,6 @@ def _site_lines(data: dict, soil: str | None, topsoil: str | None, unit: str, co
                      + ", ".join(str(p["name"]) for p in data["parcels"][:12])
                      + (" ..." if data["parcel_count"] > 12 else "")
                      + ". Declare zones for any that need their own work.")
-    for net in data["pipe_networks"]:
-        for p in net["pipes"][:20]:
-            size = f"{p['diameter']:g} {data['units'].get('diameterUnit', '')}".strip() if p["diameter"] else "?"
-            inv = (f", inverts {p['invert_start']} to {p['invert_end']}" if p["invert_start"] is not None
-                   and p["invert_end"] is not None else "")
-            notes.append(f"# CHECK: {net['type'] or ''} pipe {p['name']} ({size} {p['material'] or ''}, "
-                         f"{p['length']} {unit}{inv}): its trench is not in this program.")
-    for s in data["surfaces"]:
-        marked = _tally_materials(s["boundaries"])
-        if marked:
-            notes.append(f"# Surface '{s['name']}' marks areas of " + ", ".join(f"{k} ({v})" for k, v in marked.items())
-                         + ": give each that needs stone or topsoil a zone with its `layer` lines (CHECK).")
     return site, notes, pile
 
 
@@ -399,9 +493,11 @@ def plan(project: str, out: str, design: str | None = None, existing: str | None
         fleet_txt = DEFAULT_FLEET.format(acc="0.05 ft" if unit != "m" else "1.5 cm")
         if not compaction:
             fleet_txt = "\n".join(ln for ln in fleet_txt.splitlines() if "class roller" not in ln) + "\n"
-    if lay["excavator"] and not re.search(r"\bclass\s+excavator\b", fleet_txt):
+    area_lines, _ = _areas(data, unit, (x0, y0, cell, nx, ny), fg, lay.get("sub"), lay["tons"])
+    pipe_lines, any_pipe = _pipes(data, unit, lay["tons"])
+    if (lay["excavator"] or any_pipe) and not re.search(r"\bclass\s+excavator\b", fleet_txt):
         fleet_txt += ("machine ex1 { class excavator; bucket 1.5 yd3; bucket_width 4 ft; max_speed 2 mph }"
-                      "   # sets the riprap\n")
+                      "   # digs trenches, lays pipe, sets riprap\n")
     dozers = re.search(r"\bclass\s+dozer\b", fleet_txt) is not None
     by = lambda cap: "class dozer" if dozers else f"cap {cap}"  # noqa: E731
     # A task's `along` line, for a task whose keys are padded to `pad` characters; nothing without a line.
@@ -458,7 +554,10 @@ def plan(project: str, out: str, design: str | None = None, existing: str | None
         f"stockpile sp1 {{ area polygon {_poly(sp, '                          ')};",
         f"                 available {max(0.0, -net_v * 1.25) if importing else 0:.0f} {vu}; material \"site soil\" }}",
         "",
-        *([*lay["zone"], "", *lay["stockpiles"], ""] if lay["zone"] else []),
+        *([*lay["zone"], ""] if lay["zone"] else []),
+        *area_lines,
+        *([*_stockpiles(lay["tons"], (x0, y0), cell), ""] if lay["tons"] else []),
+        *pipe_lines,
         *([*topsoil_pile, ""] if topsoil_pile else []),
         "task cut_to_fill {",
         "  op      cut",

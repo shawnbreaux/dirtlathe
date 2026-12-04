@@ -61,6 +61,8 @@ class Frames:
                       for n, z in model.zones.items() if "polygon" in (z.get("area") or {})},
             "stockpiles": {n: sp["area"]["polygon"] for n, sp in model.stockpiles.items()
                            if "polygon" in (sp.get("area") or {})},
+            "pipes": {n: {"along": p["along"], "material": p.get("material"), "diameter": round(p["diameter"].si, 4)}
+                      for n, p in model.pipes.items() if p.get("along") and p.get("diameter")},
             "boundary": self.g.boundary,
             "machines": {n: md["class"] for n, md in model.machines.items()},
         }

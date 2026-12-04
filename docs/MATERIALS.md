@@ -72,6 +72,58 @@ A stone pile's volume is as it lies, loose, and compacts by its factor (0.85 for
 open-graded stone). Weight becomes volume through the catalogue's density, or the stockpile's own `density` as
 delivered (a supplier's ticket figure); soil by weight needs a `density` (bank).
 
+## Pipes
+
+```dirtlathe
+machine ex1 { class excavator; bucket 1.5 yd3; bucket_width 4 ft }      # digs, beds, lays, embeds, backfills
+machine mx1 { class mixer }                                              # pours flowable fill
+stockpile st57 { area rect (170, 50) (190, 70); material "#57"; available 200 ton }
+stockpile dirt { area rect (-40, 0) (-10, 30) }                          # the trench's spoil, for its backfill
+
+pipe p1 { along [(20, 50), (140, 50)]; invert 94.0 ft 93.0 ft; diameter 15 in; material RCP; spoil -> dirt }
+pipe p2 { along [(20, 70), (140, 70)]; invert 96 ft; diameter 12 in; material HDPE; backfill "flowable fill" }
+```
+
+A pipe is laid in five steps, each after the one before: the trench dug along its line to the bottom of the
+bedding (its spoil to a stockpile, not the trench edge), the bedding, the pipe set by the excavator, the
+embedment, and the backfill to the ground the rest of the work aims at there. The trench waits for the earthwork
+over it, and the layers of a zone over it wait for its backfill. What is not stated follows national practice:
+
+| | Default | Source |
+| --- | --- | --- |
+| Trench width | the larger of OD + 16 in and 1.25 x OD + 12 in | ASTM D2321 |
+| Bedding | 6 in of No. 57 | ASTM D2321 (4 in at least, 6 in in rock); ASTM C1479 (3 to 6 in) |
+| Embedment, rigid pipe (RCP, VCP, DIP) | No. 57 to the springline | ASTM C1479 haunch |
+| Embedment, flexible pipe (PVC, HDPE, PP, CMP, steel) | No. 57 to 12 in over the crown | ASTM D2321 (6 in at least; 12 in common in state codes) |
+| Backfill | the site's soil, from the trench's spoil, in lifts | |
+| Outside diameter | concrete and clay D + 2 (D/12 + 1 in); corrugated plastic 1.18 D; CMP D + 1 in; others D + 0.6 in | |
+
+A trench 5 ft deep or deeper is reported as needing a protective system (sloping, shoring or a trench box) before
+anyone enters it (29 CFR 1926.652). **Flowable fill** (CLSM) is poured by a `mixer` (a ready-mix truck, capability
+`pour`) straight from the plant: no stockpile, no compaction.
+
+The height grid cannot hold a round pipe: the pipe is counted as an equal volume spread over the trench's width as
+the grid draws it, so the stone, pipe and backfill volumes are right for that width and the finished trench is
+surveyed as the real one would be. On a grid much coarser than the trench, the drawn trench is wider than the real
+one and the simulator lays more stone than the order (which is for the real trench); a finer grid, or a delivery,
+covers it.
+
+## Areas marked only by their material
+
+A LandXML 2.0 surface may mark areas by material (asphalt, concrete, pavers, gravel, grass) with no thickness.
+`dirtlathe plan` gives each a zone with a typical section, marked CHECK:
+
+| Material | Typical section, bottom to top |
+| --- | --- |
+| asphalt | 6 in dense-graded aggregate, 2 in asphalt |
+| concrete | 4 in No. 57, 4 in concrete |
+| pavers | 6 in dense-graded aggregate, 1 in sand, 3 in pavers |
+| dense-graded aggregate (gravel) | 6 in |
+| topsoil (grass), landscaping | 4 in topsoil |
+
+Where the file also has a subgrade surface under the area, the bottom layer is made up to the thickness between
+it and the design. The stone for every area is added to the order.
+
 ## The simulator
 
 Soil swells, shrinks and is cut with error, and the controller learns its true factors from surveys. Stone is a
@@ -92,7 +144,7 @@ in each state, so `"Class 1 riprap"` alone is an error that lists the classes it
 | Name | Kind | USCS | Swell / shrink | t/yd3 delivered | t/yd3 placed | Thickest lift | Under a structure | Roller | Notes | Also called |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | site soil | soil | - | 1.25 / 0.9 | - | - | 8 in | yes | padfoot or smooth drum | the site's own soil, as the program states it | common earth, earth, loam, native, native soil, on site soil, borrow, fill |
-| topsoil | topsoil | OL | 1.25 / 0.9 | - | - | - | no | none | stripped first, kept apart, spread back on ground that will grow | top soil, loam topsoil, strippings, organic soil |
+| topsoil | topsoil | OL | 1.25 / 0.9 | - | - | - | no | none | stripped first, kept apart, spread back on ground that will grow | top soil, loam topsoil, strippings |
 | lean clay | soil | CL | 1.43 / 0.9 | - | - | 6 in | yes | padfoot |  | clay, cl, low plasticity clay, sandy clay |
 | fat clay | soil | CH | 1.43 / 0.9 | - | - | 6 in | no | padfoot | shrinks and swells with its water: not fill under a structure | ch, high plasticity clay, expansive clay, gumbo |
 | silt | soil | ML | 1.25 / 0.9 | - | - | 6 in | yes | padfoot | loses strength when wet; compact near optimum water | ml, silty soil, sandy silt |
@@ -158,6 +210,15 @@ in each state, so `"Class 1 riprap"` alone is an error that lists the classes it
 | landscaping | others | - | - | - | - | - | no | none | laid by the landscaper on the topsoil | sod, seed, seeding, hydroseed, mulch, planting, landscape |
 | lime stabilized subgrade | treatment | - | - | - | - | - | yes | padfoot | lime mixed into the top of a clay subgrade in place | lime treated subgrade, lime stabilization, lime treatment, lime modified subgrade |
 | cement stabilized subgrade | treatment | - | - | - | - | - | yes | padfoot | cement mixed into the top of the subgrade in place | cement treated subgrade, cement stabilization, soil cement, cement modified subgrade, full depth reclamation, fdr |
+| flowable fill | poured | - | - | 1.55 | 1.55 | - | yes | none | poured from a ready-mix truck; self-levelling and self-compacting (about 115 lb/ft3) | clsm, controlled low strength material, controlled density fill, cdf, lean concrete slurry, unshrinkable fill, flowable, lean mix backfill |
+| RCP | pipe | - | - | - | - | - | no | none | rigid: bedded, haunched to its springline (ASTM C1479) | reinforced concrete pipe, concrete pipe, concrete, cp, class iii rcp |
+| VCP | pipe | - | - | - | - | - | no | none | rigid | vitrified clay pipe, clay pipe, clay |
+| DIP | pipe | - | - | - | - | - | no | none | rigid | ductile iron pipe, ductile iron, di, dip class 52, cast iron |
+| PVC | pipe | - | - | - | - | - | no | none | flexible: embedded to 12 in over its crown (ASTM D2321) | pvc pipe, polyvinyl chloride, c900, c905, sdr 35, sdr35, sdr 26 |
+| HDPE | pipe | - | - | - | - | - | no | none | flexible | hdpe pipe, corrugated polyethylene, cpp, n-12, n12, polyethylene, pe, dual wall hdpe |
+| PP | pipe | - | - | - | - | - | no | none | flexible | polypropylene, polypropylene pipe, sanitite, hp storm |
+| CMP | pipe | - | - | - | - | - | no | none | flexible | corrugated metal pipe, corrugated steel pipe, csp, cmp pipe, aluminum pipe |
+| steel pipe | pipe | - | - | - | - | - | no | none | flexible | steel, welded steel pipe |
 | geogrid | fabric | - | - | - | - | - | no | none |  | biaxial geogrid, triaxial geogrid, grid, reinforcement grid |
 | geotextile | fabric | - | - | - | - | - | no | none |  | filter fabric, fabric, geofabric, nonwoven geotextile, woven geotextile, separation fabric |
 
@@ -178,8 +239,11 @@ with each (see `dirtlathe/landxml_data.py`). For materials:
   beside it and are listed to confirm.
 - A design-software **property** that names a material (a Civil 3D quantity takeoff, say) is read and mapped.
 - The **cross sections' swell and shrink** factors (as factors or percent) become the site's `swell` and `shrink`.
-- LandXML 2.0 **material tables** mark areas of a surface by material (by name or by texture); they are listed as
-  comments to confirm, because the file gives no thickness for them.
+- LandXML 2.0 **material tables** mark areas of a surface by material (by name or by texture); each becomes a zone
+  with a typical section (above), marked CHECK.
+- **Pipe networks** become `pipe` declarations: line from structure to structure, inverts, diameter (in the file's
+  diameter unit) and material (RCP, PVC, HDPE, CMP ...; marked CHECK when the file gives none), and the No. 57 for
+  their bedding and embedment is added to the order. A pipe without inverts is listed to declare by hand.
 
-Layers are written into the program only where their thickness is known (a subgrade surface, or the corridor's
-typical thicknesses); everything else is a `# CHECK` comment for a person to confirm.
+Layers come from the file where it gives their thickness (a subgrade surface, or the corridor's typical
+thicknesses); elsewhere from a typical section marked `# CHECK` for a person to confirm.

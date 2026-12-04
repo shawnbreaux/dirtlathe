@@ -33,6 +33,15 @@ Added
   corridor layers are stacked top to bottom by depth whatever order the file lists them in; curbs, walks, medians
   and ditches are listed beside the pavement, not stacked on it; material properties of the design software are
   read.
+- **Pipes.** A `pipe` declaration (line, inverts, diameter, material; bedding, embedment, backfill, width,
+  spoil) is built in five steps the runtime adds: trench, bed, lay, embed, backfill, after the earthwork over it
+  and before any stone over it. Trench width, bedding and embedment default to ASTM D2321 and C1479 practice;
+  trenches 5 ft or deeper are flagged for a protective system (29 CFR 1926.652). Pipe materials RCP, VCP, DIP,
+  PVC, HDPE, PP, CMP and steel. Pipes are drawn on the overview map. `dirtlathe plan` writes the file's pipes as
+  declarations and orders their stone.
+- **Flowable fill** (CLSM), poured by a new `mixer` machine class (capability `pour`) straight from the plant.
+- **Areas a file marks only by material** get a zone with a typical section (CHECK), made up to the subgrade
+  surface where there is one, and their stone ordered.
 - **Southeastern and site materials.** ALDOT riprap Classes 1 to 5, GDOT Types 1 and 3, GSWCC R-2 to R-7;
   recycled concrete, reclaimed asphalt (millings), chert, surge stone; elastic silt and organic soil (never
   fill); lime- and cement-stabilized subgrade (a bottom layer, mixed in place, adding no height); geogrid;

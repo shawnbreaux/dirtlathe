@@ -20,8 +20,8 @@ SUPPORTED_VERSIONS = {"0.0.1", "0.0.2"}
 ENUMS = {
     "probe.kind": {"tethered_uav", "uav", "machine", "rover", "static"},
     "probe.sensor": {"lidar", "photogrammetry", "radar", "track"},
-    "machine.class": {"dozer", "excavator", "loader", "grader", "roller", "truck", "scraper", "ctl"},
-    "caps": {"cut", "push", "spread", "dig", "load", "trench", "haul", "compact", "finish", "place"},
+    "machine.class": {"dozer", "excavator", "loader", "grader", "roller", "truck", "scraper", "ctl", "mixer"},
+    "caps": {"cut", "push", "spread", "dig", "load", "trench", "haul", "compact", "finish", "place", "pour"},
     "zone.role": {"cut", "fill", "finish", "exclusion"},
     "task.op": {"cut", "fill", "spread", "compact", "trench", "haul", "finish", "load", "place"},
     "site.units": {"ft", "usft", "m"},
@@ -41,6 +41,7 @@ DEFAULT_CAPS = {
     "truck": ["haul"],
     "scraper": ["cut", "haul", "spread"],
     "ctl": ["cut", "push", "spread", "finish", "load"],
+    "mixer": ["pour", "haul"],                  # a ready-mix truck: flowable fill
 }
 
 # which capability a task op needs
@@ -97,6 +98,7 @@ class Model:
     machines: dict = field(default_factory=dict)
     zones: dict = field(default_factory=dict)
     stockpiles: dict = field(default_factory=dict)
+    pipes: dict = field(default_factory=dict)
     tasks: dict = field(default_factory=dict)
     rules: dict = field(default_factory=dict)
     replans: dict = field(default_factory=dict)
@@ -386,7 +388,7 @@ class Checker:
         if len(sites) != 1:
             self.error(f"a program needs exactly one site, found {len(sites)}",
                        sites[1].pos if len(sites) > 1 else A.Pos(1, 1))
-        kind_order = ["site", "probe", "machine", "zone", "stockpile", "task", "rule", "replan"]
+        kind_order = ["site", "probe", "machine", "zone", "stockpile", "pipe", "task", "rule", "replan"]
         for d in sorted(self.prog.decls, key=lambda d: kind_order.index(d.kind)):
             seen: dict[str, A.Stmt] = {}
             for s in d.stmts:
@@ -764,6 +766,73 @@ class Checker:
         self.error("by reads 'by <machine>', 'by class <class>' or 'by cap <capability>'", s.pos)
         return None
 
+    def decl_pipe(self, d: A.Decl) -> None:
+        """A pipe to lay in a trench: its line, its invert at each end, its diameter and material; the stone it is
+        bedded and embedded in, what the trench is backfilled with, the trench's width and where its spoil goes.
+
+        Defaults follow the national practice for each kind of pipe (see `pipes.py`): 6 in of No. 57 under it;
+        rigid pipe haunched to its springline, flexible pipe embedded to 12 in over its crown; backfill of the
+        site's soil; the trench as wide as ASTM D2321's minimum.
+        """
+        from .materials import find_pipe
+        self.unknown_keys(d, {"along", "invert", "diameter", "material", "bedding", "embedment", "backfill",
+                              "width", "outside", "spoil"})
+        self.required(d, ["along", "invert", "diameter", "material"])
+        out: dict[str, Any] = {"name": d.name}
+        if (s := d.get("along")):
+            pts = s.args[0].items if self.one(s) and isinstance(s.args[0], A.ListLit) else []
+            if len(pts) >= 2 and all(isinstance(p, A.Point) for p in pts):
+                out["along"] = [(p.x, p.y) for p in pts]
+            else:
+                self.error("along needs a list of at least two points", s.pos)
+        if (s := d.get("invert")):
+            if 1 <= len(s.args) <= 2:
+                inv = [self.qty(a, "length", "invert") for a in s.args]
+                out["invert"] = inv if len(inv) == 2 else inv * 2
+            else:
+                self.error("invert reads 'invert <elevation at the first point> [<at the last point>]'", s.pos)
+        for k in ("diameter", "width", "outside"):
+            if (s := d.get(k)) and self.one(s):
+                out[k] = self.qty(s.args[0], "length", k)
+        if (s := d.get("material")) and self.one(s):
+            node = s.args[0]
+            name = node.value if isinstance(node, A.Str) else getattr(node, "name", "")
+            m = find_pipe(name)
+            if m is None:
+                self.error(f"material: unknown pipe {name!r}; pipes are RCP, VCP, DIP, PVC, HDPE, PP, CMP and steel "
+                           "pipe", node.pos)
+            else:
+                out["material"] = m.key
+        for k, kinds in (("bedding", ("aggregate", "soil", "poured")), ("embedment", ("aggregate", "soil", "poured")),
+                         ("backfill", ("soil", "aggregate", "poured"))):
+            if (s := d.get(k)):
+                out[k] = self.pipe_layer(s, kinds, k)
+        if (s := d.get("spoil")):
+            if self.one(s) and isinstance(s.args[0], A.Arrow):
+                tg = s.args[0].target
+                items = tg.items if isinstance(tg, A.ListLit) else [tg]
+                out["spoil"] = [self.ref(i, ("stockpile",), "spoil") for i in items]
+            else:
+                self.error("spoil reads '-> <stockpile>' or '-> [first, overflow, ...]'", s.pos)
+        self.model.pipes[d.name] = out
+
+    def pipe_layer(self, s: A.Stmt, kinds: tuple[str, ...], what: str) -> dict[str, Any] | None:
+        """A pipe's `bedding`, `embedment` or `backfill`: a material, and for bedding a thickness under the pipe,
+        for embedment a height over its crown or the word `springline`."""
+        if not s.args or len(s.args) > 2:
+            self.error(f"{what} reads '{what} <material> [<thickness>]'", s.pos)
+            return None
+        out: dict[str, Any] = {"material": self.material(s.args[0], what, kinds)}
+        if len(s.args) == 2:
+            a = s.args[1]
+            if what == "embedment" and isinstance(a, A.Ident) and a.name in ("springline", "crown"):
+                out["to"] = a.name
+            elif what == "backfill":
+                self.error("backfill takes no thickness: it fills the trench to grade", a.pos)
+            else:
+                out["thickness"] = self.qty(a, "length", f"{what} thickness")
+        return out
+
     def decl_rule(self, d: A.Decl) -> None:
         """A rule: `when <condition>` and `do <action>`. Rules are checked every cycle and override the plan."""
         self.unknown_keys(d, {"when", "do", "priority"})
@@ -894,6 +963,22 @@ class Checker:
                     self.warn(f"task '{tn}': spoil into the topsoil pile '{dest}' mixes subsoil into it", pos[tn])
             if t.get("op") == "place" and not any(ly["material"] for ly in z.get("layers", [])):
                 self.error(f"task '{tn}': place sets the layers of a zone, and zone '{zn}' has none", pos[tn])
+        for pn, p in md.pipes.items():
+            want: set[str] = {"trench", "place"}
+            for k in ("bedding", "embedment", "backfill"):
+                m = find((p.get(k) or {}).get("material") or ("no. 57" if k != "backfill" else "site soil"))
+                if m is None:
+                    continue
+                if m.unsuitable:
+                    self.error(f"pipe '{pn}': {m.label} is wasted, never used as {k}", pos[pn])
+                if m.kind == "poured":
+                    want.add("pour")
+                elif not any(sm is m for sm in mat.values()):
+                    self.warn(f"pipe '{pn}': no stockpile holds the {m.label} for its {k}; that step waits until "
+                              "one is declared", pos[pn])
+            if md.machines and (miss := sorted(want - caps)):
+                self.warn(f"pipe '{pn}': no machine can {' or '.join(miss)} (an excavator digs, beds and lays "
+                          "pipe; a mixer truck pours flowable fill)", pos[pn])
         if md.site.get("topsoil") and not any(m and m.kind == "topsoil" for m in mat.values()):
             self.warn("the site strips topsoil: declare a stockpile with material topsoil to keep it in",
                       pos.get(md.site.get("name", ""), A.Pos(1, 1)))

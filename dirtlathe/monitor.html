@@ -269,6 +269,15 @@ function draw() {
     const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
     labelIn(held[n] === undefined ? n : `${n}: ${Math.round(held[n])} m³`, Math.min(...xs), Math.max(...ys), sec, 0, -5);
   });
+  // Pipes: dashed along their line, labelled with size and material.
+  Object.entries(site.pipes || {}).forEach(([n, p]) => {
+    cx.save(); cx.setLineDash([6, 4]); cx.strokeStyle = sec; cx.lineWidth = 2;
+    cx.beginPath();
+    p.along.forEach(([x, y], i) => i ? cx.lineTo(geo.px(x), geo.py(y)) : cx.moveTo(geo.px(x), geo.py(y)));
+    cx.stroke(); cx.restore();
+    const [x, y] = p.along[0];
+    labelIn(`${n}: ${Math.round(p.diameter / 0.0254)} in ${(p.material || "").toUpperCase()}`, x, y, sec, 0, -5);
+  });
   // Trails: where each machine has been, as dots fading with age. Dots, not lines: positions arrive seconds apart
   // (and a simulated site runs faster than real time), so a line between two of them would draw a path not driven.
   if ($("optTrails").checked) Object.values(trails).forEach((t) => {

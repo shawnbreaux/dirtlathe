@@ -354,7 +354,7 @@ def civil3d(path, datum: bool = True, layers: bool = True) -> None:
                                                            "side": side, "closedArea": "true"})
     net = ET.SubElement(ET.SubElement(root, "PipeNetworks"), "PipeNetwork", {"name": "Storm", "pipeNetType": "storm"})
     st = ET.SubElement(net, "Structs")
-    for n, x, inv in (("MH1", 120, 98.0), ("MH2", 150, 97.5)):
+    for n, x, inv in (("MH1", 120, 94.0), ("MH2", 150, 93.5)):
         s = ET.SubElement(st, "Struct", {"name": n, "elevRim": "101"})
         ET.SubElement(s, "Center").text = f"50 {x}"
         ET.SubElement(s, "Invert", {"elev": str(inv), "refPipe": "P1"})
@@ -385,7 +385,7 @@ def test_every_part_of_a_landxml_file_is_read(tmp_path):
     assert (al["swell"], al["shrink"]) == (30, -12) and al["line"] == [(100.0, 50.0), (160.0, 50.0)]
     assert [ly["material"] for ly in landxml_data.layers(info)] == ["asphalt", "dense graded aggregate"]
     pipe = info["pipe_networks"][0]["pipes"][0]
-    assert (pipe["diameter"], pipe["material"], pipe["invert_start"], pipe["invert_end"]) == (15, "RCP", 98.0, 97.5)
+    assert (pipe["diameter"], pipe["material"], pipe["invert_start"], pipe["invert_end"]) == (15, "RCP", 94.0, 93.5)
     assert info["parcels"][0]["name"] == "Building Pad" and info["points"] == 1 and len(info["surveys"]) == 1
     assert info["properties"] == {"StyleName": "Std"} and info["other"] == {"SomethingNew": 1}
     text = "\n".join(landxml_data.report(info))
@@ -437,7 +437,7 @@ def test_plan_builds_the_layers_the_file_gives_and_runs_to_the_end(tmp_path):
     text = out.read_text()
     for want in ('layer "dense graded aggregate" 6 in', 'layer "asphalt" 3 in', "structural", "swell    1.3",
                  "shrink   0.88", "topsoil  6 in", 'material topsoil', 'material "dense graded aggregate"',
-                 "storm pipe P1 (15 inch RCP", "Parcels in the file (1): Building Pad", "lift 6 in",
+                 "pipe pipe_p1 {", "material RCP; spoil -> sp1", "Parcels in the file (1): Building Pad", "lift 6 in",
                  "volumes 'EG-FG'"):
         assert want in text, want
     m = load(str(out))
@@ -446,6 +446,9 @@ def test_plan_builds_the_layers_the_file_gives_and_runs_to_the_end(tmp_path):
     need = 60 * 100 * 0.5 * FT ** 3 * materials.find("GAB").in_place / 907.18474
     assert tons == pytest.approx(need * 1.10, rel=0.02)
     s = Sim(m, str(tmp_path), log=lambda x: None)
+    # The 3 ft trench is drawn 4 ft wide on the 1 ft grid, so the simulator's trench takes more stone than the
+    # order (which is for the real trench): a delivery covers it, as it would on site.
+    s.deliver("no_57", 20 * 907.18474, mass=True)
     r = s.run()
     assert r["finished"]
     mk = s.masks["layered"]

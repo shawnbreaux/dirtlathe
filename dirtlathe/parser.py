@@ -6,7 +6,7 @@ Grammar (EBNF; see SPEC.md for the full reference):
     header     = "dirtlathe" VERSION ;          (* e.g. dirtlathe 0.0.1 *)
     decl       = KIND NAME "{" { NL | ";" } { stmt ( NL | ";" ) { NL | ";" } } "}" ;
     KIND       = "site" | "probe" | "machine" | "zone" | "stockpile"
-               | "task" | "rule" | "replan" ;
+               | "pipe" | "task" | "rule" | "replan" ;
     stmt       = KEY ( expr                     (* for KEY in when, until *)
                      | { atom } ) ;
     atom       = quantity | NUMBER | STRING | IDENT | list | point | "->" atom ;
@@ -29,8 +29,8 @@ from . import ast as A
 from .lexer import DirtlatheSyntaxError, Token, tokenize
 from .units import Quantity, UnitError, lookup
 
-# The eight kinds of declaration, the statement keywords whose argument is a condition, and the comparison operators.
-KINDS = {"site", "probe", "machine", "zone", "stockpile", "task", "rule", "replan"}
+# The nine kinds of declaration, the statement keywords whose argument is a condition, and the comparison operators.
+KINDS = {"site", "probe", "machine", "zone", "stockpile", "pipe", "task", "rule", "replan"}
 EXPR_KEYS = {"when", "until"}
 CMP_OPS = {"<", "<=", ">", ">=", "==", "!="}
 

@@ -40,6 +40,7 @@ A dirtlathe program is a set of declarations. Order in the file doesn't matter; 
 | `machine` | One physical machine and what it can do | `class`, `caps`, tool size (`blade`, `bucket`, `drum`, `capacity`, `width`), specification (`weight`, `blade_height`, `bucket_width`, `lift`; or `max_object`, `max_object_mass`): what it can move out of the way, `max_speed`, `endpoint` |
 | `zone` | An area of the site with a role | `role` (cut, fill, finish, exclusion), `area`, `tolerance`, `lift`, `compaction`, `buffer`, `structural` (it carries a building, slab or pavement), `fill_with` (the material its fill must be), `layer <material> [<thickness>]` (repeatable, bottom to top) |
 | `stockpile` | A place where spoil is put, fill or stone is tipped and loaded; a site may have several | `area`, `capacity`, `available` (a volume, or a weight), `material` (default site soil), `density` |
+| `pipe` | A pipe to lay in a trench | `along` (its line), `invert` (at the first and last point), `diameter`, `material` (RCP, VCP, DIP, PVC, HDPE, PP, CMP, steel pipe), `bedding <material> [<thickness>]`, `embedment <material> [<height over the crown> \| springline \| crown]`, `backfill <material>`, `width`, `outside`, `spoil` |
 | `task` | Work to be done, ending on a measured condition | `op`, `zone`, `by`, `max_cut`, `lift`, `passes`, `depth`, `along`, `spoil`, `source`, `after`, `until`, `priority` |
 | `rule` | A site-level safety or quality condition and its response | `when`, `do` |
 | `replan` | When the planner must recompute passes | `when` |
@@ -67,7 +68,7 @@ program    = header { decl } ;
 header     = "dirtlathe" VERSION ;          (* dirtlathe 0.0.1 or dirtlathe 0.0.2 *)
 decl       = KIND NAME "{" { stmt ( NEWLINE | ";" ) } "}" ;
 KIND       = "site" | "probe" | "machine" | "zone" | "stockpile"
-           | "task" | "rule" | "replan" ;
+           | "pipe" | "task" | "rule" | "replan" ;
 stmt       = KEY ( expr                       (* when, until *)
                  | "where" expr               (* area where ... *)
                  | { atom } ) ;
@@ -141,7 +142,8 @@ Rules run before anything else in each cycle, so a safety stop is never queued b
 6. **Orders are small.** Each order covers one pass in one work window (a strip, or a piece of a lane along a task's line), so a replan never has to unwind a long queued sequence.
 7. **The design is filled whether or not the program says so.** Where a fill or finish zone starts under design by more than finishing passes make up, and no `fill` or `spread` task covers it, the runtime adds one (`fill_<zone>`, `by cap spread`), after the cuts that place spoil in that ground and before its finishing, and a rolling task if the program has none there and a machine can compact. It reports every task it adds.
 8. **Topsoil, subgrade, layers.** Where the program strips topsoil or a zone has layers, the runtime adds a `strip_<zone>` task before all other work there, aims the earthwork at the subgrade, and adds a `layer_<zone>_<n>` task (`op place`) for each layer, after every task touching the zone and the layer under it, `by cap place` for riprap and `by cap spread` for anything else. Each takes only from stockpiles of its material.
-9. **Fill comes from stockpiles, counted.** A fill order names the stockpile to load at and the bank volume to take. A task's `source` list is tried in the order written; a task with no `source` takes from every stockpile, the nearest to its zone first. The runtime keeps each stockpile's count (`available`, less what it ordered out, plus `stockpile` messages). A fill task whose stockpiles hold less than its zone needs waits without replanning, and the status says how much is short.
+9. **Pipes, in five steps.** For each `pipe` the runtime adds `trench_<pipe>` (by cap trench, along the pipe's line, spoil to a stockpile), `bed_<pipe>`, `lay_<pipe>`, `embed_<pipe>` (by cap place) and `backfill_<pipe>` (by cap place, or cap pour for flowable fill), each after the one before, the first after every task working the trench's ground, and the layers of any zone over it after the last. Each ends when its cells reach its target. Defaults: ASTM D2321's minimum trench width, 6 in of No. 57 bedding, rigid pipe haunched to its springline and flexible pipe embedded to 12 in over its crown, backfill of the site's soil. A trench 5 ft deep or more is reported as needing a protective system (29 CFR 1926.652).
+10. **Fill comes from stockpiles, counted.** A fill order names the stockpile to load at and the bank volume to take. A task's `source` list is tried in the order written; a task with no `source` takes from every stockpile, the nearest to its zone first. The runtime keeps each stockpile's count (`available`, less what it ordered out, plus `stockpile` messages). A fill task whose stockpiles hold less than its zone needs waits without replanning, and the status says how much is short.
 
 ## dirtlathe Wire: machine messages
 

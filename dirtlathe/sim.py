@@ -234,7 +234,9 @@ class Sim(Context):
         sub = stages.subgrade(model, self.design, self.masks, self.unit)
         fill.imply(model, sub * self.u, self.z * self.u, self.masks, self.excl, self.area * self.u ** 2,
                    self.cfg.finish_step_m, self.log)
-        self.stages = stages.imply(model, self.design, self.z, self.masks, self.unit, self.log)
+        self.stages = stages.imply(model, self.design, self.z, self.masks, self.unit, self.log, self.xs, self.ys,
+                                   self.u)
+        self.own_cells = self.stages.cells            # strip and pipe tasks: the cells each works, and its target
         self.final = self.stages.final               # the design, less paving and slabs laid by others
         self.placed: dict[str, float] = {}           # stone placed, by material, in placed cubic site units
         for name, t in model.tasks.items():
@@ -320,12 +322,25 @@ class Sim(Context):
         r = (self.checked_surface() - self.design)[self.mask(zone)]
         return float(np.abs(r).sum() * self.area) * self.u ** 3
 
-    def stripped(self, task: str) -> bool:
-        """Whether a strip task's cells are down to the ground as it was less the topsoil: 95 % within 1.5 x its
-        zone's tolerance (see stages.py)."""
-        cells, height = self.stages.strip[task]
+    def reached(self, task: str) -> bool:
+        """Whether a strip or pipe task's cells are at its target (see stages.py): a cut or trench when 95 % of
+        them are no more than 1.5 x the tolerance above it, a placing task when 95 % are no more than that under it.
+        The tolerance is the zone's, or 0.1 ft for a pipe's trench."""
+        cells, height = self.own_cells[task]
+        t = self.m.tasks[task]
+        tol = 1.5 * (self.tolerance(t["zone"]) if t.get("zone") else 0.1 * FT)
         r = (self.checked_surface() - height)[cells] * self.u
-        return bool(r.size == 0 or np.percentile(r, 95) <= 1.5 * self.tolerance(self.m.tasks[task]["zone"]) + 1e-12)
+        if r.size == 0:
+            return True
+        return bool(np.percentile(r, 95) <= tol + 1e-12 if t["op"] in ("cut", "trench")
+                    else np.percentile(r, 5) >= -tol - 1e-12)
+
+    def task_mask(self, name: str) -> Mask:
+        """The cells a task works: its own (a strip or pipe task), or its zone's, or none."""
+        t = self.m.tasks[name]
+        if name in self.own_cells:
+            return self.own_cells[name][0]
+        return self.mask(t["zone"]) if t.get("zone") else np.zeros((self.ny, self.nx), bool)
 
     def compaction(self, zone: str) -> float:
         """How compacted the zone is, 0 to 1."""
@@ -518,7 +533,7 @@ class Sim(Context):
         """The stockpiles a fill or layer task loads at, in the order to try them (see `fill.sources`): only those
         holding what the task may place (`fill.fits`)."""
         t = self.m.tasks[name]
-        cells = np.flatnonzero(self.mask(t["zone"]))
+        cells = np.flatnonzero(self.task_mask(name))
         centre = self._centre(cells) if cells.size else (self.x0, self.y0)
         return fill.sources(t, self.stock_xy, centre, lambda s: fill.fits(self.m, t, s))
 
@@ -534,7 +549,9 @@ class Sim(Context):
         for name, t in self.m.tasks.items():
             if t["op"] not in (*fill.FILLS, "place") or not self.eligible(name, set()):
                 continue
-            low = np.clip(self.design - self.checked_surface(), 0, None)[self.mask(t["zone"]) & ~self.excl]
+            if t["op"] == "place" and getattr(find(t["material"]), "supplied", False):
+                continue                                 # from the plant or the supplier: no stockpile to run out
+            low = np.clip(self.design - self.checked_surface(), 0, None)[self.task_mask(name) & ~self.excl]
             # Stone is counted as placed, soil as bank volume, which swells when dug and shrinks when rolled.
             per = 1.0 if t["op"] == "place" else max(self.est_swell * self.est_keep, 1e-3)
             need = float(low.sum() * self.area) / per
@@ -685,11 +702,12 @@ class Sim(Context):
         w = self._best_window(score, mk, m.width, seg)
         return None if w is None else (self._window_idx(w), w, None)
 
-    def _place(self, zone: str, lift: float, loose_pred: float,
+    def _place(self, zone: str | Mask, lift: float, loose_pred: float,
                stays: float | None = None) -> tuple[NDArray[np.intp], Grid]:
-        """Choose cells for `loose_pred` of loose material: lowest planned cells first, at most one lift. `stays` is
-        what rolling leaves of it (the estimate for soil unless given; 1 for stone, which is placed as it stays)."""
-        mk = self.mask(zone) & ~self.excl
+        """Choose cells of a zone (or of a mask) for `loose_pred` of loose material: lowest planned cells first, at
+        most one lift. `stays` is what rolling leaves of it (the estimate for soil unless given; 1 for stone, which
+        is placed as it stays)."""
+        mk = (self.mask(zone) if isinstance(zone, str) else zone) & ~self.excl
         need = np.clip((self.design - self.plan_view()) / max(self.est_keep if stays is None else stays, 1e-3), 0,
                        lift)
         flat = np.where(mk, need, 0).ravel()
@@ -726,8 +744,8 @@ class Sim(Context):
         t = self.m.tasks[name]
         op, zone = t["op"], t.get("zone")
         mk = self.mask(zone) if zone else np.zeros((self.ny, self.nx), bool)
-        if name in self.stages.strip:                # a strip task works only the cells it strips
-            mk = mk & self.stages.strip[name][0]
+        if name in self.own_cells:                   # a strip or pipe task works only its own cells
+            mk = self.own_cells[name][0] & (mk if zone else True)
         tol = self.m.zones[zone]["tolerance"].to(self.unit) if zone else 0.1 * FT / self.u
         res = self.plan_view() - self.design
         seg = self.cfg.segment_m / self.u
@@ -739,7 +757,7 @@ class Sim(Context):
         w: Window | None = None
         path: list[tuple[float, float]] | None = None
         parts: list[tuple[NDArray[np.intp], Grid, Grid, Grid, Grid]] = []   # idx, dz_t, dz_p, dl_t, dl_p
-        if op == "cut":
+        if op in ("cut", "trench"):
             found = self._work_cells(np.where(res > thr, res, 0), mk, name, m, seg)
             if found is None:
                 return False
@@ -821,28 +839,35 @@ class Sim(Context):
             assert mat is not None
             thick = t["thickness"].to(self.unit)
             lift = min(thick, mat.max_lift / self.u) if mat.max_lift else thick
-            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.05 * m.width * seg * lift:
+            # Nothing worth a pass left: less than a twentieth of a load one lift (at most half a foot) thick.
+            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.05 * m.width * seg * min(
+                    lift, 0.5 * FT / self.u):
                 return False
-            src = next((s for s in self.sources(name) if self.stock.get(s, 0) > 0), None)
-            if src is None:
+            # Pipe and flowable fill come straight from the supplier's truck; anything else from a pile of it.
+            src = None if mat.supplied else next((s for s in self.sources(name) if self.stock.get(s, 0) > 0), None)
+            if src is None and not mat.supplied:
                 return False
             per = mat.shrink if mat.kind == "soil" else 1.0
-            idx, amt = self._place(zone, lift, min(self.stock[src] * per, 0.5 * m.width * seg), stays=1.0)
+            load = 0.5 * m.width * seg if src is None else min(self.stock[src] * per, 0.5 * m.width * seg)
+            idx, amt = self._place(mk, lift, load, stays=1.0)
             if not idx.size:
                 return False
             # A layer of soil is drawn from its pile's bank volume, rolled to its shrink; topsoil and stone are counted
             # as they are laid.
-            used = float(amt.sum() * self.area) / (mat.shrink if mat.kind == "soil" else 1.0)
-            self.stock[src] -= used
+            if src is not None:
+                self.stock[src] -= float(amt.sum() * self.area) / per
             self.placed[mat.key] = self.placed.get(mat.key, 0.0) + float(amt.sum() * self.area)
-            true = amt * np.clip(1 + self.rng.normal(0, 0.05, amt.shape), 0, None)
+            # 5 % error in thickness; flowable fill levels itself, so 1 %.
+            rel = 0.01 if mat.kind == "poured" else 0.05
+            true = amt * np.clip(1 + self.rng.normal(0, rel, amt.shape), 0, None)
             parts.append((idx, true, amt, np.zeros(idx.size), np.zeros(idx.size)))
-            sx, sy = self.stock_xy[src]
-            cx, cy = self._centre(idx)
-            dist = 2 * float(np.hypot(cx - sx, cy - sy))
+            if src is not None:
+                sx, sy = self.stock_xy[src]
+                cx, cy = self._centre(idx)
+                dist = 2 * float(np.hypot(cx - sx, cy - sy))
             limits["lift"] = round(lift * self.u, 4)
-            deposit_msg = {"zone": zone, "source": src, "material": mat.label, "placed": True,
-                           **self._pattern(idx, amt)}
+            deposit_msg = {"zone": zone or t.get("pipe"), "material": mat.label, "placed": True,
+                           **({"source": src} if src else {}), **self._pattern(idx, amt)}
         elif op == "compact":
             # Roll only lifts that have landed: cells with fill still in flight wait for the next pass.
             ready = (self.p_loose > 1e-9) & ~(self.plan_dloose > 1e-9)
@@ -889,9 +914,9 @@ class Sim(Context):
             return False
         # "design" while the work aims at the finished surface; "stage" while it aims below it (topsoil stripped,
         # subgrade under layers), which a machine's grade control must not stop at the design for.
-        stage = zone is not None and not np.allclose(self.design[mk], self.final[mk])
+        stage = bool(mk.any()) and not np.allclose(self.design[mk], self.final[mk])
         target: dict[str, Any] = {"surface": "stage" if stage else "design", "tolerance": round(thr * self.u, 4)}
-        if op in ("cut", "finish") and w is not None:
+        if op in ("cut", "trench", "finish") and w is not None:
             # The planned change over the block that bounds the pass. A lane does not fill its block: the cells of
             # the block outside the lane are zero, which is "leave this ground alone".
             tile = np.zeros((w[0].stop - w[0].start, w[1].stop - w[1].start))

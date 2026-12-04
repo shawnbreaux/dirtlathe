@@ -24,6 +24,7 @@ import numpy as np
 from .. import fill, wire
 from ..checker import Model
 from ..grid import SiteGrid, polygon_mask
+from ..materials import find
 from ..sim import Soil, soil_of
 from .bus import Bus, Clock, tolerant
 
@@ -160,7 +161,7 @@ class World:
         # A "stage" target lies under the design (topsoil stripped, subgrade under stone): grade control follows the
         # planned change there, and does not stop at the design.
         staged = tgt.get("surface") == "stage"
-        if op == "cut":
+        if op in ("cut", "trench"):
             if planned is not None:          # grade control cuts the planned depth, never below design
                 sel = planned < 0
                 d = -planned[sel] * np.clip(1 + self.rng.normal(0, self.soil.cut_error, int(sel.sum())), 0, None)
@@ -204,12 +205,15 @@ class World:
         elif op == "place":
             # A layer of stone laid at the thickness it stays at, as the pattern says, with an error in thickness;
             # no more than the stockpile still holds.
-            src = str(dep.get("source"))
+            src = str(dep.get("source") or "")
             tile = wire.decode_heights(dep["pattern"], tuple(dep["shape"])).astype(float) / u
-            have = self.stock.get(src, 0.0)
             want = float(tile.sum() * self.area)
+            mat = find(str(dep.get("material") or ""))
+            per = mat.shrink if mat is not None and mat.kind == "soil" else 1.0     # soil: bank volume, rolled
+            have = self.stock.get(src, 0.0) * per if src else want  # no source: pipe or flowable fill, supplied
             amt = tile * min(1.0, have / want if want > 0 else 0.0)
-            amt *= np.clip(1 + self.rng.normal(0, 0.05, amt.shape), 0, None)
+            rel = 0.01 if mat is not None and mat.kind == "poured" else 0.05       # flowable fill levels itself
+            amt *= np.clip(1 + self.rng.normal(0, rel, amt.shape), 0, None)
             p = np.asarray(dep["window"], float)
             i0 = round((p[:, 0].min() - self.g.x0) / self.g.cell)
             j0 = round((p[:, 1].min() - self.g.y0) / self.g.cell)
@@ -218,7 +222,7 @@ class World:
             sel = full > 0
             self._add(sel, full[sel])
             if src in self.stock:
-                self.stock[src] = max(0.0, have - float(full.sum() * self.area))
+                self.stock[src] = max(0.0, (have - float(full.sum() * self.area)) / per)
             out["placed"] = float(full.sum() * self.area)
         elif op == "compact":
             # Rolling only changes cells that have loose soil. Without a roller table the whole lift compacts at once

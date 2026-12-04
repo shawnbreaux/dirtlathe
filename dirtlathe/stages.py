@@ -29,6 +29,7 @@ from typing import Any
 
 import numpy as np
 
+from . import pipes
 from .checker import Model
 from .fill import _condition, _free, _order, _waits_for
 from .grid import Grid, Mask
@@ -45,6 +46,15 @@ class Stages:
     subgrade: Grid
     strip: dict[str, tuple[Mask, Grid]] = field(default_factory=dict)
     layers: dict[str, list[tuple[str, Mask, Grid]]] = field(default_factory=dict)
+    pipes: dict[str, list[tuple[str, Mask, Grid]]] = field(default_factory=dict)
+
+    @property
+    def cells(self) -> dict[str, tuple[Mask, Grid]]:
+        """The cells and target of every task that works its own cells, not a zone's: strip and pipe tasks."""
+        out = dict(self.strip)
+        for tasks in self.pipes.values():
+            out.update({n: (mk, h) for n, mk, h in tasks})
+        return out
 
     def target(self, done: dict[str, Any], eligible: Callable[[str], bool]) -> Grid:
         """The surface the work aims at now: `done` maps each task to when it finished (None while it has not);
@@ -57,6 +67,12 @@ class Stages:
                 if done.get(name) is None and not eligible(name):
                     break
                 out[mk] = top[mk]
+        for tasks in self.pipes.values():           # a pipe's trench, from the moment it may be dug to backfilled
+            if done.get(tasks[0][0]) is None and not eligible(tasks[0][0]):
+                continue
+            step = next(((mk, h) for n, mk, h in tasks if done.get(n) is None), None)
+            if step is not None:
+                out[step[0]] = step[1][step[0]]
         for name, (mk, height) in self.strip.items():
             if done.get(name) is None:
                 out[mk] = height[mk]
@@ -106,7 +122,8 @@ def finished(model: Model, design: Grid, masks: dict[str, Mask | None], unit: st
 
 
 def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None], unit: str,
-          log: Callable[[str], Any] = lambda s: None) -> Stages:
+          log: Callable[[str], Any] = lambda s: None, xs: Grid | None = None, ys: Grid | None = None,
+          u: float = 1.0) -> Stages:
     """Add the strip and layer tasks the program's `topsoil` and `layer` statements call for, sequence them with
     the program's tasks, and return the targets. `design` and `ground` are heights in site units on the site grid,
     `masks` the cells of each zone drawn as a polygon (None for `area where` zones), `unit` the site's length unit.
@@ -137,7 +154,7 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
             tasks[name] = {"name": name, "op": "cut", "zone": zn, "by": {"cap": "cut"}, "implied": True,
                            "max_cut": depth, "spoil": list(pile), "after": [],
                            "note": f"Strip {depth} of topsoil from zone {zn} to {', '.join(pile)}, kept apart.",
-                           "until": _condition(f"stripped({name})")}
+                           "until": _condition(f"reached({name})")}
             cells = mk & ~stripped
             st.strip[name] = (cells, np.where(cells, ground - depth.to(unit), np.nan))
             for n in program:
@@ -147,11 +164,15 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
             log(f"zone '{zn}': added task '{name}' (strip {depth} of topsoil to {', '.join(pile)} first)")
     elif depth is not None and depth.si > 0:
         log("the site strips topsoil but has no topsoil stockpile: the topsoil is not stripped")
+    if model.pipes and xs is not None and ys is not None:
+        st.pipes = pipes.imply(model, st.subgrade, xs, ys, u, unit, lambda t, mk: _touches(t, mk, masks),
+                               _condition, lambda n: _free(model, n), log)
     for zn, z in zones.items():
         mk = masks.get(zn)
         if mk is None or not z.get("layers"):
             continue
         before = [n for n in tasks if not n.startswith(f"layer_{zn}_") and _touches(tasks[n], mk, masks)]
+        before += [ts[-1][0] for ts in st.pipes.values() if (ts[-1][1] & mk).any()]   # over a pipe: after its backfill
         top = st.subgrade.copy()
         prev: str | None = None
         fabric: list[str] = []
