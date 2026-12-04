@@ -86,7 +86,7 @@ def load(path: str) -> dict[str, Any]:
         try:
             import rasterio
         except ImportError:
-            raise ValueError(f"{path}: a GeoTIFF needs rasterio (in the dirtlathe folder: pip install -e '.[raster]'); "
+            raise ValueError(f"{path}: a GeoTIFF needs rasterio (pip install rasterio); "
                              "or export the photo as PNG or JPEG with a world file") from None
         with rasterio.open(path) as src:
             t = src.transform

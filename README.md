@@ -38,19 +38,19 @@ replan drift { when deviation() > 0.15 ft }
 
 | Document | Contents |
 | --- | --- |
-| [SPEC.md](SPEC.md) | Language, execution semantics, dirtlathe Wire messages, safety model |
-| [docs/RUNTIME.md](docs/RUNTIME.md) | Running a site: plan, controller, simulated site, secured broker, monitor; what the system tests showed |
-| [docs/FIELD.md](docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; what cannot be connected |
-| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Every integration, its licence and what it was tested against; what was left out and why |
-| [docs/SIMULATOR.md](docs/SIMULATOR.md) | Reference simulator: model, equations, invariants, limitations |
-| [results/study.md](results/study.md) | Monte Carlo study, 420 seeded runs |
-| [schemas/wire](schemas/wire) | JSON Schema for dirtlathe Wire (controller ↔ machines ↔ probes over MQTT) |
-| [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
+| [SPEC.md](https://github.com/shawnbreaux/dirtlathe/blob/main/SPEC.md) | Language, execution semantics, dirtlathe Wire messages, safety model |
+| [docs/RUNTIME.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/RUNTIME.md) | Running a site: plan, controller, simulated site, secured broker, monitor; what the system tests showed |
+| [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; what cannot be connected |
+| [docs/INTEGRATIONS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/INTEGRATIONS.md) | Every integration, its licence and what it was tested against; what was left out and why |
+| [docs/SIMULATOR.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/SIMULATOR.md) | Reference simulator: model, equations, invariants, limitations |
+| [results/study.md](https://github.com/shawnbreaux/dirtlathe/blob/main/results/study.md) | Monte Carlo study, 420 seeded runs |
+| [schemas/wire](https://github.com/shawnbreaux/dirtlathe/tree/main/schemas/wire) | JSON Schema for dirtlathe Wire (controller ↔ machines ↔ probes over MQTT) |
+| [CHANGELOG.md](https://github.com/shawnbreaux/dirtlathe/blob/main/CHANGELOG.md) | What changed in each release |
 
 ## Quick start
 
-dirtlathe is not on PyPI yet. Install it from a clone, or straight from GitHub with
-`pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"`.
+dirtlathe is on [PyPI](https://pypi.org/project/dirtlathe/). `pip install dirtlathe` installs the core, which
+needs numpy only; `pip install "dirtlathe[all]"` adds every integration. To try the examples, work from a clone:
 
 ```bash
 git clone https://github.com/shawnbreaux/dirtlathe && cd dirtlathe
@@ -66,7 +66,7 @@ dirtlathe sim     examples/pad_north.dirt --open-loop     # same program, one su
 ## One page for the whole site
 
 ```bash
-pip install -e ".[all]"
+pip install "dirtlathe[all]"
 dirtlathe ui                               # opens http://127.0.0.1:8090/ in the browser
 ```
 
@@ -111,10 +111,10 @@ accounts for the rest. With correct beliefs and noiseless blades, open loop is u
 completion rule. That control is checked in the test suite, so the gap cannot be an artefact of the
 simulator favouring feedback.
 
-![Sensitivity to compaction belief error](results/study.png)
+![Sensitivity to compaction belief error](https://raw.githubusercontent.com/shawnbreaux/dirtlathe/main/results/study.png)
 
 These are results of a simplified model with assumed soil factors, not field measurements; see
-[docs/SIMULATOR.md](docs/SIMULATOR.md) for every assumption and limitation.
+[docs/SIMULATOR.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/SIMULATOR.md) for every assumption and limitation.
 
 ## Commands
 
@@ -153,10 +153,10 @@ terrain and machine state, replans, and enforces the safety rules. `dirtlathe si
 a lidar probe and one process per machine to test it against, with scripted faults, and
 `dirtlathe monitor` is a live overview map of the site: the ground against the design over an aerial photo,
 every machine with its heading and trail, zones, stockpiles, finds in the ground and any work stoppage. See
-[docs/RUNTIME.md](docs/RUNTIME.md).
+[docs/RUNTIME.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/RUNTIME.md).
 
 ```bash
-pip install -e ".[run]"   &&   mosquitto -p 1883 &
+pip install "dirtlathe[run]"   &&   mosquitto -p 1883 &
 dirtlathe plan job.xml -o job.dirt
 dirtlathe simulate-site job.dirt --speed 60 &
 dirtlathe monitor job.dirt --port 8080 &        # http://127.0.0.1:8080/
@@ -251,7 +251,7 @@ are tested by reading them back with MPXJ, the open-source reader of Microsoft P
 
 A farm field usually comes with no grading model. Two commands write the design from the ground itself (a free
 USGS elevation tile, a drone survey, a rover walk) and then the program for it. See
-[docs/FIELD.md](docs/FIELD.md).
+[docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md).
 
 ```bash
 # level a field: one plane with enough fall to drain, the cuts paying for the fills
@@ -294,8 +294,7 @@ an RTK antenna on the blade, works out how far the cutting edge is above the sur
 and sends that to an **OpenGrade** valve board: the Nano board on USB, or OpenGrade3D's Teensy board on the
 network. It needs no controller, no broker and no survey. The board acts only while its work switch is on, so
 the person on the tractor keeps the last word. The antenna may be on an AgOpenGPS GPS board or be any RTK
-receiver read directly. A board on a serial port needs one extra, pyserial: `pip install -e ".[serial]"` in
-the clone.
+receiver read directly. A board on a serial port needs one extra, pyserial: `pip install "dirtlathe[serial]"`.
 
 ```bash
 # once: the cutting edge standing level on ground of known site elevation
@@ -331,7 +330,7 @@ dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --tilt-valve serial:/dev/
 **It has not moved a real blade.** It is tested against stand-ins for both boards that follow the published
 firmware, a simulated valve and cylinder, and a noisy, late antenna, over real serial and network ports. Make
 the first passes in the air. See
-[docs/FIELD.md](docs/FIELD.md#a-grade-box-beside-agopengps-dirtlathe-blade) for the links, the box file and
+[docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md#a-grade-box-beside-agopengps-dirtlathe-blade) for the links, the box file and
 every case in which it will not cut.
 
 ## On a real site
@@ -363,7 +362,7 @@ dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://superviso
   directly. `dirtlathe conform` checks a machine before it is trusted. For a machine with nobody aboard,
   `dirtlathe mavlink --blade-servo` also holds the blade to the next-pass surface, level across its width and
   never deeper at either end than that end's ground allows. See "Connecting a machine" in
-  [docs/FIELD.md](docs/FIELD.md), which also lists which machines on the market are open and which are not.
+  [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md), which also lists which machines on the market are open and which are not.
 - **Machines protect themselves.** `dirtlathe mavlink` uploads the site boundary and exclusion zones to the vehicle
   as fences and switches on its failsafe, so it holds if dirtlathe or the radio dies. `dirtlathe opera` reports stops by
   Nav2's Collision Monitor and carries on when the way is clear.
@@ -374,7 +373,7 @@ dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://superviso
   is on the site and roughly where; cameras calibrated to the ground and lidar scans say exactly where someone
   stands. Where everyone on foot is tagged, a phone's wide circle becomes the place the person is seen, and a
   phone heard where nobody is seen stops the machines. Wi-Fi alone places nobody: its circle is about 170 m
-  across a site. See "People on foot" in [docs/FIELD.md](docs/FIELD.md).
+  across a site. See "People on foot" in [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md).
 - **Nothing depends on one message.** A machine announces itself again after every reconnect, sensors repeat
   what they see, and the e-stop is retained, so a dropped radio link or a restarted broker heals by itself.
 
@@ -385,7 +384,7 @@ survey points from **Emlid Reach**, **QField** and **QGIS**, NMEA from any
 RTK receiver (the `$PANDA` and `$PAOGI` of **AgOpenGPS GPS boards** and the `$GNHPR` of a two-antenna
 **Unicore UM982** included), and LAS/PCD scans from a
 **DJI Zenmuse L2** or **Livox Mid-360**. See
-[docs/FIELD.md](docs/FIELD.md) for the commands, the coordinate setup and what cannot be connected
+[docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md) for the commands, the coordinate setup and what cannot be connected
 (Cat Command, closed retrofit kits).
 
 ```bash
@@ -415,12 +414,12 @@ The first run of this test, on v0.0.7, was not that clean. It found that a machi
 reconnect, that a restarted controller reused its order ids, that one lost message could hold the site for good,
 that late surveys upset the soil estimates, and that the published schema did not match the messages. All are
 fixed in v0.0.8;
-[docs/RUNTIME.md](docs/RUNTIME.md) has the details, and [CHANGELOG.md](CHANGELOG.md) the list.
+[docs/RUNTIME.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/RUNTIME.md) has the details, and [CHANGELOG.md](https://github.com/shawnbreaux/dirtlathe/blob/main/CHANGELOG.md) the list.
 
 ## Integrations
 
-Every integration is an optional, FOSS extra (`pip install -e ".[all]"` in the clone); the core needs numpy only.
-[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) lists each one with its licence and what it was tested against.
+Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); the core needs numpy only.
+[docs/INTEGRATIONS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/INTEGRATIONS.md) lists each one with its licence and what it was tested against.
 
 - **Vehicles:** ArduPilot Rover and other MAVLink ground vehicles (`dirtlathe mavlink`), VDA 5050 3.0 robots
   (`dirtlathe vda5050`), and PWRI's OPERA machines on ROS 2 (`dirtlathe opera`: IC120 carriers through Nav2, the ZX200's
@@ -501,16 +500,16 @@ python examples/study.py      # about 1 min on 2 cores; rewrites results/
 ```
 
 CI runs the tests on Python 3.10 to 3.13, sets up the secured broker on Ubuntu's packaged Mosquitto and
-tests against it, and runs lint, type checks and a reproducibility check of the example surfaces. Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).
+tests against it, and runs lint, type checks and a reproducibility check of the example surfaces. Contributions: see [CONTRIBUTING.md](https://github.com/shawnbreaux/dirtlathe/blob/main/CONTRIBUTING.md).
 
 ## Status and safety
 
 v0.0.15 is an early draft; the language and wire format will change. Releases are pre-releases on
-[GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](CHANGELOG.md) says what each one changed. **dirtlathe does not make a
+[GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](https://github.com/shawnbreaux/dirtlathe/blob/main/CHANGELOG.md) says what each one changed. **dirtlathe does not make a
 machine safe.** Machines directed by dirtlathe need their own certified safety systems and a site risk
 assessment (ISO 17757). The reference simulator is a test tool, not a planner for real equipment.
 
 ## License
 
-Code: [Apache 2.0](LICENSE), which includes an explicit patent grant. Specification: [CC BY 4.0](LICENSE-SPEC).
-If you use dirtlathe in research, please cite it (see [CITATION.cff](CITATION.cff)).
+Code: [Apache 2.0](https://github.com/shawnbreaux/dirtlathe/blob/main/LICENSE), which includes an explicit patent grant. Specification: [CC BY 4.0](https://github.com/shawnbreaux/dirtlathe/blob/main/LICENSE-SPEC).
+If you use dirtlathe in research, please cite it (see [CITATION.cff](https://github.com/shawnbreaux/dirtlathe/blob/main/CITATION.cff)).

@@ -3,6 +3,17 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [0.0.15.post1] - 2026-12-04
+
+The same code as 0.0.15, published on PyPI: `pip install dirtlathe`.
+
+Added
+- Releases are published to PyPI by GitHub Actions with trusted publishing (no stored password or key), with a
+  signed record of where each was built. The package lists its authors, links and supported Pythons.
+
+Changed
+- Install hints in the documents and error messages name the PyPI package; the README's links work on PyPI.
+
 ## [0.0.15] - 2026-12-04
 
 Added

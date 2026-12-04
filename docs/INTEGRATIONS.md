@@ -42,8 +42,7 @@ never links them.
 | Prometheus / Grafana | `dirtlathe monitor` serves `/metrics` | core | Apache-2.0 / AGPL-3.0 | prometheus_client's parser |
 | chrony + gpsd | Site clocks set from GNSS; the controller checks them | system | GPL-2.0 / BSD-2 (not linked) | controller's clock check |
 
-`pip install -e ".[all]"` in a clone installs every extra. dirtlathe is not on PyPI; without a clone,
-`pip install "dirtlathe[all] @ git+https://github.com/shawnbreaux/dirtlathe"` does the same.
+`pip install "dirtlathe[all]"` installs every extra from PyPI; `pip install -e ".[all]"` does the same in a clone.
 
 ## Vehicles
 

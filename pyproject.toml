@@ -4,18 +4,34 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dirtlathe"
-version = "0.0.15"
+version = "0.0.15.post1"
 description = "dirtlathe: an open language for programmable, closed-loop earthmoving"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
+authors = [{ name = "Charles Shawn Roberts" }]
 dependencies = ["numpy>=1.24"]
 keywords = ["earthmoving", "construction", "autonomy", "grading", "landxml", "dsl"]
 classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Science/Research",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering",
+  "Topic :: Software Development :: Interpreters",
 ]
+
+[project.urls]
+Homepage = "https://github.com/shawnbreaux/dirtlathe"
+Documentation = "https://github.com/shawnbreaux/dirtlathe/blob/main/SPEC.md"
+Changelog = "https://github.com/shawnbreaux/dirtlathe/blob/main/CHANGELOG.md"
+Issues = "https://github.com/shawnbreaux/dirtlathe/issues"
 
 [project.optional-dependencies]
 plot = ["matplotlib>=3.7"]

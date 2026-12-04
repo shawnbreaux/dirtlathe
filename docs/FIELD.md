@@ -126,7 +126,7 @@ dirtlathe blade field.dirt --valve serial:/dev/ttyUSB0 --gnss udp://:9999 --orig
 
 | Part | Which | Link |
 |---|---|---|
-| Valve board | OpenGrade's Nano board (USB) | `--valve serial:PORT` (needs pyserial: `pip install -e ".[serial]"` in a clone of dirtlathe) |
+| Valve board | OpenGrade's Nano board (USB) | `--valve serial:PORT` (needs pyserial: `pip install "dirtlathe[serial]"`) |
 | Valve board | OpenGrade3D's Teensy board (Ethernet), with the blade's antennas on it | `--valve udp://ADDRESS --gnss board` |
 | Blade antenna | Any AgOpenGPS GPS board (`$PANDA`, `$PAOGI`), or any receiver that sends GGA | `--gnss serial:PORT`, `tcp://HOST:PORT`, `udp://:PORT` or `udp://SENDER:PORT` |
 | Blade antennas, two | A two-antenna receiver with no board, such as a Unicore UM982: GGA and its own `$GNHPR` | The same links, with `--heading-offset -90` or `90` |

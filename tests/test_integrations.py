@@ -356,9 +356,9 @@ def test_cli_exports(tmp_path):
 
 
 def test_every_install_hint_can_be_followed():
-    """dirtlathe is not on PyPI, and someone else could take the name there. So no document and no error
-    message may tell a reader to `pip install dirtlathe...` from the index: dirtlathe comes from a clone (`-e
-    ".[extra]"`) or from its repository by address. And every extra a hint names is one that pyproject declares."""
+    """Every install hint in a document or an error message can be followed: an extra it names (`dirtlathe[run]`,
+    `-e ".[run]"`) is one that pyproject declares, and dirtlathe is named only by its own name on PyPI or by its
+    repository's address, never by a look-alike someone else could register."""
     root = Path(__file__).parent.parent
     declared = (root / "pyproject.toml").read_text().split("[project.optional-dependencies]")[1]
     extras = set(re.findall(r"^(\w+) = \[", declared.split("[project.scripts]")[0], re.M))
@@ -369,7 +369,9 @@ def test_every_install_hint_can_be_followed():
     assert len(hints) > 15                                    # the pattern still finds them
     for where, hint in hints:
         for m in re.finditer(r"(?<![\w./-])dirtlathe(?:-lang)?(?:\[[\w,]*\])?", hint):
+            assert m.group(0).startswith("dirtlathe[") or m.group(0) == "dirtlathe", f"{where}: pip install {hint}"
             rest = hint[m.end():].lstrip(" \"'")
-            assert rest.startswith("@ git+https://github.com/shawnbreaux/dirtlathe"), f"{where}: pip install {hint}"
+            assert not rest.startswith("@") or rest.startswith("@ git+https://github.com/shawnbreaux/dirtlathe"), \
+                f"{where}: pip install {hint}"
         for group in re.findall(r"\[([\w,]+)\]", hint):
             assert set(group.split(",")) <= extras, f"{where}: pip install {hint}"
