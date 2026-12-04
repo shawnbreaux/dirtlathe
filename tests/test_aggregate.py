@@ -593,3 +593,15 @@ def test_curbs_and_walks_stand_beside_the_pavement_and_material_properties_are_r
     out = tmp_path / "job.dirt"
     main(["plan", str(p), "-o", str(out)])
     assert "The corridor also has Curb (concrete) beside the pavement" in out.read_text()
+
+
+def test_the_readme_opens_with_the_full_example_and_it_checks_clean():
+    """The program at the top of the README is examples/pad_north_full.dirt word for word, and it checks with no
+    error or warning: soil, topsoil, typed stockpiles, a layered pad, a riprap apron and a pipe."""
+    root = os.path.dirname(EXAMPLES)
+    with open(os.path.join(root, "README.md"), encoding="utf-8") as f:
+        block = f.read().split("```dirtlathe\n", 1)[1].split("```", 1)[0]
+    with open(os.path.join(EXAMPLES, "pad_north_full.dirt"), encoding="utf-8") as f:
+        assert block == f.read()
+    m, ds = check(parse(block))
+    assert ds == [] and set(m.pipes) == {"sd1"} and m.version == "0.0.2"

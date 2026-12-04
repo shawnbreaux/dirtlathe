@@ -1,0 +1,47 @@
+dirtlathe 0.0.2
+
+site pad_north {
+  crs      "LOCAL:ft"
+  units    ft
+  design   "pad_north_design.xml"   format landxml surface "FG"
+  existing "pad_north_existing.xml" format landxml surface "EG"
+  boundary rect (0, 0) (160, 100)
+  soil     "lean clay"                  # starting swell and shrink; the real ones are measured as work goes on
+  topsoil  4 in                         # stripped first and kept apart
+}
+
+probe overhead { kind tethered_uav; sensor lidar; rate 5 min; accuracy 0.05 ft; stale_after 15 min }
+
+machine dz1 { class dozer;     blade 12 ft; blade_height 4.3 ft; weight 44000 lb }
+machine ex1 { class excavator; bucket 1.5 yd3; bucket_width 4 ft; lift 9000 lb; weight 48000 lb }
+machine rl1 { class roller;    drum 7 ft }
+
+stockpile top  { area rect (-40, 0) (-10, 40);  material topsoil }
+stockpile sel  { area rect (170, 0) (200, 40);  material "select fill";   available 900 yd3 }
+stockpile st57 { area rect (170, 50) (190, 70); material "#57";           available 400 ton }
+stockpile gab  { area rect (170, 75) (190, 95); material "crusher run";   available 600 ton }
+stockpile rr   { area rect (-40, 60) (-10, 90); material "NCDOT Class B"; available 80 ton }
+stockpile dirt { area rect (-40, 100) (-10, 130) }
+
+# The design is the finished surface. Earthwork stops at the subgrade under the layers; asphalt is by others.
+zone pad   { role finish; area rect (0, 20) (160, 100); tolerance ±0.1 ft; structural
+             layer "#57" 4 in; layer "crusher run" 6 in; layer asphalt 3 in }
+zone A     { role cut;    area rect (0, 0) (85, 100) }
+zone C     { role fill;   area rect (85, 0) (160, 100); lift 6 in; compaction 95 % proctor }
+zone apron { role finish; area rect (0, 0) (20, 20); tolerance ±0.2 ft; layer geotextile; layer "NCDOT Class B" 18 in }
+
+# Trench, bedding, pipe, embedment, backfill: five steps, ASTM defaults from the pipe's material.
+pipe sd1 { along [(30, 10), (150, 10)]; invert 94.0 ft 93.0 ft; diameter 15 in; material RCP; spoil -> dirt }
+
+task cut_A   { op cut;     zone A;   by class dozer;  max_cut 0.5 ft per pass; spoil -> [C, sel]
+               until residual(A).high < 0.15 ft }
+task fill_C  { op fill;    zone C;   by class dozer;  source [sel]; lift 6 in; after cut_A done
+               until residual(C).low > -0.15 ft and compaction(C) >= 95 % }
+task roll_C  { op compact; zone C;   by class roller; passes 4; after cut_A start
+               until done(fill_C) and compaction(C) >= 95 % }
+task trim    { op finish;  zone pad; by class dozer;  source [sel]; after fill_C done
+               until in_tolerance(pad) and in_tolerance(apron) }
+
+rule people { when proximity(person, machine) < 50 ft; do stop all }
+rule stale  { when age(overhead) > 15 min;             do hold all }
+replan drift { when deviation() > 0.15 ft }

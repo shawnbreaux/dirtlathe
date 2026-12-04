@@ -3,6 +3,13 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Changed
+- The README opens with a whole site in today's language (`examples/pad_north_full.dirt`): soil and topsoil,
+  stockpiles of select fill, #57, crusher run and riprap, a pad built in layers under asphalt by others, a riprap
+  apron on fabric and a storm drain; a test keeps the README and the file the same.
+
 ## [0.0.16] - 2026-12-04
 
 Added

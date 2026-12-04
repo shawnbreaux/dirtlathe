@@ -9,32 +9,62 @@ turns it into passes for each machine and keeps checking the real ground, for ex
 drone, until the site is in tolerance.
 
 ```dirtlathe
-dirtlathe 0.0.1
+dirtlathe 0.0.2
 
 site pad_north {
-  crs    "EPSG:6447"
-  units  ft
-  design "pad_design.xml" format landxml surface "FG"
+  crs      "LOCAL:ft"
+  units    ft
+  design   "pad_north_design.xml"   format landxml surface "FG"
+  existing "pad_north_existing.xml" format landxml surface "EG"
+  boundary rect (0, 0) (160, 100)
+  soil     "lean clay"                  # starting swell and shrink; the real ones are measured as work goes on
+  topsoil  4 in                         # stripped first and kept apart
 }
 
-probe overhead { kind tethered_uav; sensor lidar; rate 5 min; accuracy 0.05 ft }
-machine dz1    { class dozer; blade 12 ft }
+probe overhead { kind tethered_uav; sensor lidar; rate 5 min; accuracy 0.05 ft; stale_after 15 min }
 
-zone A { role cut;  area rect (0, 0) (85, 100);   tolerance ±0.1 ft }
-zone C { role fill; area rect (85, 0) (160, 100); lift 8 in }
+machine dz1 { class dozer;     blade 12 ft; blade_height 4.3 ft; weight 44000 lb }
+machine ex1 { class excavator; bucket 1.5 yd3; bucket_width 4 ft; lift 9000 lb; weight 48000 lb }
+machine rl1 { class roller;    drum 7 ft }
 
-task strip_A {
-  op      cut
-  zone    A
-  by      class dozer
-  max_cut 0.5 ft per pass
-  spoil   -> C
-  until   residual(A).high < 0.15 ft
-}
+stockpile top  { area rect (-40, 0) (-10, 40);  material topsoil }
+stockpile sel  { area rect (170, 0) (200, 40);  material "select fill";   available 900 yd3 }
+stockpile st57 { area rect (170, 50) (190, 70); material "#57";           available 400 ton }
+stockpile gab  { area rect (170, 75) (190, 95); material "crusher run";   available 600 ton }
+stockpile rr   { area rect (-40, 60) (-10, 90); material "NCDOT Class B"; available 80 ton }
+stockpile dirt { area rect (-40, 100) (-10, 130) }
+
+# The design is the finished surface. Earthwork stops at the subgrade under the layers; asphalt is by others.
+zone pad   { role finish; area rect (0, 20) (160, 100); tolerance ±0.1 ft; structural
+             layer "#57" 4 in; layer "crusher run" 6 in; layer asphalt 3 in }
+zone A     { role cut;    area rect (0, 0) (85, 100) }
+zone C     { role fill;   area rect (85, 0) (160, 100); lift 6 in; compaction 95 % proctor }
+zone apron { role finish; area rect (0, 0) (20, 20); tolerance ±0.2 ft; layer geotextile; layer "NCDOT Class B" 18 in }
+
+# Trench, bedding, pipe, embedment, backfill: five steps, ASTM defaults from the pipe's material.
+pipe sd1 { along [(30, 10), (150, 10)]; invert 94.0 ft 93.0 ft; diameter 15 in; material RCP; spoil -> dirt }
+
+task cut_A   { op cut;     zone A;   by class dozer;  max_cut 0.5 ft per pass; spoil -> [C, sel]
+               until residual(A).high < 0.15 ft }
+task fill_C  { op fill;    zone C;   by class dozer;  source [sel]; lift 6 in; after cut_A done
+               until residual(C).low > -0.15 ft and compaction(C) >= 95 % }
+task roll_C  { op compact; zone C;   by class roller; passes 4; after cut_A start
+               until done(fill_C) and compaction(C) >= 95 % }
+task trim    { op finish;  zone pad; by class dozer;  source [sel]; after fill_C done
+               until in_tolerance(pad) and in_tolerance(apron) }
 
 rule people { when proximity(person, machine) < 50 ft; do stop all }
+rule stale  { when age(overhead) > 15 min;             do hold all }
 replan drift { when deviation() > 0.15 ft }
 ```
+
+This is
+[examples/pad_north_full.dirt](https://github.com/shawnbreaux/dirtlathe/blob/main/examples/pad_north_full.dirt).
+Nothing in it says how to drive: the runtime strips the topsoil to its own pile, cuts and fills the earth to the
+subgrade under the stone, digs and lays the storm drain, then spreads the #57 and crusher run and has the excavator
+set the riprap on fabric, checking the measured ground after every survey. In the simulator (`dirtlathe sim
+examples/pad_north_full.dirt`) it finishes in about 6½ hours of site time with about 95 % of the pad within 0.1 ft
+of design.
 
 | Document | Contents |
 | --- | --- |
@@ -537,13 +567,13 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/photo.py` | An aerial photo under the map: PNG or JPEG with a world file, or a GeoTIFF |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 489 tests: pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 490 tests: pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 489 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 490 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe
