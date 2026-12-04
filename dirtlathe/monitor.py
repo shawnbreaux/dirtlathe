@@ -30,15 +30,17 @@ from .checker import Model
 from .grid import SiteGrid
 
 MAX_PX = 160          # longest side of the map sent to browsers
+TRAIL = 400           # points kept of where each machine has been
 PAGE = os.path.join(os.path.dirname(__file__), "monitor.html")
 
 
 class Frames:
     """Folds Wire messages into dashboard state and emits frames."""
 
-    def __init__(self, model: Model, base_dir: str):
+    def __init__(self, model: Model, base_dir: str, photo: str | None = None):
         """Load the site grid and design surface, and describe the site once for the page (`site_info`): name, unit,
-        tolerance, zones, stockpiles, boundary and machines.
+        tolerance, zones, stockpiles, boundary, machines, and the aerial photo to draw under the map if one is given
+        (see `dirtlathe.photo`; served at /photo).
 
         The map sent to browsers is thinned to at most 160 cells on its longer side; `step` is that thinning.
         """
@@ -59,6 +61,12 @@ class Frames:
             "boundary": self.g.boundary,
             "machines": {n: md["class"] for n, md in model.machines.items()},
         }
+        self.photo: dict[str, Any] | None = None
+        if photo:
+            from . import photo as ph
+            self.photo = ph.load(photo)
+            self.site_info["photo"] = {"url": "/photo", "bounds": self.photo["bounds"]}
+        self.trails: dict[str, list[list[float]]] = {}     # where each machine has been (TRAIL points, bounded)
         self.state: dict[str, Any] = {"t": None, "machines": {}, "orders": {}, "status": None, "truth": None,
                                       "people": {}, "events": [], "map": None, "map_t": None, "estop": False,
                                       "terrain": None, "messages": 0}
@@ -105,6 +113,11 @@ class Frames:
                                              "order": msg.get("orderId"), "progress": msg.get("progress", 0),
                                              "errors": [e["code"] for e in msg.get("errors", [])],
                                              "stopLatencyS": msg.get("stopLatencyS")}
+            t = self.trails.setdefault(msg["machine"], [])
+            x, y = msg["pose"]["x"], msg["pose"]["y"]
+            if not t or ((x - t[-1][0]) ** 2 + (y - t[-1][1]) ** 2) ** 0.5 >= self.g.cell / 2:
+                t.append([round(x, 2), round(y, 2)])
+                del t[:-TRAIL]
             return "machines"
         if kind == "order":
             o = {"task": msg["task"], "op": msg["op"], "window": msg.get("window"), "path": msg.get("path"),
@@ -123,9 +136,18 @@ class Frames:
                 self.event(ts, f"{r}: cleared")
             if msg.get("replans", 0) > prev.get("replans", 0):
                 self.event(ts, f"replan #{msg['replans']}")
+            for f in msg.get("finds") or []:
+                if f not in (prev.get("finds") or []):
+                    self.event(f.get("time", ts), ("WORK STOPPED: " if f.get("stopped") else "found ") + f["note"],
+                               "critical" if f.get("stopped") else "warning")
+            notes = {f["note"] for f in msg.get("finds") or []}
+            for st in msg.get("stopped") or []:
+                if st not in (prev.get("stopped") or []) and st.get("note") not in notes:   # a find: said above
+                    self.event(st.get("since", ts), f"work stopped: {st['label']}"
+                               + (f" ({st['note']})" if st.get("note") else ""), "critical")
             s["status"] = {k: msg.get(k) for k in ("t", "tasks", "machines", "rules", "estop", "replans", "surveys",
                                                     "probe_age_min", "abandoned", "soil", "measured", "done",
-                                                    "stockpiles", "fill")}
+                                                    "stockpiles", "fill", "stopped", "finds")}
             return "status"
         if kind == "connection":
             self.event(ts, f"{msg['machine']}: {msg['connectionState']}",
@@ -160,6 +182,7 @@ class Frames:
              "truth": s["truth"], "people": s["people"], "events": s["events"][:25], "estop": s["estop"]}
         if full:
             f["map"], f["map_t"] = s["map"], s["map_t"]
+            f["trails"] = self.trails                 # a page that opens mid-run sees where machines have been
         return f
 
 
@@ -236,17 +259,18 @@ KEEPALIVE_S = 15.0    # a live-dashboard connection sends a comment this often, 
 
 
 def serve(model: Model, base_dir: str, broker: str, port: int, record: str | None,
-          host: str = "127.0.0.1", mcap: str | None = None) -> None:
+          host: str = "127.0.0.1", mcap: str | None = None, photo: str | None = None) -> None:
     """Run the live dashboard until the site ends or Ctrl-C.
 
     Serves three addresses: `/` (the page), `/events` (a Server-Sent Events stream of frames) and `/metrics`
     (Prometheus). It listens on this computer only unless `host` says otherwise: the page shows where machines and
     people are, and there is no login. `record` keeps the dashboard's frames for a replay page; `mcap` keeps
-    every Wire message as it arrived (see `dirtlathe.wirelog`).
+    every Wire message as it arrived (see `dirtlathe.wirelog`). `photo` is an aerial photo to draw under the map
+    (see `dirtlathe.photo`), served at `/photo`.
     """
     from .runtime.bus import Bus
     site = model.site["name"]
-    fr = Frames(model, base_dir)
+    fr = Frames(model, base_dir, photo)
     clients: list[queue.Queue] = []
     lock = threading.Lock()
 
@@ -257,7 +281,15 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
             pass
 
         def do_GET(self) -> None:
-            """Answer `/metrics`, `/events` or the page."""
+            """Answer `/metrics`, `/events`, `/photo` or the page."""
+            if self.path == "/photo" and fr.photo is not None:
+                self.send_response(200)
+                self.send_header("Content-Type", fr.photo["mime"])
+                self.send_header("Content-Length", str(len(fr.photo["data"])))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(fr.photo["data"])
+                return
             if self.path == "/metrics":
                 with lock:
                     body = fr.metrics().encode()
@@ -367,12 +399,19 @@ def _relay(fr: Frames, bus, site: str, rec, clients: list, lock: threading.Lock,
             dirty_map = False
 
 
-def replay_html(recording: str, out: str, max_frames: int = 900, max_maps: int = 120, split: bool = False) -> dict:
+def replay_html(recording: str, out: str, max_frames: int = 900, max_maps: int = 120, split: bool = False,
+                photo: str | None = None) -> dict:
     """Build a replay page from a `--record` file, at most `max_maps` survey maps. With `split`, `out` is a
-    folder: index.html plus run.json, which the page loads (for hosts that prefer data beside the page)."""
+    folder: index.html plus run.json, which the page loads (for hosts that prefer data beside the page). `photo`
+    is drawn under the map, written into the page itself so it stays one file."""
     with open(recording, encoding="utf-8") as f:
         site = json.loads(f.readline())["site"]
         frames = [json.loads(line) for line in f if line.strip()]
+    if photo:
+        from . import photo as ph
+        p = ph.load(photo)
+        site["photo"] = {"url": f"data:{p['mime']};base64,{base64.b64encode(p['data']).decode('ascii')}",
+                         "bounds": p["bounds"]}
     if not frames:
         raise ValueError(f"{recording}: no frames")
     maps = [i for i, fr in enumerate(frames) if fr.get("map")]

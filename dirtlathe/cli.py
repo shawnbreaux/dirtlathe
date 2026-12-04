@@ -596,6 +596,8 @@ def add_field_commands(sub) -> None:
     p.add_argument("--replay", help="a recording to turn into a self-contained page (with --html)")
     p.add_argument("--html", help="where to write the replay page")
     p.add_argument("--split", action="store_true", help="write a folder: index.html + run.json")
+    p.add_argument("--photo", help="an aerial photo to draw under the map: PNG or JPEG with its world file, or a "
+                                   "GeoTIFF, in site coordinates (default: one found beside the program)")
     p = sub.add_parser("_role", help=argparse.SUPPRESS)
     p.add_argument("file")
     p.add_argument("--role", required=True, choices=["world", "probe", "machine"])
@@ -1291,12 +1293,15 @@ def cmd_nav2(model, a) -> None:
 def cmd_monitor(model, a) -> None:
     """`dirtlathe monitor`: serve the live dashboard, or build a replay page from a recording."""
     from . import monitor
+    from .photo import find
+    base = os.path.dirname(os.path.abspath(a.file))
+    photo = a.photo or find(base)
     if a.replay:
         if not a.html:
             raise ValueError("--replay needs --html OUT")
-        _show(monitor.replay_html(a.replay, a.html, split=a.split), False)
+        _show(monitor.replay_html(a.replay, a.html, split=a.split, photo=photo), False)
         return
-    monitor.serve(model, os.path.dirname(os.path.abspath(a.file)), a.broker, a.port, a.record, a.host, a.mcap)
+    monitor.serve(model, base, a.broker, a.port, a.record, a.host, a.mcap, photo)
 
 
 def cmd_role(model, a) -> None:

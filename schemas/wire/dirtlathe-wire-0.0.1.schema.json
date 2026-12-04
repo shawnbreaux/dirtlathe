@@ -1041,6 +1041,45 @@
               }
             }
           }
+        },
+        "finds": {
+          "type": "array",
+          "description": "Recent finds in the ground and what was done: kind, note (the verdict), stopped, time, and x, y, sizeM when reported",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "stopped": {
+                "type": "boolean"
+              },
+              "time": {
+                "type": "number"
+              },
+              "x": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "y": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "sizeM": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            }
+          }
         }
       },
       "required": [

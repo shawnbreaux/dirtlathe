@@ -234,12 +234,26 @@ the packaged service a pressed e-stop is still there after a restart.
 The dashboard shows:
 
 - the latest survey as measured-minus-design: red is high and needs cutting, blue is low and needs fill;
-- machines with heading, work windows and deposit windows, and people detected;
+- an aerial photo of the site underneath, if there is one (below), with the survey colours see-through over it;
+- zones by name, stockpiles with what they hold, work windows, deposit windows and people detected;
+- machines as arrows showing their heading, coloured by safety state, with a trail of where each has been (the
+  last 400 points, kept by the dashboard, so a page opened mid-run sees them too);
+- finds in the ground where they were reported: amber when the machines moved them, red when they stopped the
+  work; the pointer over one shows the verdict;
+- a red banner whenever the work is stopped (`dirtlathe delay`, a find no machine can move), with the cause and
+  how to restart;
 - tasks, machine link and safety state, rules in force, replans and the event log;
 - on a simulated site, the world's ground-truth score, labelled as such.
 
+**The aerial photo.** `--photo FILE` takes a drone orthophoto or any aerial image: a PNG or JPEG with its world
+file beside it (`.pgw`, `.jgw`, `.wld`: what OpenDroneMap, QGIS and Pix4D write), or a GeoTIFF (needs the `raster`
+extra). It must be north up and in the site's own coordinates, as other site files are. Without `--photo` the
+dashboard uses one it finds beside the program, so dropping it into a site on `dirtlathe ui` is enough. The
+photo, the survey colours' strength and the trails can be switched from the page.
+
 It uses Server-Sent Events, has no JavaScript dependencies, and nothing leaves the machine.
-`dirtlathe monitor job.dirt --replay run.jsonl --html replay.html` builds a self-contained replay page
+`dirtlathe monitor job.dirt --replay run.jsonl --html replay.html` builds a self-contained replay page, with
+the photo written into it
 (`--split` writes `index.html` + `run.json` instead). `--mcap run.mcap` records every Wire message for
 Lichtblick or PlotJuggler (see [INTEGRATIONS.md](INTEGRATIONS.md)).
 

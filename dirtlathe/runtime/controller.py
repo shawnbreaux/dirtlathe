@@ -245,7 +245,8 @@ class Controller(Sim):
         where = f" at ({msg['x']:.0f}, {msg['y']:.0f})" if msg.get("x") is not None and msg.get("y") is not None \
             else ""
         note = v.why + where + (f"; {msg['note']}" if msg.get("note") else "")
-        self.finds.append({"time": self.ts(), "kind": kind, "stopped": v.stop, "note": note})
+        self.finds.append({"time": self.ts(), "kind": kind, "stopped": v.stop, "note": note, "x": msg.get("x"),
+                           "y": msg.get("y"), "sizeM": msg.get("sizeM")})
         del self.finds[:-500]
         self.events += 1
         if not v.stop:
@@ -485,6 +486,7 @@ class Controller(Sim):
             "measured": self._measured(),
             "stopped": [{"cause": s.cause, "label": s.label, "note": s.note, "since": s.start}
                         for s in self.open_stop.values()],
+            "finds": self.finds[-40:],
             "done": all(v is not None for v in self.done_at.values()),
         }
 

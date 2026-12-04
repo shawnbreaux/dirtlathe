@@ -3,6 +3,21 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Added
+- **The overview map, completed.** The live map (`dirtlathe monitor`, and on the page of `dirtlathe ui`) now
+  shows an aerial photo of the site under the survey colours (`--photo`: a drone orthophoto as PNG or JPEG with
+  its world file, or a GeoTIFF; or one found beside the program), with switches for the photo, the colours'
+  strength and the trails; each machine's trail, kept by the dashboard so a page opened mid-run sees it; finds in
+  the ground where they were reported (amber: moved; red: stopped the work), with the verdict under the pointer;
+  a banner while the work is stopped; and zone names. Replay pages carry the photo inside them.
+
+Fixed
+- Map labels no longer run off the map (a stockpile's was cut off at the bottom) or overlap each other, and
+  machines are drawn larger with a halo, so an outline drawn over one cannot hide it.
+- A find that stopped the work was listed twice in the dashboard's events.
+
 ## [0.0.14] - 2026-12-04
 
 Added
