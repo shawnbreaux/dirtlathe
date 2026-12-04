@@ -46,7 +46,10 @@ class Frames:
         """
         self.g = SiteGrid(model, base_dir)
         self.m = model
-        self.design, _ = self.g.design_and_existing()
+        # The colours compare the ground with what this site's work finishes at: the design, less paving and slabs
+        # laid by others.
+        from .stages import finished
+        self.design = finished(model, self.g.design_and_existing()[0], self.g.masks, self.g.unit)
         self.step = max(1, int(np.ceil(max(self.g.nx, self.g.ny) / MAX_PX)))
         finish = [z for z in model.zones.values() if z.get("role") == "finish" and z.get("tolerance")]
         self.tol = float(finish[0]["tolerance"].to(self.g.unit)) if finish else 0.1

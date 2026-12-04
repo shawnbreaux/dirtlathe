@@ -154,14 +154,15 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
     </div>
 
     <div class="card" id="fillCard">
-      <h2>Fill delivered</h2>
+      <h2>Fill or stone delivered</h2>
       <div class="row">
         <select id="pile" aria-label="Stockpile"></select>
         <input id="vol" type="number" min="0" step="any" placeholder="amount" style="width:100px" aria-label="Amount">
-        <select id="unit" aria-label="Unit"><option>yd3</option><option>m3</option><option>ft3</option></select>
+        <select id="unit" aria-label="Unit"><option>yd3</option><option>m3</option><option>ft3</option>
+          <option value="ton">ton (US)</option><option>tonne</option></select>
       </div>
       <div class="row">
-        <label class="muted"><input type="checkbox" id="loose" checked> loose (truck count)</label>
+        <label class="muted"><input type="checkbox" id="loose" checked> loose (truck count; not for weights)</label>
         <label class="muted"><input type="checkbox" id="total"> new total</label>
         <span class="grow"></span>
         <button id="deliver">Book it</button>

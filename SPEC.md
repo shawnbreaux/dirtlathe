@@ -35,11 +35,11 @@ A dirtlathe program is a set of declarations. Order in the file doesn't matter; 
 
 | Declaration | What it describes | Key fields |
 | --- | --- | --- |
-| `site` | The job: coordinate system, units, finished surface, boundary | `crs`, `units`, `datum`, `design`, `existing`, `boundary`, `grid` |
+| `site` | The job: coordinate system, units, finished surface, boundary, soil | `crs`, `units`, `datum`, `design`, `existing`, `boundary`, `grid`, `soil` (a soil of the catalogue: the planner's starting swell and compaction), `swell`, `shrink` (factors, overriding the soil's), `topsoil` (depth stripped first) |
 | `probe` | A source of measured ground surface | `kind`, `sensor`, `rate`, `accuracy`, `coverage`, `stale_after`, `endpoint` |
 | `machine` | One physical machine and what it can do | `class`, `caps`, tool size (`blade`, `bucket`, `drum`, `capacity`, `width`), specification (`weight`, `blade_height`, `bucket_width`, `lift`; or `max_object`, `max_object_mass`): what it can move out of the way, `max_speed`, `endpoint` |
-| `zone` | An area of the site with a role | `role` (cut, fill, finish, exclusion), `area`, `tolerance`, `lift`, `compaction`, `buffer` |
-| `stockpile` | A place where spoil is put or fill is tipped and loaded; a site may have several | `area`, `capacity`, `available` (bank volume it holds at the start), `material` |
+| `zone` | An area of the site with a role | `role` (cut, fill, finish, exclusion), `area`, `tolerance`, `lift`, `compaction`, `buffer`, `structural` (it carries a building, slab or pavement), `fill_with` (the material its fill must be), `layer <material> [<thickness>]` (repeatable, bottom to top) |
+| `stockpile` | A place where spoil is put, fill or stone is tipped and loaded; a site may have several | `area`, `capacity`, `available` (a volume, or a weight), `material` (default site soil), `density` |
 | `task` | Work to be done, ending on a measured condition | `op`, `zone`, `by`, `max_cut`, `lift`, `passes`, `depth`, `along`, `spoil`, `source`, `after`, `until`, `priority` |
 | `rule` | A site-level safety or quality condition and its response | `when`, `do` |
 | `replan` | When the planner must recompute passes | `when` |
@@ -49,6 +49,10 @@ A dirtlathe program is a set of declarations. Order in the file doesn't matter; 
 **Design surfaces need not cover the site.** Outside the design surface the design is the existing ground, so no work is wanted there; the existing surface must cover the whole site grid.
 
 **Zones can be drawn or derived.** A zone is either a polygon (`area rect (...) (...)`, `area polygon [...]` or `area file "x.geojson"`) or computed from the grid (`area where residual > 0.1 ft`). Derived zones are re-evaluated after every probe update, so a cut zone shrinks as it is cut.
+
+**Materials are named, and kept where they belong.** A site's soil, its stockpiles' contents and its zones' layers name materials of the catalogue in [docs/MATERIALS.md](docs/MATERIALS.md): soils (`"lean clay"`, `"fat clay"`, `sand`...), `topsoil`, aggregates (`"No. 57"`, `"crusher run"`...), riprap (`"NCDOT Class B"`...), `geotextile`, and paving and slabs laid by others (`asphalt`, `concrete`). A fill task takes soil, or what its zone's `fill_with` names; stone and riprap are never earth fill and spoil never goes into a stone pile; a `structural` zone takes no topsoil and no fat clay; riprap is at least 1.5 × its median stone, as thick as its largest and 6 in; paving is only ever the top layer. Soil is counted in bank volume and stone in placed volume; a weight becomes a volume through the material's density, or the stockpile's.
+
+**A zone with layers is built in stages.** The design is the finished surface. Where a site declares `topsoil`, each zone first loses that depth to a topsoil stockpile; then the earthwork aims at the subgrade (the design less every layer); then each layer is placed in turn, bottom to top, from the stockpiles of its material. Every condition (`residual`, `in_tolerance`, ...) is measured against the stage the zone is in, so a cut ends at the subgrade. Paving and slabs on top are laid by others: the work finishes under them.
 
 **Machines are matched by capability.** A task names a class (`by class dozer`), a specific machine (`by dz1`) or a capability (`by cap compact`). The planner assigns any idle machine that matches.
 
@@ -86,6 +90,8 @@ postfix    = primary { "(" args ")" | "." IDENT } ;
 | Length | `mm` `cm` `m` `in` `ft` `usft` (US survey foot) `yd` |
 | Area | `ft2` `yd2` `m2` `ac` |
 | Volume | `ft3` `yd3` `m3` |
+| Mass | `kg` `lb` `ton` (US short ton) `tonne` |
+| Density | any mass/volume, e.g. `ton/yd3` |
 | Time | `s` `min` `h` |
 | Speed | `mph` `kmh` |
 | Rate | any length/time, e.g. `in/h` |
@@ -134,7 +140,8 @@ Rules run before anything else in each cycle, so a safety stop is never queued b
 5. **Stale data stops work.** If no probe has delivered within its `stale_after` time (default 3 × `rate`), a conforming runtime must hold new orders, whether or not the program has a rule for it.
 6. **Orders are small.** Each order covers one pass in one work window (a strip, or a piece of a lane along a task's line), so a replan never has to unwind a long queued sequence.
 7. **The design is filled whether or not the program says so.** Where a fill or finish zone starts under design by more than finishing passes make up, and no `fill` or `spread` task covers it, the runtime adds one (`fill_<zone>`, `by cap spread`), after the cuts that place spoil in that ground and before its finishing, and a rolling task if the program has none there and a machine can compact. It reports every task it adds.
-8. **Fill comes from stockpiles, counted.** A fill order names the stockpile to load at and the bank volume to take. A task's `source` list is tried in the order written; a task with no `source` takes from every stockpile, the nearest to its zone first. The runtime keeps each stockpile's count (`available`, less what it ordered out, plus `stockpile` messages). A fill task whose stockpiles hold less than its zone needs waits without replanning, and the status says how much is short.
+8. **Topsoil, subgrade, layers.** Where the program strips topsoil or a zone has layers, the runtime adds a `strip_<zone>` task before all other work there, aims the earthwork at the subgrade, and adds a `layer_<zone>_<n>` task (`op place`) for each layer, after every task touching the zone and the layer under it, `by cap place` for riprap and `by cap spread` for anything else. Each takes only from stockpiles of its material.
+9. **Fill comes from stockpiles, counted.** A fill order names the stockpile to load at and the bank volume to take. A task's `source` list is tried in the order written; a task with no `source` takes from every stockpile, the nearest to its zone first. The runtime keeps each stockpile's count (`available`, less what it ordered out, plus `stockpile` messages). A fill task whose stockpiles hold less than its zone needs waits without replanning, and the status says how much is short.
 
 ## dirtlathe Wire: machine messages
 
@@ -142,7 +149,7 @@ dirtlathe Wire is the JSON-over-MQTT layer that carries orders to machines and s
 
 | Topic | Direction | Purpose |
 | --- | --- | --- |
-| `dirtlathe/v0/<site>/<machine>/order` | controller → machine | One pass of work: task, op, window, target, limits, where spoil goes |
+| `dirtlathe/v0/<site>/<machine>/order` | controller → machine | One pass of work: task, op, window, target, limits, where spoil goes. The target's `surface` is `design`, or `stage` while the work aims under the design (topsoil off, subgrade under stone): grade control then follows the pattern and does not stop at the design. `op place` lays a layer of stone, its deposit naming the `material` and the thickness it stays at |
 | `dirtlathe/v0/<site>/<machine>/instantAction` | controller → machine | `stop`, `hold`, `resume`, `slow`, applied immediately, ahead of any order |
 | `dirtlathe/v0/<site>/<machine>/state` | machine → controller | Pose, tool pose, progress, `safetyState` (`ok`, `degraded`, `stopped`), errors, at 1 Hz or faster. May carry `stopLatencyS`, the slowest stop so far in seconds |
 | `dirtlathe/v0/<site>/<machine>/connection` | machine → controller | `online`, `offline`, `connectionBroken`, retained and set as the MQTT last will. `online` is published again after every reconnect |
@@ -153,7 +160,7 @@ dirtlathe Wire is the JSON-over-MQTT layer that carries orders to machines and s
 | `dirtlathe/v0/<site>/weather` | site sensors → controller | Rain rate (m/s). Feeds `weather(rain)` |
 | `dirtlathe/v0/<site>/delay` | supervisor → controller | Work stopped for a `cause` (weather, cave-in, utility, water, equipment, safety, inspection, survey, other; a rock or a material is an `obstacle`, judged) with a `note`; retained. Sent with a site `stop` on the safety topic, which is what stops the machines. A site `resume` ends it |
 | `dirtlathe/v0/<site>/obstacle`, `dirtlathe/v0/<site>/<machine>/obstacle` | supervisor, sensors, a machine → controller | Something found in the ground: `kind` (rock, geode, boulder, material, debris, other), `sizeM` (largest dimension), `massKg`, `movable` (false: it was tried and could not be moved), `x`, `y`, `note`. The controller stops the work (a site `stop`, recorded as a stoppage) only if it is the size of a person (1.7 m) or more, beyond what every machine online and working can move (from its `blade_height`, `bucket_width`, `weight` and `lift`, or its declared `max_object` and `max_object_mass`; see `dirtlathe/obstacle.py`), or `movable` is false. Not retained |
-| `dirtlathe/v0/<site>/stockpile` | supervisor → controller | Fill tipped at a stockpile: `delivered` m³ more, or all it now `holds`; `measure` is `bank` (default) or `loose`. Not retained: a delivery is an event |
+| `dirtlathe/v0/<site>/stockpile` | supervisor → controller | Fill or stone tipped at a stockpile: `delivered` more, or all it now `holds`; `measure` is `bank` (m³ in the ground, or placed for stone; default), `loose` (m³ as it lies) or `mass` (kg, as weighed). Not retained: a delivery is an event |
 | `dirtlathe/v0/<site>/status` | controller → monitors | Tasks, machines, active rules, replans, what each stockpile holds, fill tasks short of earth, measured % in tolerance (retained) |
 
 Conventions:

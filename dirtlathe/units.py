@@ -55,6 +55,7 @@ UNITS: dict[str, tuple[str, float]] = {
 COMPOUND_DIMS = {
     ("length", "time"): "rate",
     ("volume", "time"): "flow",
+    ("mass", "volume"): "density",
 }
 
 

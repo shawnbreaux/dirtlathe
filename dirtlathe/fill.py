@@ -28,6 +28,7 @@ import numpy as np
 from . import ast as A
 from .checker import Model
 from .grid import Grid, Mask
+from .materials import find
 from .parser import parse
 from .units import Quantity
 
@@ -39,16 +40,78 @@ SHORT_M3 = 1.0
 FILLS = ("fill", "spread")
 
 
+def is_stone(model: Model, stockpile: str) -> bool:
+    """Whether a stockpile holds aggregate or riprap, which is counted as placed volume, not bank volume."""
+    m = find(model.stockpiles[stockpile].get("material") or "site soil")
+    return m is not None and m.kind in ("aggregate", "riprap")
+
+
+def counted(model: Model, stockpile: str, value_si: float, measure: str = "bank", swell: float = 1.25) -> float:
+    """An amount at a stockpile, in cubic metres as the stockpile is counted: bank volume for soil (the room it
+    takes back in the ground) and placed volume for aggregate and riprap (the room it takes once laid and rolled).
+
+    `measure` says what `value_si` is: "bank" (cubic metres in the ground, or placed for stone), "loose" (cubic
+    metres as it lies in a truck or a pile) or "mass" (kilograms, as weighed at the quarry). Loose soil is brought
+    to bank with `swell`; loose stone to placed with its material's compaction. Mass needs a density: the
+    stockpile's own `density` (bank density for soil, as delivered for stone), else, for stone, the catalogue's.
+    Raises ValueError for soil by mass with no density.
+    """
+    sp = model.stockpiles[stockpile]
+    m = find(sp.get("material") or "site soil")
+    assert m is not None
+    stone = m.kind in ("aggregate", "riprap")
+    if measure == "loose":
+        return value_si * m.keep if stone else value_si / swell
+    if measure != "mass":
+        return value_si
+    d = sp.get("density")
+    if stone:
+        placed = (d.si * m.in_place / m.density) if d is not None and m.density else m.in_place
+        return value_si / placed
+    if d is None:
+        raise ValueError(f"stockpile '{stockpile}' holds soil: weigh it in volume, or give the stockpile a density")
+    return value_si / d.si
+
+
+def holds(model: Model, stockpile: str, swell: float = 1.25) -> float:
+    """What a stockpile holds at the start, from its `available` (or, without one, its `capacity`), in cubic
+    metres as it is counted (see `counted`). A stone pile's volume is as it lies, loose."""
+    sp = model.stockpiles[stockpile]
+    q = sp.get("available") or sp.get("capacity")
+    if q is None:
+        return 0.0
+    if q.dim == "mass":
+        return counted(model, stockpile, q.si, "mass", swell)
+    return counted(model, stockpile, q.si, "loose" if is_stone(model, stockpile) else "bank", swell)
+
+
+def fits(model: Model, task: dict[str, Any], stockpile: str) -> bool:
+    """Whether a task may load at a stockpile, by what the stockpile holds: a layer task only its own material; a
+    fill into a zone with `fill_with` only that; any other fill only soil, and in a zone that carries a structure
+    only soil fit to be under one. Topsoil, stone and riprap are never earth fill unless the zone asks for them.
+    """
+    m = find(model.stockpiles[stockpile].get("material") or "site soil")
+    if m is None:
+        return False
+    if task.get("op") == "place":
+        return m.key == task.get("material")
+    z = model.zones.get(task.get("zone") or "", {})
+    if z.get("fill_with"):
+        return m.key == z["fill_with"]
+    return m.kind == "soil" and (m.structural or not z.get("structural"))
+
+
 def sources(task: dict[str, Any], stock_xy: dict[str, tuple[float, float]],
-            centre: tuple[float, float]) -> list[str]:
+            centre: tuple[float, float], ok: Callable[[str], bool] = lambda s: True) -> list[str]:
     """The stockpiles a fill task loads at, in the order to try them: the ones its `source` names, as written,
-    or every stockpile of the site, the nearest to `centre` (the middle of the task's zone) first.
+    or every stockpile of the site that `ok` accepts (see `fits`), the nearest to `centre` (the middle of the
+    task's zone) first.
     """
     named = [s for s in task.get("source") or [] if s in stock_xy]
     if named or task.get("source"):
         return named
-    return sorted(stock_xy, key=lambda s: (float(np.hypot(stock_xy[s][0] - centre[0], stock_xy[s][1] - centre[1])),
-                                           s))
+    return sorted((s for s in stock_xy if ok(s)),
+                  key=lambda s: (float(np.hypot(stock_xy[s][0] - centre[0], stock_xy[s][1] - centre[1])), s))
 
 
 def _condition(text: str) -> Any:
@@ -135,8 +198,9 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
         if volume < MIN_FILL_M3:
             continue
         what = f"zone '{zn}' needs about {volume:.0f} m3 of fill that no task places"
-        if not model.stockpiles:
-            log(f"{what}: declare a stockpile for the fill to come from")
+        if not any(fits(model, {"op": "fill", "zone": zn}, s) for s in model.stockpiles):
+            log(f"{what}: declare a stockpile of fill it may take ("
+                + (f"{model.zones[zn]['fill_with']})" if model.zones[zn].get("fill_with") else "soil)"))
             continue
         if not spreaders:
             log(f"{what}: no machine of the fleet can spread")

@@ -38,6 +38,18 @@ Execution error:
 
 Probe accuracy `a` is read as a 2σ bound, so σ = a / 2.
 
+A program's `soil` (or its `swell` and `shrink`) sets the planner's starting beliefs from the catalogue
+([MATERIALS.md](MATERIALS.md)); the simulated truth is then off from them by the same margins as the defaults (swell
+4 % more, keep 12.5 % less), so the closed loop always has something to find out. With no soil named, the defaults
+above hold.
+
+**Stages and stone.** A zone with `layer` statements is worked in stages (`dirtlathe/stages.py`): topsoil off to
+its pile, earthwork to the subgrade, then each layer. The grid `design` the planner aims at is the current stage's
+surface; `final` is the design less any paving by others, and the report scores against it. Stone is placed by an
+`op place` pass at the thickness it stays at (no loose state), one lift at a time (the material's thickest lift),
+with a relative error of N(0, 0.05²) in thickness. Its stockpile is counted in placed volume. A soil layer is drawn
+from its pile's bank volume and rolled to its shrink.
+
 ## Passes
 
 Each order is a `Pass` whose effect is computed when the order is issued and
@@ -101,8 +113,9 @@ Assembly port. The reference values are pinned in the tests.
 ## Known limitations
 
 * **One probe**, with uniform Gaussian error and no occlusion. Real lidar has shadows, dust and range-dependent error.
-* **Simple soil.** Two scalar factors, uniform across the site, constant over time; no moisture, no
-  material types, no slope stability.
+* **Simple soil.** Two scalar factors, uniform across the site, constant over time; no moisture and no
+  slope stability. The site has one soil; the material of a stockpile decides only where it may go and how it
+  is counted, and stone is laid as it stays. Fabric is not simulated.
 * **Simple machines.** A pass is a rectangle cut or fill with an average speed; no blade-load limit
   beyond segment size, no turning geometry, no traction, no fuel. Travel time is straight-line.
 * **Scripted events.** People, outages and rain are fixed windows. `proximity()` returns the scripted

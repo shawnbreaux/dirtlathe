@@ -155,17 +155,21 @@ class _Bus:
         self.out.append((topic, msg))
 
 
-def run_site(tmp_path, events: dict[float, list[tuple[str, dict]]], max_min=900.0, files=None):
-    """The example site run by the real controller against the simulated world, stepping time by hand (as
-    test_runtime's loopback), with messages sent to the controller at the site minutes in `events`. Returns the
-    controller, the orders sent, by minute, and whether it finished."""
+def run_site(tmp_path, events: dict[float, list[tuple[str, dict]]], max_min=900.0, files=None,
+             program: str = "pad_north.dirt", world=None):
+    """The example site (or `program` in the same folder) run by the real controller against the simulated world,
+    stepping time by hand (as test_runtime's loopback), with messages sent to the controller at the site minutes
+    in `events`. Returns the controller, the orders sent, by minute, and whether it finished. `world`, a list,
+    receives the simulated world."""
     from dirtlathe.runtime.bus import Clock
     from dirtlathe.runtime.controller import Controller
     from dirtlathe.runtime.world import World
-    m = load(str(tmp_path / "pad_north.dirt"))
+    m = load(str(tmp_path / program))
     bus, clock = _Bus(), Clock(0, 60, T0)
     c = Controller(m, str(tmp_path), bus, clock, log=lambda s: None)
     w = World(m, str(tmp_path))
+    if world is not None:
+        world.append(w)
     p = next(iter(m.probes.values()))
     rate, sigma = p["rate"].to("min"), p["accuracy"].to(c.unit) / 2
     rng = np.random.default_rng(1)
@@ -181,6 +185,7 @@ def run_site(tmp_path, events: dict[float, list[tuple[str, dict]]], max_min=900.
                 c.handle(topic, msg)
         for topic, msg in bus.out:
             if topic.endswith("/order"):
+                wire_valid("order", msg)
                 work[msg["machine"]] = (msg, c.t + 3.0)
                 orders.append(c.t)
         bus.out.clear()

@@ -121,6 +121,18 @@ The count lives in the running controller. A restarted controller starts from th
 set it right with `--total`. Under `dirtlathe broker`'s access rules only the supervisor may report a
 delivery.
 
+Stone is bought by the ton, and a stockpile of stone is counted in placed volume (see
+[MATERIALS.md](MATERIALS.md)):
+
+```bash
+dirtlathe deliver job.dirt st57 22 --unit ton --broker site-server:1883      # a 22 ton load of No. 57
+```
+
+A fill task loads only at stockpiles whose material it may take: soil (or its zone's `fill_with`), never stone.
+Where the program strips topsoil or a zone has `layer` statements, the controller adds `strip_<zone>` and
+`layer_<zone>_<n>` tasks at start-up and logs each, aims the earthwork at the subgrade, and sends each layer as
+`op place` orders whose target `surface` is `stage` while the work aims under the design.
+
 ## 3. Simulated site: `dirtlathe simulate-site`
 
 ```bash

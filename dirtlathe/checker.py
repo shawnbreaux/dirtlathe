@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import ast as A
+from .materials import KINDS, find, suggest
 from .units import Quantity, UnitError
 
 # Language versions this checker accepts in the `dirtlathe <version>` header.
@@ -20,9 +21,9 @@ ENUMS = {
     "probe.kind": {"tethered_uav", "uav", "machine", "rover", "static"},
     "probe.sensor": {"lidar", "photogrammetry", "radar", "track"},
     "machine.class": {"dozer", "excavator", "loader", "grader", "roller", "truck", "scraper", "ctl"},
-    "caps": {"cut", "push", "spread", "dig", "load", "trench", "haul", "compact", "finish"},
+    "caps": {"cut", "push", "spread", "dig", "load", "trench", "haul", "compact", "finish", "place"},
     "zone.role": {"cut", "fill", "finish", "exclusion"},
-    "task.op": {"cut", "fill", "spread", "compact", "trench", "haul", "finish", "load"},
+    "task.op": {"cut", "fill", "spread", "compact", "trench", "haul", "finish", "load", "place"},
     "site.units": {"ft", "usft", "m"},
     "design.format": {"landxml", "ifc", "geotiff", "dxf", "points", "asc"},
     "action": {"stop", "hold", "pause", "resume", "slow", "alert"},
@@ -33,7 +34,7 @@ ENUMS = {
 # What each class of machine can do unless the program says otherwise with `caps [...]`.
 DEFAULT_CAPS = {
     "dozer": ["cut", "push", "spread", "finish"],
-    "excavator": ["dig", "load", "trench", "cut"],
+    "excavator": ["dig", "load", "trench", "cut", "place"],
     "loader": ["load", "push", "haul"],
     "grader": ["finish", "spread"],
     "roller": ["compact"],
@@ -44,7 +45,7 @@ DEFAULT_CAPS = {
 
 # which capability a task op needs
 OP_CAP = {"cut": "cut", "fill": "spread", "spread": "spread", "compact": "compact",
-          "trench": "trench", "haul": "haul", "finish": "finish", "load": "load"}
+          "trench": "trench", "haul": "haul", "finish": "finish", "load": "load", "place": "place"}
 
 # function name -> (argument kinds, result type)
 FUNCTIONS = {
@@ -62,7 +63,8 @@ FUNCTIONS = {
 }
 # A typical unit per dimension, for messages that show how to fix a bare number; and the statistics `residual(zone)`
 # offers.
-EXAMPLE_UNIT = {"length": "ft", "time": "min", "volume": "yd3", "speed": "mph", "ratio": "%"}
+EXAMPLE_UNIT = {"length": "ft", "time": "min", "volume": "yd3", "speed": "mph", "ratio": "%", "mass": "ton",
+                "density": "ton/yd3"}
 STAT_ATTRS = {"p95", "high", "low", "max", "min", "mean"}
 
 
@@ -171,6 +173,24 @@ class Checker:
                        node.pos)
             return None
         return node.name
+
+    def material(self, node, what: str, kinds: tuple[str, ...] = KINDS):
+        """Check that `node` names a material of the catalogue (`materials.find`), quoted or not, of one of `kinds`,
+        and return its catalogue key. An unknown name is an error that lists the nearest names.
+        """
+        if not isinstance(node, A.Str | A.Ident):
+            self.error(f'{what} must name a material, e.g. "No. 57" or topsoil', node.pos)
+            return None
+        name = node.value if isinstance(node, A.Str) else node.name
+        m = find(name)
+        if m is None:
+            self.error(f"{what}: unknown material {name!r}; near names: {', '.join(suggest(name))} (all are listed "
+                       "in docs/MATERIALS.md)", node.pos)
+            return None
+        if m.kind not in kinds:
+            self.error(f"{what}: {name!r} is {m.kind}, expected {' or '.join(kinds)}", node.pos)
+            return None
+        return m.key
 
     def string(self, node, what: str):
         """Check that `node` is a quoted string, and return its text."""
@@ -370,11 +390,12 @@ class Checker:
         for d in sorted(self.prog.decls, key=lambda d: kind_order.index(d.kind)):
             seen: dict[str, A.Stmt] = {}
             for s in d.stmts:
-                if s.key in seen and s.key not in ("after",):
+                if s.key in seen and s.key not in ("after", "layer"):
                     self.error(f"'{s.key}' is set twice in {d.kind} '{d.name}'", s.pos)
                 seen[s.key] = s
             getattr(self, f"decl_{d.kind}")(d)
         self.check_tasks_graph()
+        self.check_materials()
         self.diags.sort(key=lambda d: (d.line, d.col))
         return self.model, self.diags
 
@@ -394,7 +415,8 @@ class Checker:
         """The site: coordinate system, units, the design surface (and optionally the existing ground), the boundary
         and the grid cell size.
         """
-        self.unknown_keys(d, {"crs", "units", "datum", "design", "boundary", "grid", "existing"})
+        self.unknown_keys(d, {"crs", "units", "datum", "design", "boundary", "grid", "existing", "soil", "topsoil",
+                              "swell", "shrink"})
         self.required(d, ["crs", "units", "design"])
         out: dict[str, Any] = {"name": d.name}
         if (s := d.get("crs")) and self.one(s):
@@ -415,6 +437,18 @@ class Checker:
             out["boundary"] = self.area(s2)
         if (s := d.get("grid")) and self.one(s):
             out["grid"] = self.qty(s.args[0], "length", "grid cell size")
+        if (s := d.get("soil")) and self.one(s):
+            out["soil"] = self.material(s.args[0], "soil", ("soil",))
+        if (s := d.get("topsoil")) and self.one(s):
+            out["topsoil"] = self.qty(s.args[0], "length", "topsoil depth")
+        for k, lo, hi in (("swell", 1.0, 2.0), ("shrink", 0.5, 1.5)):
+            if (s := d.get(k)) and self.one(s):
+                v = s.args[0]
+                if isinstance(v, A.Num) and lo <= v.value <= hi:
+                    out[k] = float(v.value)
+                else:
+                    per = "loose" if k == "swell" else "compacted"
+                    self.error(f"{k} is a factor between {lo:g} and {hi:g}: {per} volume per bank volume", s.pos)
         self.model.site = out
 
     def surface_source(self, s: A.Stmt):
@@ -522,7 +556,8 @@ class Checker:
         """A zone: a part of the site with a role (cut, fill, finish, or an exclusion nothing may enter), a finish
         tolerance (±0.1 ft unless stated) and, for fill, lift thickness and compaction.
         """
-        self.unknown_keys(d, {"role", "area", "tolerance", "lift", "compaction", "buffer"})
+        self.unknown_keys(d, {"role", "area", "tolerance", "lift", "compaction", "buffer", "layer", "fill_with",
+                              "structural"})
         self.required(d, ["role", "area"])
         out: dict[str, Any] = {"name": d.name}
         if (s := d.get("role")) and self.one(s):
@@ -549,23 +584,79 @@ class Checker:
             out["buffer"] = self.qty(s.args[0], "length", "buffer")
             if out.get("role") != "exclusion":
                 self.warn("buffer only affects exclusion zones", s.pos)
+        if (s := d.get("fill_with")) and self.one(s):
+            out["fill_with"] = self.material(s.args[0], "fill_with", ("soil", "topsoil", "aggregate"))
+        if (s := d.get("structural")):
+            if s.args:
+                self.error("structural takes no value: write `structural` in a zone that carries a building, slab "
+                           "or pavement", s.pos)
+            out["structural"] = True
+        out["layers"] = [ly for s in d.all("layer") if (ly := self.layer(s)) is not None]
         if out.get("role") == "fill" and "lift" not in out:
             self.warn(f"fill zone '{d.name}' has no lift thickness; planners will use 8 in", d.pos)
+        kinds = [(find(ly["material"]) or find("site soil")).kind for ly in out["layers"]]  # type: ignore[union-attr]
+        if "others" in kinds and any(k != "others" for k in kinds[kinds.index("others"):]):
+            self.error(f"zone '{d.name}': paving and slabs are work by others and must be its top layers", d.pos)
+        if out["layers"] and out.get("role") in ("cut", "exclusion"):
+            self.error(f"zone '{d.name}': layers are placed in fill and finish zones, not in a {out['role']} zone",
+                       d.pos)
         self.model.zones[d.name] = out
+
+    def layer(self, s: A.Stmt) -> dict[str, Any] | None:
+        """One `layer <material> [<thickness>]` of a zone. Layers are written bottom to top; the design surface is
+        the top of the last. Fabric has no thickness; every other layer needs one, and riprap at least its class's
+        minimum (`Material.min_layer`).
+        """
+        if not s.args or len(s.args) > 2:
+            self.error('layer reads \'layer <material> <thickness>\', e.g. layer "No. 57" 6 in', s.pos)
+            return None
+        key = self.material(s.args[0], "layer", ("topsoil", "aggregate", "riprap", "fabric", "soil", "others"))
+        if key is None:
+            return None
+        m = find(key)
+        assert m is not None
+        if len(s.args) == 1:
+            if m.kind != "fabric":
+                self.error(f"layer {m.label!r} needs a thickness, e.g. 6 in", s.pos)
+                return None
+            return {"material": key, "thickness": None}
+        q = self.qty(s.args[1], "length", "layer thickness")
+        if q is None:
+            return None
+        if m.kind == "fabric":
+            self.error("fabric has no thickness: write the layer without one", s.pos)
+        elif q.si <= 0:
+            self.error("a layer is thicker than nothing", s.pos)
+        elif m.min_layer and q.si < m.min_layer - 1e-9:
+            self.error(f"{m.label} is at least {m.min_layer / 0.0254:.0f} in thick (1.5 x its median stone and as "
+                       "thick as its largest stone, never under 6 in)", s.pos)
+        if m.key == "riprap":
+            self.warn('riprap of no stated class: name it (e.g. "NCDOT Class B") so its thickness can be checked',
+                      s.pos)
+        return {"material": key, "thickness": q}
 
     def decl_stockpile(self, d: A.Decl) -> None:
         """A stockpile: where spoil goes or fill comes from, with its capacity and what is available."""
-        self.unknown_keys(d, {"area", "capacity", "material", "available"})
+        self.unknown_keys(d, {"area", "capacity", "material", "available", "density"})
         self.required(d, ["area"])
         out: dict[str, Any] = {"name": d.name}
         if (s := d.get("area")):
             out["area"] = self.area(s)
         if (s := d.get("capacity")) and self.one(s):
             out["capacity"] = self.qty(s.args[0], "volume", "capacity")
-        if (s := d.get("available")) and self.one(s):
-            out["available"] = self.qty(s.args[0], "volume", "available")
         if (s := d.get("material")) and self.one(s):
-            out["material"] = self.string(s.args[0], "material")
+            out["material"] = self.material(s.args[0], "material", ("soil", "topsoil", "aggregate", "riprap"))
+        else:
+            out["material"] = "site soil"
+        m = find(out["material"] or "site soil")
+        if (s := d.get("density")) and self.one(s):
+            out["density"] = self.qty(s.args[0], "density", "density")
+        if (s := d.get("available")) and self.one(s):
+            out["available"] = self.qty(s.args[0], ("volume", "mass"), "available")
+            if out["available"] is not None and out["available"].dim == "mass" and m and m.kind in ("soil", "topsoil") \
+                    and "density" not in out:
+                self.error(f"stockpile '{d.name}' gives soil by weight: give its density too (bank, e.g. "
+                           "1.6 ton/yd3), or give the volume", s.pos)
         self.model.stockpiles[d.name] = out
 
     def decl_task(self, d: A.Decl) -> None:
@@ -731,6 +822,72 @@ class Checker:
             self.model.replans[d.name] = {"name": d.name, "when": self.condition(s)}
 
     # -- task graph ------------------------------------------------------
+    def check_materials(self) -> None:
+        """Check that each material goes where it may: soil fill from soil stockpiles (or what the zone's `fill_with`
+        names), no topsoil, fat clay or silt under a structure, spoil never into a stone pile, a stockpile for each
+        layer and a machine to place it, and lifts no thicker than the fill compacts through.
+        """
+        md = self.model
+        site_soil = find(md.site.get("soil") or "site soil")
+        pos = {d.name: d.pos for d in self.prog.decls}
+        mat = {n: find(sp.get("material") or "site soil") for n, sp in md.stockpiles.items()}
+        caps = {c for m in md.machines.values() for c in m.get("caps") or []}
+        for zn, z in md.zones.items():
+            fw = find(z["fill_with"]) if z.get("fill_with") else None
+            body = fw or site_soil
+            if z.get("structural") and body and not body.structural and z.get("role") in ("fill", "finish"):
+                how = "its fill_with" if fw else "the site's soil"
+                self.error(f"zone '{zn}' carries a structure, and {how} ({body.label}) is not fill under a structure"
+                           + ("" if fw else ": give the zone a fill_with (e.g. \"select fill\")"), pos[zn])
+            elif z.get("structural") and body and body.key == "silt":
+                self.warn(f"zone '{zn}': silt under a structure loses strength when wet; compact it near its optimum "
+                          "water and have the engineer approve it", pos[zn])
+            lift = z.get("lift")
+            if lift is not None and body and body.max_lift and lift.si > body.max_lift + 1e-9:
+                self.warn(f"zone '{zn}': {body.label} compacts through about {body.max_lift / 0.0254:.0f} in; a "
+                          f"{lift} lift will not compact at its bottom", pos[zn])
+            for ly in z.get("layers", []):
+                m = find(ly["material"])
+                if m is None or m.kind in ("fabric", "others"):
+                    continue
+                if not any(sm is m for sm in mat.values()):
+                    self.warn(f"zone '{zn}': no stockpile holds {m.label} for its layer; the layer waits until one is "
+                              "declared", pos[zn])
+                need = "place" if m.kind == "riprap" else "spread"
+                if md.machines and need not in caps:
+                    self.warn(f"zone '{zn}': no machine can {need} its {m.label} layer"
+                              + (" (riprap is set by an excavator)" if need == "place" else ""), pos[zn])
+        for tn, t in md.tasks.items():
+            zn = t.get("zone")
+            z = md.zones.get(zn or "", {})
+            fw = find(z["fill_with"]) if z.get("fill_with") else None
+            if t.get("op") in ("fill", "spread"):
+                for src in t.get("source") or []:
+                    m = mat.get(src)
+                    if m is None:
+                        continue
+                    if fw is not None and m is not fw:
+                        self.error(f"task '{tn}': zone '{zn}' is filled with {fw.label}, and stockpile '{src}' holds "
+                                   f"{m.label}", pos[tn])
+                    elif fw is None and m.kind in ("aggregate", "riprap"):
+                        self.error(f"task '{tn}': stockpile '{src}' holds {m.label}, which is not earth fill; give the "
+                                   f"zone a `layer` of it, or `fill_with \"{m.label}\"`", pos[tn])
+                    elif m.kind == "topsoil" and z.get("structural"):
+                        self.error(f"task '{tn}': topsoil is not fill under a structure (zone '{zn}')", pos[tn])
+                    elif m.kind == "topsoil":
+                        self.warn(f"task '{tn}': topsoil as fill settles; spread it as a top layer instead", pos[tn])
+            for dest in t.get("spoil") or []:
+                m = mat.get(dest)
+                if m is not None and m.kind in ("aggregate", "riprap"):
+                    self.error(f"task '{tn}': spoil cannot go to stockpile '{dest}', which holds {m.label}", pos[tn])
+                elif m is not None and m.kind == "topsoil" and not t.get("implied"):
+                    self.warn(f"task '{tn}': spoil into the topsoil pile '{dest}' mixes subsoil into it", pos[tn])
+            if t.get("op") == "place" and not any(ly["material"] for ly in z.get("layers", [])):
+                self.error(f"task '{tn}': place sets the layers of a zone, and zone '{zn}' has none", pos[tn])
+        if md.site.get("topsoil") and not any(m and m.kind == "topsoil" for m in mat.values()):
+            self.warn("the site strips topsoil: declare a stockpile with material topsoil to keep it in",
+                      pos.get(md.site.get("name", ""), A.Pos(1, 1)))
+
     def check_tasks_graph(self) -> None:
         """Order the tasks by their `after ... done` dependencies and report cycles; then check the program as a
         whole.

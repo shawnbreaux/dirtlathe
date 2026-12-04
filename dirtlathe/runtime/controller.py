@@ -205,9 +205,11 @@ class Controller(Sim):
             if key != self.last_delivery:
                 self.last_delivery = key
                 total = "holds" in msg
-                if not self.deliver(str(msg.get("stockpile")), float(msg["holds" if total else "delivered"]),
-                                    total, msg.get("measure") == "loose"):
-                    self.log(f"delivery ignored: the program declares no stockpile '{msg.get('stockpile')}'")
+                name = str(msg.get("stockpile"))
+                if not self.deliver(name, float(msg["holds" if total else "delivered"]), total,
+                                    msg.get("measure") == "loose", msg.get("measure") == "mass"):
+                    self.log(f"delivery ignored: no stockpile '{name}' in the program" if name not in self.stock
+                             else f"delivery to '{name}' ignored: its amount could not be counted")
         elif kind == "estop":
             if bool(msg["pressed"]) != self.estop:
                 self.log("SITE E-STOP pressed" if msg["pressed"] else "site e-stop released")

@@ -184,15 +184,16 @@ def estop(site: str, seq: int, pressed: bool, reason: str = "", ts: float = 0) -
 
 
 def stockpile(site: str, seq: int, name: str, volume_m3: float, total: bool = False, loose: bool = False,
-              ts: float = 0) -> dict:
-    """Fill tipped at a stockpile: `delivered` cubic metres more, or, with `total`, all it now `holds`.
+              ts: float = 0, mass: bool = False) -> dict:
+    """Material tipped at a stockpile: `delivered` cubic metres more, or, with `total`, all it now `holds`.
 
-    The volume is bank volume unless `loose` (as it lies in the truck or the pile). The message is not retained:
-    a delivery is an event, and one kept by the broker would be booked again by every controller that starts.
+    The volume is bank volume (placed volume for stone) unless `loose` (as it lies in the truck or the pile); with
+    `mass` the amount is kilograms, as weighed at the quarry. The message is not retained: a delivery is an event,
+    and one kept by the broker would be booked again by every controller that starts.
     """
     msg = header(seq, ts)
     msg.update({"site": site, "stockpile": name, "holds" if total else "delivered": volume_m3,
-                "measure": "loose" if loose else "bank"})
+                "measure": "mass" if mass else "loose" if loose else "bank"})
     return msg
 
 

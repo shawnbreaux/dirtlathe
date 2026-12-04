@@ -45,8 +45,10 @@
             "trench",
             "haul",
             "finish",
-            "load"
-          ]
+            "load",
+            "place"
+          ],
+          "description": "place: lay a layer of stone (aggregate or riprap) from its stockpile, as the deposit's pattern says, at the thickness it stays (spread and rolled, or set)"
         },
         "window": {
           "oneOf": [
@@ -93,7 +95,11 @@
             {
               "properties": {
                 "surface": {
-                  "const": "design"
+                  "enum": [
+                    "design",
+                    "stage"
+                  ],
+                  "description": "design: the finished surface; grade control never cuts below it. stage: a surface under it the work aims at first (topsoil stripped, subgrade under layers of stone), given by the pattern"
                 },
                 "tolerance": {
                   "type": "number",
@@ -205,6 +211,14 @@
             "bank": {
               "type": "number",
               "description": "Fill orders: bank volume to take from the source, m3"
+            },
+            "material": {
+              "type": "string",
+              "description": "Place orders: the stone to lay, as the program names it (\"No. 57\", \"NCDOT Class B riprap\")"
+            },
+            "placed": {
+              "type": "boolean",
+              "description": "Place orders: true, the pattern is the thickness the layer stays at (no loose state to roll down)"
             },
             "window": {
               "type": "array",
@@ -724,19 +738,20 @@
         "delivered": {
           "type": "number",
           "minimum": 0,
-          "description": "Cubic metres added"
+          "description": "Cubic metres added (kilograms with measure mass)"
         },
         "holds": {
           "type": "number",
           "minimum": 0,
-          "description": "Cubic metres now in the stockpile"
+          "description": "Cubic metres now in the stockpile (kilograms with measure mass)"
         },
         "measure": {
           "enum": [
             "bank",
-            "loose"
+            "loose",
+            "mass"
           ],
-          "description": "bank: as it will lie in the ground (default). loose: as it lies in the truck or the pile; the controller converts with its swell estimate"
+          "description": "bank: as it will lie in the ground, or placed for stone (default). loose: as it lies in the truck or the pile; the controller converts with its swell estimate, or a stone's compaction. mass: kilograms as weighed; the controller converts with the stockpile's density"
         }
       },
       "required": [

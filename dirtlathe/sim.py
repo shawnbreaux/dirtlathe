@@ -31,10 +31,11 @@ from typing import IO, Any
 import numpy as np
 from numpy.typing import NDArray
 
-from . import fill, line, wire
+from . import fill, line, stages, wire
 from .checker import OP_CAP, Model
 from .evaluate import Context, evaluate
 from .grid import SiteGrid, polygon_mask  # noqa: F401  (polygon_mask re-exported)
+from .materials import find
 from .rng import CounterRNG
 from .units import FT, Quantity
 
@@ -58,6 +59,34 @@ class Beliefs:
     """What the planner assumes before it has measured anything."""
     swell: float = 1.25
     keep: float = 0.80
+
+
+def _label(key: str) -> str:
+    """A material's name as people write it, from its catalogue key."""
+    m = find(key)
+    return m.label if m else key
+
+
+def beliefs_of(model: Model) -> Beliefs:
+    """The planner's starting beliefs for a program: the site's `swell` and `shrink`, or its `soil`'s factors
+    from the catalogue (`materials`), or, with neither, the defaults (common earth, rolled firmly)."""
+    site = model.site
+    m = find(site["soil"]) if site.get("soil") else None
+    if m is None and "swell" not in site and "shrink" not in site:
+        return Beliefs()
+    swell = site.get("swell") or (m.swell if m else Beliefs.swell)
+    shrink = site.get("shrink") or (m.shrink if m else Beliefs.keep * Beliefs.swell)
+    return Beliefs(swell=swell, keep=min(shrink / swell, 1.0))
+
+
+def soil_of(model: Model) -> Soil:
+    """How the simulated ground truly behaves for a program: off from what the planner believes by the same
+    margins as the default soil is off from the default beliefs (swell 4 % more, compaction keep 12.5 % less),
+    so that the closed loop always has something to find out."""
+    b = beliefs_of(model)
+    if b == Beliefs():
+        return Soil()
+    return Soil(swell=b.swell * Soil.swell / Beliefs.swell, keep=min(b.keep * Soil.keep / Beliefs.keep, 1.0))
 
 
 RULE_LOG_MAX = 2000          # rule changes kept for the report
@@ -147,7 +176,7 @@ class Sim(Context):
         self.m = model
         self.rng = CounterRNG(seed)
         self.open_loop = open_loop
-        self.soil, self.bel = soil or Soil(), beliefs or Beliefs()
+        self.soil, self.bel = soil or soil_of(model), beliefs or beliefs_of(model)
         self.ev, self.cfg = events or Events(), config or PlannerConfig()
         self.dt, self.max_minutes, self.log_fn, self.start_epoch = dt, max_minutes, log, start_epoch
         self.t = 0.0
@@ -170,8 +199,7 @@ class Sim(Context):
         self.stock: dict[str, float] = {}
         self.stock_xy: dict[str, tuple[float, float]] = {}
         for name, sp in model.stockpiles.items():
-            v = sp.get("available") or sp.get("capacity")
-            self.stock[name] = v.to(f"{self.unit}3") if v else 0.0
+            self.stock[name] = fill.holds(model, name, self.bel.swell) / self.u ** 3
             poly = np.array(sp["area"]["polygon"]) if "polygon" in sp.get("area", {}) else np.array([[x1, y1]])
             cx, cy = poly.mean(0)
             self.stock_xy[name] = (float(cx), float(cy))
@@ -201,9 +229,14 @@ class Sim(Context):
         self.touched_other = np.zeros_like(self.z, bool)
         self.loose_rolled_pred, self.dep_pred = zeros(), zeros()
         self.excl = self._exclusion()
-        # Fill the design needs and the program does not ask for becomes a task of its own (see fill.py).
-        fill.imply(model, self.design * self.u, self.z * self.u, self.masks, self.excl, self.area * self.u ** 2,
+        # Fill the design needs and the program does not ask for becomes a task of its own (see fill.py); so do
+        # stripping the topsoil and placing each layer of stone (see stages.py). Earthwork aims at the subgrade.
+        sub = stages.subgrade(model, self.design, self.masks, self.unit)
+        fill.imply(model, sub * self.u, self.z * self.u, self.masks, self.excl, self.area * self.u ** 2,
                    self.cfg.finish_step_m, self.log)
+        self.stages = stages.imply(model, self.design, self.z, self.masks, self.unit, self.log)
+        self.final = self.stages.final               # the design, less paving and slabs laid by others
+        self.placed: dict[str, float] = {}           # stone placed, by material, in placed cubic site units
         for name, t in model.tasks.items():
             if t.get("top_up") and not t.get("source"):      # finishing over added fill tops up from the stockpiles
                 t["source"] = self.sources(name)
@@ -223,6 +256,7 @@ class Sim(Context):
         self.cut_bank = self.import_bank = self.export_bank = 0.0
         self.probe_count = self.order_seq = 0
         self.order_tag = ""                          # set by a live controller: makes its order ids its own
+        self.design = self.target()                  # the surface the work aims at now (see stages.py)
 
     # -- setup -----------------------------------------------------------
     def _exclusion(self) -> Mask:
@@ -285,6 +319,13 @@ class Sim(Context):
         """Volume still to cut or fill in the zone, in cubic metres: the sum of |residual| over its cells."""
         r = (self.checked_surface() - self.design)[self.mask(zone)]
         return float(np.abs(r).sum() * self.area) * self.u ** 3
+
+    def stripped(self, task: str) -> bool:
+        """Whether a strip task's cells are down to the ground as it was less the topsoil: 95 % within 1.5 x its
+        zone's tolerance (see stages.py)."""
+        cells, height = self.stages.strip[task]
+        r = (self.checked_surface() - height)[cells] * self.u
+        return bool(r.size == 0 or np.percentile(r, 95) <= 1.5 * self.tolerance(self.m.tasks[task]["zone"]) + 1e-12)
 
     def compaction(self, zone: str) -> float:
         """How compacted the zone is, 0 to 1."""
@@ -469,11 +510,17 @@ class Sim(Context):
             return bool(by["class"] == m.cls)
         return (by.get("cap") or OP_CAP.get(self.m.tasks[name]["op"])) in m.caps
 
+    def target(self) -> Grid:
+        """The surface the work aims at now: topsoil off, then the subgrade, then each layer as it may start."""
+        return self.stages.target(self.done_at, lambda n: self.eligible(n, set()))
+
     def sources(self, name: str) -> list[str]:
-        """The stockpiles a fill task loads at, in the order to try them (see `fill.sources`)."""
-        cells = np.flatnonzero(self.mask(self.m.tasks[name]["zone"]))
+        """The stockpiles a fill or layer task loads at, in the order to try them (see `fill.sources`): only those
+        holding what the task may place (`fill.fits`)."""
+        t = self.m.tasks[name]
+        cells = np.flatnonzero(self.mask(t["zone"]))
         centre = self._centre(cells) if cells.size else (self.x0, self.y0)
-        return fill.sources(self.m.tasks[name], self.stock_xy, centre)
+        return fill.sources(t, self.stock_xy, centre, lambda s: fill.fits(self.m, t, s))
 
     def fill_short(self) -> dict[str, dict[str, float]]:
         """For each fill task that may run now and whose stockpiles hold less than its zone still needs: the
@@ -485,28 +532,39 @@ class Sim(Context):
         out: dict[str, dict[str, float]] = {}
         m3 = self.u ** 3
         for name, t in self.m.tasks.items():
-            if t["op"] not in fill.FILLS or not self.eligible(name, set()):
+            if t["op"] not in (*fill.FILLS, "place") or not self.eligible(name, set()):
                 continue
             low = np.clip(self.design - self.checked_surface(), 0, None)[self.mask(t["zone"]) & ~self.excl]
-            need = float(low.sum() * self.area) / max(self.est_swell * self.est_keep, 1e-3)
+            # Stone is counted as placed, soil as bank volume, which swells when dug and shrinks when rolled.
+            per = 1.0 if t["op"] == "place" else max(self.est_swell * self.est_keep, 1e-3)
+            need = float(low.sum() * self.area) / per
             hold = sum(self.stock.get(s, 0.0) for s in self.sources(name))
             if need - hold > fill.SHORT_M3 / m3:
                 out[name] = {"need": round(need * m3, 2), "hold": round(hold * m3, 2),
                              "short": round((need - hold) * m3, 2)}
         return out
 
-    def deliver(self, stockpile: str, volume: float, total: bool = False, loose: bool = False) -> bool:
-        """Book fill tipped at a stockpile: `volume` cubic metres more, or, with `total`, `volume` as all it now
-        holds. With `loose` the volume is as it lies in the truck or the pile, and is brought to bank volume with
-        the swell estimated so far. Returns False for a stockpile the program does not declare.
+    def deliver(self, stockpile: str, volume: float, total: bool = False, loose: bool = False,
+                mass: bool = False) -> bool:
+        """Book material tipped at a stockpile: `volume` cubic metres more, or, with `total`, `volume` as all it now
+        holds. With `loose` the volume is as it lies in the truck or the pile; with `mass` it is kilograms, as
+        weighed at the quarry. Either is brought to the stockpile's count (`fill.counted`): bank volume for soil,
+        with the swell estimated so far, and placed volume for stone. Returns False for a stockpile the program
+        does not declare, and for soil by weight with no density.
         """
         if stockpile not in self.stock or not np.isfinite(volume) or volume < 0:
             return False
-        bank = volume / self.u ** 3 / (self.est_swell if loose else 1.0)
-        self.stock[stockpile] = bank if total else self.stock[stockpile] + bank
+        try:
+            v = fill.counted(self.m, stockpile, volume, "mass" if mass else "loose" if loose else "bank",
+                             self.est_swell) / self.u ** 3
+        except ValueError as e:
+            self.log(str(e))
+            return False
+        self.stock[stockpile] = v if total else self.stock[stockpile] + v
         self.short_note = None
         yd3 = (3 * FT / self.u) ** 3
-        self.log(f"stockpile {stockpile}: {'now holds' if total else 'delivered'} {bank / yd3:.1f} yd3 (bank)"
+        how = "placed" if fill.is_stone(self.m, stockpile) else "bank"
+        self.log(f"stockpile {stockpile}: {'now holds' if total else 'delivered'} {v / yd3:.1f} yd3 ({how})"
                  + ("" if total else f"; holds {self.stock[stockpile] / yd3:.1f} yd3"))
         return True
 
@@ -521,6 +579,7 @@ class Sim(Context):
             if self.done_at[name] is None and ready and evaluate(t["until"], self):
                 self.done_at[name] = self.t
                 self.log(f"task {name} DONE after {self.task_passes[name]} passes")
+                self.design = self.target()          # the next stage of the ground, if this ends one
 
     # -- planning one pass -----------------------------------------------
     def _windows(self, mk: Mask, width: float, seg: float) -> list[Window]:
@@ -626,10 +685,13 @@ class Sim(Context):
         w = self._best_window(score, mk, m.width, seg)
         return None if w is None else (self._window_idx(w), w, None)
 
-    def _place(self, zone: str, lift: float, loose_pred: float) -> tuple[NDArray[np.intp], Grid]:
-        """Choose cells for `loose_pred` of loose material: lowest planned cells first, at most one lift."""
+    def _place(self, zone: str, lift: float, loose_pred: float,
+               stays: float | None = None) -> tuple[NDArray[np.intp], Grid]:
+        """Choose cells for `loose_pred` of loose material: lowest planned cells first, at most one lift. `stays` is
+        what rolling leaves of it (the estimate for soil unless given; 1 for stone, which is placed as it stays)."""
         mk = self.mask(zone) & ~self.excl
-        need = np.clip((self.design - self.plan_view()) / max(self.est_keep, 1e-3), 0, lift)
+        need = np.clip((self.design - self.plan_view()) / max(self.est_keep if stays is None else stays, 1e-3), 0,
+                       lift)
         flat = np.where(mk, need, 0).ravel()
         order = np.argsort(-flat, kind="stable")
         cum = np.cumsum(flat[order]) * self.area
@@ -664,6 +726,8 @@ class Sim(Context):
         t = self.m.tasks[name]
         op, zone = t["op"], t.get("zone")
         mk = self.mask(zone) if zone else np.zeros((self.ny, self.nx), bool)
+        if name in self.stages.strip:                # a strip task works only the cells it strips
+            mk = mk & self.stages.strip[name][0]
         tol = self.m.zones[zone]["tolerance"].to(self.unit) if zone else 0.1 * FT / self.u
         res = self.plan_view() - self.design
         seg = self.cfg.segment_m / self.u
@@ -749,6 +813,36 @@ class Sim(Context):
             limits["lift"] = round(lift * self.u, 4)
             deposit_msg = {"zone": zone, "lift": round(lift * self.u, 4), "source": src,
                            "bank": round(used_bank * self.u ** 3, 4), **self._pattern(idx, amt)}
+        elif op == "place":
+            # A layer of stone, one lift a pass from a pile of its material. Stone is a manufactured product of known
+            # density, so it is placed as it will stay (spread and rolled in the same pass for dense-graded base,
+            # set in place for riprap), with a small error in thickness; the soil's uncertainty does not apply.
+            mat = find(t["material"])
+            assert mat is not None
+            thick = t["thickness"].to(self.unit)
+            lift = min(thick, mat.max_lift / self.u) if mat.max_lift else thick
+            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.05 * m.width * seg * lift:
+                return False
+            src = next((s for s in self.sources(name) if self.stock.get(s, 0) > 0), None)
+            if src is None:
+                return False
+            per = mat.shrink if mat.kind == "soil" else 1.0
+            idx, amt = self._place(zone, lift, min(self.stock[src] * per, 0.5 * m.width * seg), stays=1.0)
+            if not idx.size:
+                return False
+            # A layer of soil is drawn from its pile's bank volume, rolled to its shrink; topsoil and stone are counted
+            # as they are laid.
+            used = float(amt.sum() * self.area) / (mat.shrink if mat.kind == "soil" else 1.0)
+            self.stock[src] -= used
+            self.placed[mat.key] = self.placed.get(mat.key, 0.0) + float(amt.sum() * self.area)
+            true = amt * np.clip(1 + self.rng.normal(0, 0.05, amt.shape), 0, None)
+            parts.append((idx, true, amt, np.zeros(idx.size), np.zeros(idx.size)))
+            sx, sy = self.stock_xy[src]
+            cx, cy = self._centre(idx)
+            dist = 2 * float(np.hypot(cx - sx, cy - sy))
+            limits["lift"] = round(lift * self.u, 4)
+            deposit_msg = {"zone": zone, "source": src, "material": mat.label, "placed": True,
+                           **self._pattern(idx, amt)}
         elif op == "compact":
             # Roll only lifts that have landed: cells with fill still in flight wait for the next pass.
             ready = (self.p_loose > 1e-9) & ~(self.plan_dloose > 1e-9)
@@ -793,7 +887,10 @@ class Sim(Context):
                                               t["source"][0])}
         else:
             return False
-        target: dict[str, Any] = {"surface": "design", "tolerance": round(thr * self.u, 4)}
+        # "design" while the work aims at the finished surface; "stage" while it aims below it (topsoil stripped,
+        # subgrade under layers), which a machine's grade control must not stop at the design for.
+        stage = zone is not None and not np.allclose(self.design[mk], self.final[mk])
+        target: dict[str, Any] = {"surface": "stage" if stage else "design", "tolerance": round(thr * self.u, 4)}
         if op in ("cut", "finish") and w is not None:
             # The planned change over the block that bounds the pass. A lane does not fill its block: the cells of
             # the block outside the lane are zero, which is "leave this ground alone".
@@ -1013,8 +1110,8 @@ class Sim(Context):
         zone = finish[-1] if finish else next(iter(self.m.zones))
         mk = self.mask(zone)
         tol = float(self.m.zones[zone]["tolerance"].to(self.unit))
-        true_r = (self.z - self.design)[mk]
-        seen_r = (self.checked_surface() - self.design)[mk]
+        true_r = (self.z - self.final)[mk]
+        seen_r = (self.checked_surface() - self.final)[mk]
 
         def stats(r: Grid) -> dict[str, float]:
             """Summary of a set of residuals: 95th percentile of |error|, mean error, and share within tolerance."""
@@ -1032,6 +1129,7 @@ class Sim(Context):
             "cut_bank_yd3": round(self.cut_bank / yd3, 2),
             "imported_bank_yd3": round(self.import_bank / yd3, 2),
             "exported_bank_yd3": round(self.export_bank / yd3, 2),
+            "placed_yd3": {_label(k): round(v / yd3, 2) for k, v in self.placed.items()},
             "probes": self.probe_count,
             "replans": len(self.replans),
             "material_estimates": {"swell": round(self.est_swell, 4), "keep": round(self.est_keep, 4),
@@ -1051,8 +1149,8 @@ class Sim(Context):
         fig, axes = plt.subplots(1, 2, figsize=(11, 3.8), constrained_layout=True)
         try:
             ext = (self.x0, self.x0 + self.nx * self.cell, self.y0, self.y0 + self.ny * self.cell)
-            for ax, data, ttl, lim in ((axes[0], self.z_start - self.design, "Before: existing minus design", 3.0),
-                                       (axes[1], self.z - self.design, "After: true ground minus design", 0.4)):
+            for ax, data, ttl, lim in ((axes[0], self.z_start - self.final, "Before: existing minus design", 3.0),
+                                       (axes[1], self.z - self.final, "After: true ground minus design", 0.4)):
                 im = ax.imshow(data, origin="lower", extent=ext, cmap="RdBu_r", vmin=-lim, vmax=lim)
                 ax.set_title(ttl, fontsize=10)
                 ax.set_xlabel(self.unit)

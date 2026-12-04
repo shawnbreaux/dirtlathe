@@ -21,10 +21,10 @@ from typing import Any
 
 import numpy as np
 
-from .. import wire
+from .. import fill, wire
 from ..checker import Model
 from ..grid import SiteGrid, polygon_mask
-from ..sim import Soil
+from ..sim import Soil, soil_of
 from .bus import Bus, Clock, tolerant
 
 # Site minutes. Machines read their own entries; the world runs the site-level ones.
@@ -66,13 +66,12 @@ class World:
         self.loose = np.zeros_like(self.z)
         self.rolled = np.zeros(self.z.shape, int)       # roller passes over the loose lift so far
         self.compaction = compaction or {}
-        self.soil = soil or Soil()
+        self.soil = soil or soil_of(model)
         self.rng = np.random.default_rng(seed)
         self.u, self.area = self.g.u, self.g.area
-        self.stock: dict[str, float] = {}
-        for name, sp in model.stockpiles.items():
-            v = sp.get("available") or sp.get("capacity")
-            self.stock[name] = v.to(f"{self.g.unit}3") if v else 0.0
+        # What each stockpile holds: bank volume of soil, placed volume of stone (see `fill.counted`).
+        self.stock: dict[str, float] = {n: fill.holds(model, n, self.soil.swell) / self.u ** 3
+                                        for n in model.stockpiles}
         # Windrow: soil a blade leaves in a ridge beside its pass. It is on site but in nobody's plan until finishing
         # uses it.
         self.windrow = 0.0                  # bank volume left lying on site
@@ -158,11 +157,15 @@ class World:
             planned = np.zeros(self.g.shape)
             planned[j0:j0 + tile.shape[0], i0:i0 + tile.shape[1]] = tile
         out: dict[str, Any] = {"orderId": order["orderId"], "op": op}
+        # A "stage" target lies under the design (topsoil stripped, subgrade under stone): grade control follows the
+        # planned change there, and does not stop at the design.
+        staged = tgt.get("surface") == "stage"
         if op == "cut":
             if planned is not None:          # grade control cuts the planned depth, never below design
                 sel = planned < 0
                 d = -planned[sel] * np.clip(1 + self.rng.normal(0, self.soil.cut_error, int(sel.sum())), 0, None)
-                d = np.minimum(d, np.clip(r[sel], 0, None))
+                if not staged:
+                    d = np.minimum(d, np.clip(r[sel], 0, None))
             else:
                 sel = win & (r > thr)
                 # Without a planned pattern the blade takes off whatever is above design, up to the deepest cut
@@ -198,6 +201,25 @@ class World:
             if src in self.stock:
                 self.stock[src] -= placed / self.soil.swell
             out["bank"] = placed / self.soil.swell
+        elif op == "place":
+            # A layer of stone laid at the thickness it stays at, as the pattern says, with an error in thickness;
+            # no more than the stockpile still holds.
+            src = str(dep.get("source"))
+            tile = wire.decode_heights(dep["pattern"], tuple(dep["shape"])).astype(float) / u
+            have = self.stock.get(src, 0.0)
+            want = float(tile.sum() * self.area)
+            amt = tile * min(1.0, have / want if want > 0 else 0.0)
+            amt *= np.clip(1 + self.rng.normal(0, 0.05, amt.shape), 0, None)
+            p = np.asarray(dep["window"], float)
+            i0 = round((p[:, 0].min() - self.g.x0) / self.g.cell)
+            j0 = round((p[:, 1].min() - self.g.y0) / self.g.cell)
+            full = np.zeros(self.g.shape)
+            full[j0:j0 + amt.shape[0], i0:i0 + amt.shape[1]] = amt
+            sel = full > 0
+            self._add(sel, full[sel])
+            if src in self.stock:
+                self.stock[src] = max(0.0, have - float(full.sum() * self.area))
+            out["placed"] = float(full.sum() * self.area)
         elif op == "compact":
             # Rolling only changes cells that have loose soil. Without a roller table the whole lift compacts at once
             # to the true keep factor.
@@ -227,7 +249,8 @@ class World:
                 # Grade control aims the blade at the planned change but never past design: a cut stops there,
                 # and so does a fill. The random error is the blade's, about that aim.
                 sel = planned != 0
-                aim = np.clip(planned[sel], np.minimum(-r[sel], 0.0), np.maximum(-r[sel], 0.0))
+                aim = planned[sel] if staged else np.clip(planned[sel], np.minimum(-r[sel], 0.0),
+                                                          np.maximum(-r[sel], 0.0))
                 dz = aim + self.rng.normal(0, self.soil.finish_error_m / u, int(sel.sum()))
             else:
                 sel = win & (np.abs(r) > thr)
@@ -254,8 +277,11 @@ class World:
         name = msg.get("stockpile")
         if name not in self.stock:
             return
-        v = float(msg["holds" if "holds" in msg else "delivered"]) / self.g.u ** 3
-        v /= self.soil.swell if msg.get("measure") == "loose" else 1.0
+        try:
+            v = fill.counted(self.m, name, float(msg["holds" if "holds" in msg else "delivered"]),
+                             str(msg.get("measure") or "bank"), self.soil.swell) / self.g.u ** 3
+        except ValueError:
+            return
         self.stock[name] = v if "holds" in msg else self.stock[name] + v
 
     def truth(self) -> dict:

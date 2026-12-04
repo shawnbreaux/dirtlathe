@@ -1,0 +1,145 @@
+# Materials: soil, topsoil, stone and riprap
+
+A dirtlathe program names what a site moves and builds with: the site's soil, the topsoil, the stone in each
+stockpile and each layer of a zone. This page is the catalogue those names resolve to (`dirtlathe/materials.py`)
+and the rules that keep each material where it belongs. Names are matched without case, punctuation or the words
+"AASHTO", "No." and "size": `"#57"`, `"No. 57 stone"` and `"AASHTO 57"` are the same stone.
+
+```dirtlathe
+site pad_north {
+  ...
+  soil     "lean clay"           # the planner's starting swell and compaction; the controller measures the real ones
+  topsoil  6 in                  # stripped first and kept apart
+}
+
+stockpile top  { area rect (-40, 0) (-10, 40);  material topsoil }
+stockpile sel  { area rect (170, 0) (200, 40);  material "select fill"; available 900 yd3 }
+stockpile st57 { area rect (170, 50) (190, 70); material "#57";         available 400 ton }
+stockpile gab  { area rect (170, 75) (190, 95); material GAB;           available 600 ton; density 1.45 ton/yd3 }
+stockpile rr   { area rect (-40, 60) (-10, 90); material "NCDOT Class B"; available 80 ton }
+
+zone pad   { role fill; area rect (0, 20) (160, 100); structural; fill_with "select fill"; lift 6 in
+             layer "No. 57" 4 in; layer "crusher run" 6 in; layer asphalt 3 in }
+zone apron { role finish; area rect (0, 0) (20, 20); layer geotextile; layer "NCDOT Class B" 18 in }
+```
+
+## The order the ground is built in
+
+The design surface is the finished ground: on a pad, the top of its paving or stone; at an outfall, the top of
+its riprap. So each zone with layers is built in stages, and every condition of the program (`residual(zone)`,
+`in_tolerance(zone)`) is measured against the current stage:
+
+1. **Topsoil off.** With `topsoil <depth>` on the site and a stockpile of topsoil, each zone first loses that
+   depth of ground to the pile (`strip_<zone>`, added by dirtlathe). All other work waits for it.
+2. **Earthwork to subgrade:** the design less every layer. The program's own cut, fill, compact and finish tasks
+   run here, so a cut `until residual(pad).high < 0.15 ft` stops at the subgrade, where it should.
+3. **Each layer, bottom to top** (`layer_<zone>_<n>`, added by dirtlathe), once every task touching the zone is
+   done, from the stockpiles holding that material, nearest first. Riprap is set by a machine that can `place`
+   (an excavator: its class can by default); anything else is spread by one that can `spread`. Fabric is laid by
+   hand and gets no task; it is noted on the layer above it, and in the schedule files.
+4. **Paving and slabs** (asphalt, concrete), as the top layers, are work by others: the stone finishes under them,
+   and the job is measured against that surface.
+
+## Where each material may go
+
+The checker refuses, or warns about, every misuse:
+
+| Rule | |
+| --- | --- |
+| A fill task takes soil, or what its zone's `fill_with` names | error |
+| Stone and riprap are never earth fill; spoil never goes into a stone pile | error |
+| Under a structure (`structural`): no topsoil, no fat clay, no unsuitable `fill_with` | error |
+| Under a structure: silt | warning (loses strength when wet) |
+| A lift thicker than the fill compacts through (clays and silts 6 in) | warning |
+| Riprap thinner than 1.5 x D50, its largest stone, or 6 in (FHWA HEC-23; NC DEQ 6.15) | error |
+| Riprap of no stated class | warning |
+| Paving or slabs anywhere but on top | error |
+| A layer whose material no stockpile holds, or no machine can place | warning |
+| Topsoil stripped with nowhere to keep it | warning |
+| Soil by the ton without its density | error |
+
+## Counting what a stockpile holds
+
+Soil is counted in bank volume (the room it takes in the ground), stone in placed volume (once laid and rolled).
+`available` may be a volume or a weight; deliveries likewise (`dirtlathe deliver job.dirt st57 22 --unit ton`).
+A stone pile's volume is as it lies, loose, and compacts by its factor (0.85 for dense-graded base, 0.95 for
+open-graded stone). Weight becomes volume through the catalogue's density, or the stockpile's own `density` as
+delivered (a supplier's ticket figure); soil by weight needs a `density` (bank).
+
+## The simulator
+
+Soil swells, shrinks and is cut with error, and the controller learns its true factors from surveys. Stone is a
+manufactured product of known density: the simulator lays each lift at the thickness it stays, with a 5 % error
+in thickness, and does not apply the soil's uncertainty to it. Fabric is not simulated.
+
+## The catalogue
+
+Soil factors are the U.S. Army's (FM 5-434, Table 1-2): swell is loose volume per bank volume, shrink compacted
+volume per bank volume. Densities are short tons per cubic yard, typical figures for ordering (as delivered, and
+placed); declare a supplier's figure on the stockpile. Rollers by soil group follow Rogers (Missouri S&T, GE 441).
+Open-graded stone sizes are those of AASHTO M 43; riprap classes those of NCDOT and VDOT.
+
+| Name | Kind | USCS | Swell / shrink | t/yd3 delivered | t/yd3 placed | Thickest lift | Under a structure | Roller | Notes | Also called |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| site soil | soil | - | 1.25 / 0.9 | - | - | 8 in | yes | padfoot or smooth drum | the site's own soil, as the program states it | common earth, earth, loam, native, native soil, on site soil, borrow, fill |
+| topsoil | topsoil | OL | 1.25 / 0.9 | - | - | - | no | none | stripped first, kept apart, spread back on ground that will grow | top soil, loam topsoil, strippings, organic soil |
+| lean clay | soil | CL | 1.43 / 0.9 | - | - | 6 in | yes | padfoot |  | clay, cl, low plasticity clay, sandy clay |
+| fat clay | soil | CH | 1.43 / 0.9 | - | - | 6 in | no | padfoot | shrinks and swells with its water: not fill under a structure | ch, high plasticity clay, expansive clay, gumbo |
+| silt | soil | ML | 1.25 / 0.9 | - | - | 6 in | yes | padfoot | loses strength when wet; compact near optimum water | ml, silty soil, sandy silt |
+| sand | soil | SP | 1.11 / 0.95 | - | - | 12 in | yes | smooth drum vibratory |  | sw, sp, fill sand, clean sand, concrete sand, masonry sand, bedding sand |
+| silty sand | soil | SM | 1.15 / 0.92 | - | - | 8 in | yes | smooth drum vibratory |  | sm, clayey sand, sc |
+| gravel | soil | GW | 1.11 / 0.95 | - | - | 12 in | yes | smooth drum vibratory |  | gw, gp, pit run, bank run gravel, pit run gravel, river gravel |
+| rock | soil | - | 1.5 / 1.3 | - | - | 24 in | yes | vibratory, heavy |  | blasted rock, shot rock, rock fill, rockfill, ledge |
+| select fill | soil | SM | 1.15 / 0.92 | - | - | 8 in | yes | smooth drum vibratory | an engineer's fill specification, bought or approved; behaves as a silty sand | structural fill, engineered fill, select borrow, imported fill |
+| dense graded aggregate | aggregate | - | - | 1.40 | 1.65 | 6 in | yes | smooth drum vibratory | compacts into a structural base in lifts of about 6 in | dga, crusher run, gab, graded aggregate base, abc, aggregate base course, aggregate base, road base |
+| screenings | aggregate | - | - | 1.35 | 1.59 | 4 in | yes | smooth drum vibratory |  | 10, stone dust, rock dust, quarry dust, manufactured sand |
+| No. 1 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3 1/2 to 1 1/2 in | 1, 1 stone, #1 |
+| No. 2 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 2 1/2 to 1 1/2 in | 2, 2 stone, #2 |
+| No. 3 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 2 to 1 in | 3, 3 stone, #3 |
+| No. 357 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 2 in to No. 4 | 357, 357 stone, #357 |
+| No. 4 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1 1/2 to 3/4 in | 4, 4 stone, #4 |
+| No. 467 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1 1/2 in to No. 4 | 467, 467 stone, #467 |
+| No. 5 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1 to 1/2 in | 5, 5 stone, #5 |
+| No. 56 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1 to 3/8 in | 56, 56 stone, #56 |
+| No. 57 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1 in to No. 4 | 57, 57 stone, #57 |
+| No. 6 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3/4 to 3/8 in | 6, 6 stone, #6 |
+| No. 67 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3/4 in to No. 4 | 67, 67 stone, #67 |
+| No. 68 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3/4 in to No. 8 | 68, 68 stone, #68 |
+| No. 7 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1/2 in to No. 4 | 7, 7 stone, #7 |
+| No. 78 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 1/2 in to No. 8 | 78, 78 stone, #78 |
+| No. 8 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3/8 in to No. 8 | 8, 8 stone, #8 |
+| No. 89 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, 3/8 in to No. 16 | 89, 89 stone, #89 |
+| No. 9 | aggregate | - | - | 1.40 | 1.47 | 12 in | yes | vibratory plate or light drum | AASHTO M 43 open-graded stone, No. 4 to No. 16 | 9, 9 stone, #9 |
+| pea gravel | aggregate | - | - | 1.35 | 1.42 | 12 in | no | none |  |  |
+| NCDOT Class A riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 4 in, largest 6 in, layer at least 6 in | class a riprap, class a stone, erosion control stone a |
+| NCDOT Class B riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 8 in, largest 12 in, layer at least 12 in | class b riprap, class b stone, erosion control stone b |
+| NCDOT Class 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10 in, largest 17 in, layer at least 17 in | class 1 riprap, class i riprap ncdot |
+| NCDOT Class 2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 14 in, largest 23 in, layer at least 23 in | class 2 riprap, class ii riprap ncdot |
+| VDOT Class AI riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.8 in, largest 16 in, layer at least 16 in | class ai riprap |
+| VDOT Class I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 13.2 in, largest 20 in, layer at least 20 in | class i riprap |
+| VDOT Class II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 19.2 in, largest 29 in, layer at least 29 in | class ii riprap |
+| VDOT Class III riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 26.4 in, largest 40 in, layer at least 40 in | class iii riprap |
+| VDOT Type I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 33.6 in, largest 50 in, layer at least 50 in | type i riprap |
+| VDOT Type II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 54 in, largest 81 in, layer at least 81 in | type ii riprap |
+| riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | a class with no stated size: name the class (NCDOT, VDOT) so its thickness can be checked | rip rap, rip-rap, rock riprap |
+| asphalt | others | - | - | - | - | - | no | none |  | pavement, paving, hma, hot mix asphalt, blacktop, bituminous, pavement high type, pavement intermediate type |
+| concrete | others | - | - | - | - | - | no | none |  | slab, concrete slab, pcc, portland cement concrete, sidewalk, curb, footing |
+| geotextile | fabric | - | - | - | - | - | no | none |  | filter fabric, fabric, geofabric, nonwoven geotextile, woven geotextile, separation fabric |
+
+## From LandXML
+
+`dirtlathe inspect job.xml` lists everything a LandXML file holds, part by part, and what `dirtlathe plan` does
+with each (see `dirtlathe/landxml_data.py`). For materials:
+
+- A **subgrade surface** under the design (named Datum, Subgrade, SG, Formation, Bottom; or marked `subgrade` by a
+  grade model) gives the layers' extent and thickness. `--subgrade NAME` picks it when the name does not say.
+- The **corridor's layers** (`DesignCrossSectSurf`: name, material, typical thickness; Civil 3D's Pave1, Base,
+  SubBase) or a **grade model's** `ZoneMaterial` give the materials. LandXML's own material words map to the
+  catalogue: pavement and paved to asphalt, concrete to concrete, stone and gravel to dense-graded aggregate,
+  riprap to riprap, turf to topsoil, soil to site soil.
+- The **cross sections' swell and shrink** factors (as factors or percent) become the site's `swell` and `shrink`.
+- LandXML 2.0 **material tables** mark areas of a surface by material (by name or by texture); they are listed as
+  comments to confirm, because the file gives no thickness for them.
+
+Layers are written into the program only where their thickness is known (a subgrade surface, or the corridor's
+typical thicknesses); everything else is a `# CHECK` comment for a person to confirm.

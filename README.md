@@ -40,6 +40,7 @@ replan drift { when deviation() > 0.15 ft }
 | --- | --- |
 | [SPEC.md](https://github.com/shawnbreaux/dirtlathe/blob/main/SPEC.md) | Language, execution semantics, dirtlathe Wire messages, safety model |
 | [docs/RUNTIME.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/RUNTIME.md) | Running a site: plan, controller, simulated site, secured broker, monitor; what the system tests showed |
+| [docs/MATERIALS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/MATERIALS.md) | Soils, topsoil, aggregate and riprap: the catalogue, where each may go, how a zone is built in layers, what LandXML gives |
 | [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; what cannot be connected |
 | [docs/INTEGRATIONS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/INTEGRATIONS.md) | Every integration, its licence and what it was tested against; what was left out and why |
 | [docs/SIMULATOR.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/SIMULATOR.md) | Reference simulator: model, equations, invariants, limitations |
@@ -85,8 +86,9 @@ Everything on one screen, served from your own computer:
   people detected, and each rock or geode found where it was found. A red banner says when the work is stopped
   and why.
 - **E-stop, Release, Resume** are always at the top of the page. **Stop work** stops it for a cause (weather,
-  cave-in, a find too big to move, ...). **Fill delivered** books what the trucks tipped at a stockpile.
-  **Schedule files** downloads the schedule for project managers' software, kept current while the job runs.
+  cave-in, a find too big to move, ...). **Fill or stone delivered** books what the trucks tipped at a stockpile,
+  by volume or by weight. **Schedule files** downloads the schedule for project managers' software, kept current
+  while the job runs.
 
 Each site is kept in its own folder under `~/dirtlathe-sites`. The page answers only this computer and only
 itself: another web site open in the browser cannot press its buttons. Its e-stop is the same software stop as
@@ -122,7 +124,8 @@ These are results of a simplified model with assumed soil factors, not field mea
 | --- | --- |
 | `dirtlathe check`, `explain`, `compile` | Check a program; describe it in plain English; write its execution manifest |
 | `dirtlathe sim` | The reference simulator, in one process (closed or open loop) |
-| `dirtlathe plan` | Write a site program from a grading LandXML (existing and design surfaces) |
+| `dirtlathe plan` | Write a site program from a grading LandXML: existing and design surfaces, and the stone and paving under the design where the file gives a subgrade; `--soil`, `--topsoil` |
+| `dirtlathe inspect` | List everything a LandXML file holds (surfaces, corridor layers, grade models, parcels, pipes, points, volumes, materials) and what `plan` does with each |
 | `dirtlathe level` | Design a levelled field from its ground alone (a free elevation model and a boundary traced in Google Earth), and write its program |
 | `dirtlathe swale` | Design a drainage swale along a line drawn on the ground (bottom width, side slope, depth, fall), and write a program whose passes follow the line |
 | `dirtlathe run` | The site controller: orders, replans and safety rules over MQTT |
@@ -140,7 +143,7 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe delay` | Stop the work for a cause (cave-in, weather, utility, ...) and record it in the schedule |
 | `dirtlathe obstacle` | Report a rock, geode or material found; the work stops only if no machine here can deal with it |
 | `dirtlathe schedule` | The planned schedule as MS Project XML, P6 XER, CSV, calendar and PDF; `run --status-dir` keeps it current |
-| `dirtlathe deliver` | Tell the controller that fill has been tipped at a stockpile, or how much the stockpile holds now |
+| `dirtlathe deliver` | Tell the controller that fill or stone has been tipped at a stockpile (by volume or by weight), or how much the stockpile holds now |
 | `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
 | `dirtlathe export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
 | `dirtlathe soil-calibrate` | Roller compaction curves from Project Chrono's soil model |
@@ -197,6 +200,41 @@ Stockpile volumes are bank volume: the room the earth takes once it is in the gr
 converted with the swell the controller has measured on this site so far. The count is kept by the running
 controller and starts again from the program's `available` when the controller is restarted; nothing measures the
 pile itself yet.
+
+## Soil, topsoil, stone and riprap
+
+A site names what it moves and builds with, and each stockpile what it holds. Each zone can be built in layers,
+bottom to top, over the subgrade. The names come from a catalogue of soils, topsoil, AASHTO aggregate sizes,
+dense-graded base, riprap classes, fabric, and paving laid by others
+([docs/MATERIALS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/MATERIALS.md)).
+
+```
+site pad_north { ...; soil "lean clay"; topsoil 6 in }
+stockpile top  { area rect (-40, 0) (-10, 40);  material topsoil }
+stockpile st57 { area rect (170, 50) (190, 70); material "#57";  available 400 ton }
+stockpile gab  { area rect (170, 75) (190, 95); material GAB;    available 600 ton; density 1.45 ton/yd3 }
+stockpile rr   { area rect (-40, 60) (-10, 90); material "NCDOT Class B"; available 80 ton }
+zone pad   { role fill; area rect (0, 20) (160, 100); structural; fill_with "select fill"
+             layer "No. 57" 4 in; layer "crusher run" 6 in; layer asphalt 3 in }
+zone apron { role finish; area rect (0, 0) (20, 20); layer geotextile; layer "NCDOT Class B" 18 in }
+```
+
+- **The ground is built in order.** Topsoil comes off first to its own pile. Then the earthwork goes down to the
+  subgrade (the design less the layers), and every `until` is measured against it. Then each layer goes on in
+  turn from the stockpiles of its material. The paving on top is work by others: the stone finishes under it.
+- **Each material stays where it belongs.** Stone and riprap are never earth fill. No topsoil or fat clay goes
+  under a structure. Riprap is at least 1.5 times its median stone, as thick as its largest stone, and 6 in.
+  Clays are compacted in 6 in lifts. The checker says what is wrong and where.
+- **Riprap is set, not pushed.** An excavator sets it, because the class can `place`. A dozer spreads aggregate.
+- **Stone is bought by the ton.** `available 400 ton`, and `dirtlathe deliver job.dirt st57 22 --unit ton`.
+  A weight becomes placed volume through the material's density or the stockpile's own.
+- **The soil sets the planner's first guess.** `soil "lean clay"` (or the file's own swell and shrink) is where
+  the planner starts. The controller then measures the real factors from its surveys.
+
+From LandXML, `dirtlathe plan` builds these layers when the file gives a subgrade surface under the design
+(Civil 3D's Datum, say). The materials come from the corridor's layers (Pave1, Base) or a grade model's zone
+materials, and their swell and shrink from its cross sections. `dirtlathe inspect job.xml` lists everything in
+the file and what is used.
 
 ## Schedules for project managers
 
@@ -457,7 +495,10 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/landxml.py` | LandXML TIN reader/writer and rasterizer |
 | `dirtlathe/sim.py` | Closed-loop reference simulator with a volume ledger |
 | `dirtlathe/ui.py`, `dirtlathe/ui.html` | `dirtlathe ui`: the one-page site console and its server |
-| `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from |
+| `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from, by its material; stockpiles counted by volume or weight |
+| `dirtlathe/materials.py` | The catalogue: soils, topsoil, aggregates, riprap, fabric, paving; their factors, densities and limits |
+| `dirtlathe/stages.py` | Topsoil off, earthwork to subgrade, each layer in turn: the targets and the tasks dirtlathe adds |
+| `dirtlathe/landxml_data.py` | Everything a LandXML file holds, and `dirtlathe inspect`'s report |
 | `dirtlathe/rng.py` | Specified counter-based RNG, reproducible in any language |
 | `dirtlathe/wire.py` | dirtlathe Wire message builders |
 | `dirtlathe/grid.py`, `dirtlathe/geo.py` | The site height grid; placing it on WGS84 and projected coordinates |
@@ -486,13 +527,13 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/photo.py` | An aerial photo under the map: PNG or JPEG with a world file, or a GeoTIFF |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 356 tests: the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 412 tests: soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 356 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 412 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe

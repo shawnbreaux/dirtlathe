@@ -3,6 +3,35 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Added
+- **Soils, topsoil, aggregate and riprap.** A catalogue of materials (`dirtlathe/materials.py`,
+  [docs/MATERIALS.md](docs/MATERIALS.md)): soils by USCS group with the Army's swell and shrink factors, topsoil,
+  AASHTO M 43 stone sizes, dense-graded base (crusher run, GAB, ABC...), sand, select fill, NCDOT and VDOT riprap
+  classes, fabric, and paving by others, found by the names sites use ("#57", "crusher run", "Class B riprap").
+- **Typed stockpiles.** A stockpile's `material` is checked; `available` may be a weight (`400 ton`) with an
+  optional `density`; deliveries by weight (`dirtlathe deliver ... --unit ton`, Wire `measure: mass`). Soil is
+  counted in bank volume, stone in placed volume. Fill tasks load only at stockpiles they may take from.
+- **Zones built in layers.** `layer <material> <thickness>` (bottom to top), `fill_with`, `structural`. The site's
+  `soil`, `swell`, `shrink` (the planner's starting beliefs) and `topsoil` (stripped first, to its own pile). The
+  controller adds `strip_<zone>` and `layer_<zone>_<n>` tasks, aims the earthwork at the subgrade and measures
+  every condition against the current stage. Riprap is set by an excavator (`op place`, capability `place`);
+  paving on top is work by others and the stone finishes under it.
+- **Material rules in the checker.** No stone as earth fill, no spoil into a stone pile, no topsoil or fat clay
+  under a structure, riprap at least 1.5 x D50 / its largest stone / 6 in, lifts no thicker than the fill
+  compacts through, a stockpile and a machine for each layer.
+- **Everything in a LandXML file.** `dirtlathe inspect` lists every part of a LandXML 1.0 to 2.0 file and what is
+  done with it. `dirtlathe plan` now picks surfaces by their state, builds the stone and paving between a subgrade
+  surface (Datum) and the design from the corridor's layers or a grade model's materials, sizes a stockpile for
+  each stone in tons, takes the corridor's swell and shrink, strips topsoil (`--topsoil`), takes a soil
+  (`--soil`, with thinner lifts for clays), balances in bank volume, and lists parcels, pipes and areas of a known
+  material as comments to confirm.
+- Wire: `op place`, target `surface: stage`, deposit `material` and `placed`, stockpile `measure: mass`.
+
+Fixed
+- The overview map compares the ground with what this site's work finishes at (under paving by others).
+
 ## [0.0.15.post1] - 2026-12-04
 
 The same code as 0.0.15, published on PyPI: `pip install dirtlathe`.

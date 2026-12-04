@@ -399,6 +399,14 @@ design   "fg.dxf"   surface "C-TOPO-FG"       # Civil 3D surface exploded to 3D 
 existing "topo.csv"                            # the rover crew's shots, PNEZD
 ```
 
+**Everything else in a LandXML file.** `dirtlathe inspect job.xml` reads every part of LandXML 1.0 to 2.0:
+surfaces (with their state, breaklines, boundaries, watersheds), the software's own volumes, alignments with
+profiles and cross sections (their layers, materials, typical thicknesses, swell and shrink), grade models and
+their zone materials, parcels, pipe networks (diameters, materials, inverts), COGO points, monuments, survey
+records, roadways, LandXML 2.0 material tables, and the properties design software adds. It says what `dirtlathe
+plan` uses each for, and counts anything else by name. It was tried on files from Civil 3D, Land Desktop and
+Carlson Precision 3D. See [MATERIALS.md](MATERIALS.md) for how layers and materials are planned.
+
 **Closed formats.** Trimble (TTM, SVD, SVL, DSZ, VCL), Topcon (TP3, TN3, LN3) and Leica (DBX) machine files have no
 published specification and are not read. Each brand's office software (Trimble Business Center, Topcon MAGNET
 Office or 3D Office, Leica iCON office) imports and exports LandXML and DXF 3D faces, and that is the route in and

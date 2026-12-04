@@ -270,6 +270,12 @@ def add_field_commands(sub) -> None:
     p.add_argument("--tolerance", help="finish tolerance, e.g. '0.1 ft' or '3 cm'")
     p.add_argument("--max-cells", type=int, default=40_000, help="grid size limit (default 40000 cells)")
     p.add_argument("--name", help="site name (default: from the file name)")
+    p.add_argument("--subgrade", help="the surface under the stone and paving (default: guessed, e.g. Datum)")
+    p.add_argument("--soil", help="the site's soil, e.g. 'lean clay' (sets the planner's swell and compaction)")
+    p.add_argument("--topsoil", help="topsoil depth stripped first and kept apart, e.g. '6 in'")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("inspect", help="list everything a LandXML file holds, and what `dirtlathe plan` uses")
+    p.add_argument("file")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("level", help="design a levelled field from its ground (LandXML or GeoTIFF) and write the "
                                      "dirtlathe program")
@@ -508,11 +514,11 @@ def add_field_commands(sub) -> None:
     p.add_argument("--port", type=int, default=8090, help="the page's port on this computer (default 8090)")
     p.add_argument("--monitor-port", type=int, default=8091, help="the live map's port during a run (default 8091)")
     p.add_argument("--no-browser", action="store_true", help="do not open the page in a browser")
-    p = sub.add_parser("deliver", help="tell the controller that fill has been tipped at a stockpile")
+    p = sub.add_parser("deliver", help="tell the controller that fill or stone has been tipped at a stockpile")
     p.add_argument("file")
     p.add_argument("stockpile", help="the stockpile's name in the program")
     p.add_argument("volume", type=float, help="how much, in --unit")
-    p.add_argument("--unit", default="yd3", help="yd3 (default), m3 or ft3")
+    p.add_argument("--unit", default="yd3", help="yd3 (default), m3 or ft3; or by weight: ton (US), tonne, lb, kg")
     p.add_argument("--total", action="store_true",
                    help="the volume is all the stockpile now holds (after measuring it), not an addition")
     p.add_argument("--loose", action="store_true",
@@ -624,13 +630,29 @@ def cmd_plan(a) -> None:
     """`dirtlathe plan`: write a dirtlathe program from a grading model, then check what was written."""
     from .plan import plan
     try:
-        r = plan(a.file, a.out, a.design, a.existing, a.existing_file, a.fleet, a.tolerance, a.max_cells, a.name)
+        r = plan(a.file, a.out, a.design, a.existing, a.existing_file, a.fleet, a.tolerance, a.max_cells, a.name,
+                 subgrade=a.subgrade, soil=a.soil, topsoil=a.topsoil)
     except (ValueError, OSError) as e:
         print(f"dirtlathe plan: {e}", file=sys.stderr)
         sys.exit(1)
     load(r["out"])          # parses and checks; exits with the diagnostics if the program is wrong
     r["check"] = "ok"
     _show(r, a.json)
+
+
+def cmd_inspect(a) -> None:
+    """`dirtlathe inspect`: everything a LandXML file holds, part by part, with what `dirtlathe plan` does with
+    each (see `landxml_data`)."""
+    from . import landxml_data
+    try:
+        info = landxml_data.read(a.file)
+    except (ValueError, OSError, SyntaxError) as e:
+        print(f"dirtlathe inspect: {e}", file=sys.stderr)
+        sys.exit(1)
+    if a.json:
+        print(json.dumps(info, indent=1, default=str))
+    else:
+        print("\n".join(landxml_data.report(info)))
 
 
 def cmd_level(a) -> None:
@@ -1171,19 +1193,26 @@ def cmd_deliver(model, a) -> None:
                  + (f" (it has {', '.join(model.stockpiles)})" if model.stockpiles else ""))
     if not (math.isfinite(a.volume) and a.volume >= 0):
         sys.exit("dirtlathe: the volume must be 0 or more")
+    q = Quantity(a.volume, a.unit)
     try:
-        m3 = Quantity(a.volume, a.unit).to("m3")
+        mass = q.dim == "mass"
+        si = q.to("kg" if mass else "m3")
     except ValueError:
-        sys.exit(f"dirtlathe: '{a.unit}' is not a unit of volume; use yd3, m3 or ft3")
+        sys.exit(f"dirtlathe: '{a.unit}' is not a unit of volume or weight; use yd3, m3, ft3, ton, tonne, lb or kg")
+    from .fill import counted
+    try:
+        counted(model, a.stockpile, si, "mass" if mass else "bank")
+    except ValueError as e:
+        sys.exit(f"dirtlathe: {e}")
     bus = Bus(a.broker, f"dirtlathe-deliver-{os.getpid()}").start([])
     try:
         bus.pub(wire.topic(site, None, "stockpile"),
-                wire.stockpile(site, int(time.time() * 1000) % 2 ** 31, a.stockpile, m3, a.total, a.loose,
-                               ts=time.time()), qos=1, wait=5.0)
+                wire.stockpile(site, int(time.time() * 1000) % 2 ** 31, a.stockpile, si, a.total, a.loose and not mass,
+                               ts=time.time(), mass=mass), qos=1, wait=5.0)
     finally:
         bus.stop()
     _show({"stockpile": a.stockpile, "holds" if a.total else "delivered": f"{a.volume:g} {a.unit}",
-           "measure": "loose" if a.loose else "bank"}, a.json)
+           "measure": "mass" if mass else "loose" if a.loose else "bank"}, a.json)
 
 
 def cmd_ui(a) -> None:
@@ -1322,7 +1351,8 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
 
 
 # Sub-commands that take something other than a program.
-STANDALONE = {"plan": cmd_plan, "level": cmd_level, "swale": cmd_swale, "wifi-fit": cmd_wifi_fit, "ui": cmd_ui}
+STANDALONE = {"plan": cmd_plan, "inspect": cmd_inspect, "level": cmd_level, "swale": cmd_swale,
+              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui}
 
 
 def print_report(r: dict) -> None:

@@ -174,7 +174,8 @@ def build(model, epoch0: float, now: float, started: dict[str, float | None], do
         task = Task(uids[n], n, t["op"], t.get("zone"), start, finish, a_start, a_finish, b_start, b_finish,
                     round(100 * p, 1), preds)
         if t.get("implied"):
-            task.notes = "Added by dirtlathe: the design needs this and the program did not ask for it."
+            task.notes = t.get("note") or "Added by dirtlathe: the design needs this and the program did not ask " \
+                                          "for it."
         out[n] = task
     # A stoppage during a task: MS Project's Stop (the last one that began while it was under way) and Resume.
     for task in out.values():
