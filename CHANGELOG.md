@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.15] - 2026-12-04
 
 Added
 - **The overview map, completed.** The live map (`dirtlathe monitor`, and on the page of `dirtlathe ui`) now
