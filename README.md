@@ -73,14 +73,20 @@ dirtlathe ui                               # opens http://127.0.0.1:8090/ in the
 Everything on one screen, served from your own computer:
 
 - **Import.** Drop the files that came with the job onto the page: the `.dirt` program and the surface files it
-  names, a `.zip` of them, or only a grading LandXML (a program is planned from it). The page lists any file the
-  program names that has not been dropped yet; drop it and the site turns ready.
+  names (LandXML, DXF, survey points, ASCII grids, GeoTIFF, IFC), a `.zip` of them, or only a grading LandXML (a
+  program is planned from it). The page lists any file the program names that has not been dropped yet; drop it
+  and the site turns ready. Add a drone photo of the site and it shows under the map.
 - **Check.** Errors with their line, and what the program does in plain English.
 - **Simulate.** The job run in the simulator, with the result and a before-and-after picture of the ground.
-- **Run.** *Simulated site* runs the job on simulated machines and shows it on the live map; it starts its own
-  broker if none is running. *Real machines* starts the controller on the site's broker; it asks for a second press.
-- **E-stop, Release, Resume** are always at the top of the page. **Fill delivered** books what the trucks tipped
-  at a stockpile.
+- **Run.** *Simulated site* runs the job on simulated machines; it starts its own broker if none is running.
+  *Real machines* starts the controller on the site's broker; it asks for a second press.
+- **Watch.** A live overview map of the whole site: the ground against the design (red to cut, blue to fill) over
+  the aerial photo, every machine with its heading and its trail, zones by name, stockpiles with what they hold,
+  people detected, and each rock or geode found where it was found. A red banner says when the work is stopped
+  and why.
+- **E-stop, Release, Resume** are always at the top of the page. **Stop work** stops it for a cause (weather,
+  cave-in, a find too big to move, ...). **Fill delivered** books what the trucks tipped at a stockpile.
+  **Schedule files** downloads the schedule for project managers' software, kept current while the job runs.
 
 Each site is kept in its own folder under `~/dirtlathe-sites`. The page answers only this computer and only
 itself: another web site open in the browser cannot press its buttons. Its e-stop is the same software stop as
@@ -121,7 +127,7 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe swale` | Design a drainage swale along a line drawn on the ground (bottom width, side slope, depth, fall), and write a program whose passes follow the line |
 | `dirtlathe run` | The site controller: orders, replans and safety rules over MQTT |
 | `dirtlathe simulate-site` | A simulated site to run the controller against: world, lidar probe, one process per machine, scripted faults |
-| `dirtlathe monitor` | Live web dashboard, Prometheus metrics, replay pages, MCAP recording |
+| `dirtlathe monitor` | Live overview map of the site (aerial photo, machines and trails, finds, stoppages), Prometheus metrics, replay pages, MCAP recording |
 | `dirtlathe mavlink`, `vda5050`, `nav2`, `opera` | Drive a real vehicle as a dirtlathe machine: ArduPilot Rover (with its blade, if nobody is aboard), VDA 5050 robots, any ROS 2 vehicle on Nav2, OPERA machines |
 | `dirtlathe conform` | Check that a machine keeps its side of dirtlathe Wire, whoever built it |
 | `dirtlathe nmea` | Publish an RTK receiver's position as a machine's state (GGA, or an AgOpenGPS GPS board's `$PANDA` and `$PAOGI`) |
@@ -228,8 +234,9 @@ dirtlathe resume   job.dirt                                         # restart it
   of its weight; a roller or truck nothing. A rock's mass, when not given, is taken as a solid granite sphere of its
   size. A manufacturer's or engineer's figure can be declared instead (`max_object`, `max_object_mass`); none goes
   past a person's size. The checker names any machine whose specification is missing:
-  `machine dz1 { class dozer; blade 12 ft; blade_height 4.3 ft; weight 44000 lb }`. The site e-stop and the program's rules (rain, people near machines, no recent survey) are
-  recorded too. Each is an activity under "Work stoppages", and a task it interrupted carries MS Project's Stop
+  `machine dz1 { class dozer; blade 12 ft; blade_height 4.3 ft; weight 44000 lb }`. Each find is marked on the
+  live map. The site e-stop and the program's rules (rain, people near machines, no recent survey) are recorded
+  too. Each is an activity under "Work stoppages", and a task it interrupted carries MS Project's Stop
   and Resume dates and a note.
 - **The same IDs every time.** A task's ID comes from its name, so re-importing a newer file updates the same
   activities (Procore's lookaheads stay linked) instead of adding new ones.
