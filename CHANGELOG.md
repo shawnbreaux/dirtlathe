@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.16] - 2026-12-04
 
 Added
 - **Soils, topsoil, aggregate and riprap.** A catalogue of materials (`dirtlathe/materials.py`,
