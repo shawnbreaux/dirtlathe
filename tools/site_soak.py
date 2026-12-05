@@ -9,12 +9,18 @@ server would. Optionally the broker or the controller is stopped and started aga
     python tools/site_soak.py out/ --speed 6                              # a 35-minute job
     python tools/site_soak.py out/ --speed 60 --event broker-restart@45   # restart the broker 45 s in
     python tools/site_soak.py out/ --speed 60 --event controller-kill@60  # kill -9 the controller, start it again
+    python tools/site_soak.py out/ --speed 6 --browser                    # and a phone watching the live map
 
 Afterwards it prints, and writes to out/soak.json: whether the job finished and how well, each process's memory at
 the start, a quarter of the way in and at the end with its growth over the second half, every warning or error
 any process logged, and whether every recorded Wire message is valid against the published schema (needs the
 `mcap` and `jsonschema` packages; skipped without them). The exit code is 0 only if the job finished in tolerance,
 nothing was logged as an error, no message was invalid and no process was left running.
+
+With `--browser`, a headless Chromium the size of a phone keeps the live map open for the whole job, as a
+supervisor's phone would, and its page is sampled every ten seconds after a garbage collection: JavaScript heap,
+page elements and event listeners. A page that leaks grows in these while the job runs (needs Playwright, Apache-2.0:
+`pip install playwright && playwright install chromium`).
 
 Needs Linux (it reads /proc) and the `mosquitto` broker. Slower is a harder test: messages go out at wall-clock
 rates, so `--speed 6` sends a hundred times as many per site minute as the default 600.
@@ -123,6 +129,45 @@ def check_wire(mcap_path: str) -> tuple[int, dict[str, int]] | None:
     return n, bad
 
 
+PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 3, "is_mobile": True, "has_touch": True}
+
+
+def watch_page(url: str, stop: threading.Event, out: list, errors: list, shot: str) -> None:
+    """Keep `url` open in a phone-sized headless Chromium until `stop`; every ten seconds, after a garbage
+    collection, append (seconds, JS heap bytes, page elements, event listeners) to `out`. Console errors and page
+    errors go to `errors`. A screenshot of the page is saved to `shot` a minute in and at the end."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_context(**PHONE).new_page()
+            page.on("console", lambda m: m.type == "error" and errors.append(m.text[:160]))
+            page.on("pageerror", lambda e: errors.append(str(e)[:160]))
+            page.goto(url, wait_until="load")
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Performance.enable")
+            t0, shot_taken = time.time(), False
+            while not stop.wait(10.0):
+                cdp.send("HeapProfiler.collectGarbage")
+                m = {x["name"]: x["value"] for x in cdp.send("Performance.getMetrics")["metrics"]}
+                out.append((round(time.time() - t0, 1), int(m["JSHeapUsedSize"]), int(m["Nodes"]),
+                            int(m["JSEventListeners"])))
+                if not shot_taken and time.time() - t0 > 60:
+                    page.screenshot(path=shot.replace(".png", "-1min.png"), full_page=True)
+                    shot_taken = True
+            page.screenshot(path=shot, full_page=True)
+        finally:
+            browser.close()
+
+
+def growth(t: list[float], v: list[float]) -> float:
+    """Least-squares slope of `v` against `t` (per minute) over the second half of the samples."""
+    h = len(t) // 2
+    mt, mv = sum(t[h:]) / len(t[h:]), sum(v[h:]) / len(v[h:])
+    den = sum((x - mt) ** 2 for x in t[h:])
+    return 60 * sum((x - mt) * (y - mv) for x, y in zip(t[h:], v[h:], strict=True)) / den if den else 0.0
+
+
 def main() -> int:
     """Run the site, report, and return the exit code."""
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
@@ -132,6 +177,7 @@ def main() -> int:
     ap.add_argument("--event", help="broker-restart@S, controller-restart@S or controller-kill@S: S seconds in")
     ap.add_argument("--down", type=float, default=4.0, help="seconds the broker or controller stays down")
     ap.add_argument("--limit", type=float, default=7200.0, help="give up after this many seconds")
+    ap.add_argument("--browser", action="store_true", help="keep the live map open in a phone-sized browser")
     a = ap.parse_args()
     exe = shutil.which("mosquitto") or "/usr/sbin/mosquitto"
     if not os.path.exists(exe) or not os.path.isdir("/proc"):
@@ -193,6 +239,14 @@ def main() -> int:
 
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
+    page_samples: list[tuple[float, int, int, int]] = []
+    page_errors: list[str] = []
+    viewer = None
+    if a.browser:
+        time.sleep(2.0)                                  # the monitor is listening by now
+        viewer = threading.Thread(target=watch_page, args=(f"http://127.0.0.1:{http}/", stop, page_samples,
+                                                           page_errors, f"{a.out}/phone.png"), daemon=True)
+        viewer.start()
     notes: list[str] = []
     codes: dict[str, object] = {}
     try:
@@ -224,6 +278,8 @@ def main() -> int:
     finally:
         stop.set()
         watcher.join(5)
+        if viewer is not None:
+            viewer.join(60)
         for name, sig in (("run", signal.SIGTERM), ("site", signal.SIGTERM), ("monitor", signal.SIGINT)):
             if procs[name].poll() is None:
                 procs[name].send_signal(sig)
@@ -261,10 +317,7 @@ def main() -> int:
         if len(s) < 8:
             continue
         t, rss = [r[0] for r in s], [r[1] for r in s]
-        h = len(s) // 2
-        mt, mr = sum(t[h:]) / len(t[h:]), sum(rss[h:]) / len(rss[h:])
-        den = sum((x - mt) ** 2 for x in t[h:])
-        slope = 60 * sum((x - mt) * (y - mr) for x, y in zip(t[h:], rss[h:], strict=True)) / den if den else 0.0
+        slope = growth(t, rss)
         rows[name] = {"first_mb": rss[0] / 1024, "quarter_mb": rss[len(s) // 4] / 1024, "last_mb": rss[-1] / 1024,
                       "slope_kb_per_min": slope, "files": [min(r[2] for r in s), max(r[2] for r in s)],
                       "threads": [min(r[3] for r in s), max(r[3] for r in s)]}
@@ -289,15 +342,34 @@ def main() -> int:
         print(f"Wire messages recorded: {wire[0]}, invalid against the schema: {sum(wire[1].values())}")
         for key, n in list(wire[1].items())[:10]:
             print(f"  {n:5d} x {key}")
+    page: dict = {}
+    if a.browser:
+        if len(page_samples) >= 6:
+            t = [r[0] for r in page_samples]
+            page = {"samples": len(page_samples), "heap_mb": [page_samples[0][1] / 2**20, page_samples[-1][1] / 2**20],
+                    "heap_kb_per_min": growth(t, [r[1] / 1024 for r in page_samples]),
+                    "elements": [min(r[2] for r in page_samples), max(r[2] for r in page_samples)],
+                    "listeners": [min(r[3] for r in page_samples), max(r[3] for r in page_samples)],
+                    "errors": page_errors[:20]}
+            print(f"\nphone browser on the live map: {page['samples']} samples, JS heap {page['heap_mb'][0]:.1f} -> "
+                  f"{page['heap_mb'][1]:.1f} MB ({page['heap_kb_per_min']:.1f} kB/min over the 2nd half), "
+                  f"elements {page['elements'][0]}-{page['elements'][1]}, listeners "
+                  f"{page['listeners'][0]}-{page['listeners'][1]}, page errors {len(page_errors)}")
+            for e in page_errors[:5]:
+                print(f"  {e}")
+        else:
+            page = {"samples": len(page_samples), "errors": page_errors[:20]}
+            print(f"\nphone browser: too few samples ({len(page_samples)}); errors: {page_errors[:3]}")
     if http_errors[2:]:                                  # the first poll or two can beat the monitor's start
         print(f"monitor did not answer {len(http_errors)} times: {http_errors[:3]}")
     if left:
         print(f"left running: {left}")
     ok = (codes.get("run") == 0 and codes.get("site") == 0 and in_tol >= 95 and not flagged and not left
-          and not (wire and wire[1]))
+          and not (wire and wire[1]) and not (a.browser and (page_errors or len(page_samples) < 6)))
     with open(f"{a.out}/soak.json", "w", encoding="utf-8") as f:
         json.dump({"ok": ok, "wall_s": wall, "exit_codes": {k: str(v) for k, v in codes.items()}, "truth": truth,
-                   "processes": rows, "flagged": flagged, "wire": wire, "left_running": left, "notes": notes,
+                   "processes": rows, "browser": page, "flagged": flagged, "wire": wire, "left_running": left,
+                   "notes": notes,
                    "series": series}, f)
     print("\nPASS" if ok else "\nFAIL")
     return 0 if ok else 1

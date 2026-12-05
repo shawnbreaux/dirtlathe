@@ -181,6 +181,9 @@ def test_a_calibrated_camera_places_a_person_on_the_ground():
         err = math.hypot(a.x - x, a.y - y)
         assert err <= a.radius and 0.7 < a.radius < 6 and err < 0.02 * (y + 40)       # worse farther away
     assert g.person(box(120.0, 75.0)).radius > g.person(box(80.0, 5.0)).radius
+    near = g.person(box(80.0, 5.0))                                                   # a radius of about a foot
+    assert g.person(box(80.0, 5.0), floor=3.0).radius == 3.0 and near.radius < 3.0      # never under the floor
+    assert People({"pad": Camera(Area(80, 50, 95), {}, g)}, 0.3048).floor == pytest.approx(0.5 / 0.3048)
     assert g.at(640, 10) is None and g.person([600, 0, 660, 20]) is None              # sky
     with pytest.raises(ValueError, match="four or more"):
         Ground(GROUND[:3])

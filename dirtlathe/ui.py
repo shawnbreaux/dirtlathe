@@ -49,8 +49,8 @@ MAX_FILE = 512 * 2 ** 20          # one uploaded file
 MAX_UNZIPPED = 2 * 2 ** 30        # everything one zip may hold, unpacked
 MAX_MEMBERS = 5000                # files in one zip
 LOG_LINES = 500                   # output lines kept from the children
+LINE_CHARS = 2000                 # characters kept of each line (a child's JSON report can be one very long line)
 NAME_OK = re.compile(r"^[^/\\:\x00-\x1f]{1,128}$")
-SURFACE_EXT = (".xml", ".tif", ".tiff", ".ifc")
 
 
 def safe_name(name: str) -> str:
@@ -144,10 +144,14 @@ class Children:
         self.lock = threading.Lock()
 
     def say(self, who: str, line: str) -> None:
-        """Add a line to the log, numbered so the page can ask for the lines after the last one it has."""
+        """Add a line to the log, numbered so the page can ask for the lines after the last one it has. A line longer
+        than `LINE_CHARS` is cut short, so the log's memory stays bounded."""
+        text = line.rstrip()
+        if len(text) > LINE_CHARS:
+            text = text[:LINE_CHARS] + f" … ({len(text) - LINE_CHARS} more characters)"
         with self.lock:
             self.n += 1
-            self.log.append((self.n, f"{time.strftime('%H:%M:%S')} {who}: {line.rstrip()}"))
+            self.log.append((self.n, f"{time.strftime('%H:%M:%S')} {who}: {text}"))
 
     def lines(self, after: int) -> list[tuple[int, str]]:
         """The log lines numbered above `after`."""

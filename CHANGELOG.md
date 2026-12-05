@@ -9,6 +9,23 @@ Changed
 - The README opens with a whole site in today's language (`examples/pad_north_full.dirt`): soil and topsoil,
   stockpiles of select fill, #57, crusher run and riprap, a pad built in layers under asphalt by others, a riprap
   apron on fabric and a storm drain; a test keeps the README and the file the same.
+- **The one-page console works on a phone.** On a narrow screen the page is one column that scrolls, the header
+  with the e-stop stays at the top, everything that can be pressed is at least 44 px, and the map or a simulation's
+  result is scrolled into view when it appears. Before, most of the controls were hidden behind the map.
+- The live map shows stockpiles in cubic yards on a site measured in feet (it said m³), and a find's size in the
+  site's own unit for US survey feet too.
+- `tools/site_soak.py --browser` keeps the live map open in a phone-sized browser for the whole job and reports its
+  memory, page elements and event listeners after each garbage collection.
+
+Fixed
+- The live map wrote notes, task, machine and rule names into the page as HTML; a note with markup in it (typed
+  when reporting a find, say) would have run as part of the page. All text from the site is now escaped.
+- A person placed by a calibrated camera always gets a circle of at least 0.5 m, as documented; before, the floor was
+  defined but never applied, so a person near the camera could get a circle of a few centimetres.
+- A machine kept every e-stop latency it measured for as long as it ran; it now keeps only the worst.
+- The console keeps at most 2,000 characters of each line its children print.
+- Removed code nothing used (`plan._tally_materials`, an unread list in the physics model, an unread time in the
+  rain gauge, an unused constant in the console).
 
 ## [0.0.16] - 2026-12-04
 

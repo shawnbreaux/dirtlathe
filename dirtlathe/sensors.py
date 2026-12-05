@@ -55,7 +55,7 @@ TAG_REPEAT_S = 1.0           # a person located by a phone or tracker is reporte
 MIN_FPS = 0.1
 MAX_SEEN = 12                # sightings reported one by one; any beyond that share one circle
 FOOT_PX = 3.0                # how well the foot of a person's box is known in the picture, pixels, at least
-FOOT_FLOOR_M = 0.5           # a person seen by a camera is never placed closer than this
+FOOT_FLOOR_M = 0.5           # the circle round a person placed by a camera is never smaller than this radius
 
 
 class Area(NamedTuple):
@@ -110,10 +110,11 @@ class Ground:
         x, y, w = self.h @ (px, py, 1.0)
         return (float(x / w), float(y / w)) if w > 1e-9 else None
 
-    def person(self, box: list) -> Area | None:
+    def person(self, box: list, floor: float = 0.0) -> Area | None:
         """Where a person stands, from their box [x1, y1, x2, y2]: the middle of its lower edge, with a radius that
         covers what the box cannot tell (where across its width the feet are, and the lower edge to a few
-        pixels). None if any of that is beyond the horizon."""
+        pixels), and is never under `floor` (site units: a person's own width, and a mapping that is never
+        exact). None if any of that is beyond the horizon."""
         x1, y1, x2, y2 = (float(v) for v in box)
         dv = max(FOOT_PX, 0.03 * abs(y2 - y1))
         cx = 0.5 * (x1 + x2)
@@ -121,7 +122,7 @@ class Ground:
         rim = [self.at(x1, y2), self.at(x2, y2), self.at(cx, y2 - dv), self.at(cx, y2 + dv)]
         if foot is None or any(r is None for r in rim):
             return None
-        return Area(foot[0], foot[1], max(math.hypot(r[0] - foot[0], r[1] - foot[1]) for r in rim if r))
+        return Area(foot[0], foot[1], max(floor, *(math.hypot(r[0] - foot[0], r[1] - foot[1]) for r in rim if r)))
 
 
 class Camera(NamedTuple):
@@ -172,9 +173,11 @@ class People:
     who was in view before this program started is found, and a missed message cannot leave a person behind.
     """
 
-    def __init__(self, cameras: dict[str, Camera]):
-        """`cameras` is the areas file: the site's cameras and zones as circles on the site."""
+    def __init__(self, cameras: dict[str, Camera], unit_m: float = 1.0):
+        """`cameras` is the areas file: the site's cameras and zones as circles on the site. `unit_m` is the
+        length of one site unit in metres (0.3048 for feet)."""
         self.cameras = cameras
+        self.floor = FOOT_FLOOR_M / unit_m           # the smallest circle round a person placed on the ground
         self.activity: dict = {}                    # Frigate's latest camera_activity message
         self.fps: dict[str, float] = {}             # pictures per second each camera delivers, once known
         # Whether people seen by calibrated cameras are placed on the ground (and reported by `sightings`), or
@@ -201,7 +204,7 @@ class People:
         box = obj.get("box")
         if not (self.placing and cam.ground and isinstance(box, list) and len(box) == 4):
             return None
-        return cam.ground.person(box)
+        return cam.ground.person(box, self.floor)
 
     def sightings(self) -> dict[str, list[Area]]:
         """For each calibrated camera that is watching: where each person it sees stands. A camera that sees
@@ -258,7 +261,6 @@ class Rain:
         """
         self.model, self.device_id, self.window = model, device_id, window_s
         self.totals: deque[tuple[float, float]] = deque()         # (time, total rain in metres), oldest first
-        self.last_heard = 0.0
 
     def reading(self, msg: dict, now: float) -> float | None:
         """Take in one decoded radio message. Returns the rain rate in m/s, or None if the message is not a rain
@@ -273,7 +275,6 @@ class Rain:
         ours = str(msg.get("model")) == self.model and self.device_id in (None, str(msg.get("id")))
         if not ours:
             return None
-        self.last_heard = now
         if mm_h is not None:
             return max(0.0, float(mm_h)) / 1000.0 / 3600.0
         metres = float(total or 0.0) / 1000.0
@@ -337,7 +338,7 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
         """One detection message from this program."""
         return wire.detection(site, sensor, seq, kind, area.x, area.y, ts=ts, radius=area.radius)
 
-    people = People(cameras) if cameras else None
+    people = People(cameras, length_unit_si(model.site.get("units", "ft"))) if cameras else None
     if people and any(c.ground for c in people.cameras.values()):
         # Calibrated cameras place people on the ground; the tags take those places in, with or without phones.
         people.placing = True

@@ -53,8 +53,8 @@ def test_estop_release_does_not_restart():
     ms = machine()
     assert ms.safety_state()[0] == "ok"
     hits = []
-    ms.control("estop", {"pressed": True}, lambda: hits.append(ms.stop_latency_s[:]))  # a real radio: no `wall`
-    assert hits == [[]] and ms.stop_latency_s == []          # the stop runs first; no latency without a stamp
+    ms.control("estop", {"pressed": True}, lambda: hits.append(ms.stop_latency_s))  # a real radio: no `wall`
+    assert hits == [None] and ms.stop_latency_s is None          # the stop runs first; no latency without a stamp
     assert ms.safety_state() == ("stopped", [wire.error("estop")])
     ms.control("estop", {"pressed": True}, lambda: hits.append(1))
     assert len(hits) == 1                                    # a repeated press is one press
@@ -66,7 +66,7 @@ def test_estop_release_does_not_restart():
     assert ms.safety_state()[0] == "ok"
     # the same through a per-machine instant action, with the simulated site's latency stamp
     ms.control("estop", {"pressed": True, "wall": time.time() - 0.01})
-    assert 0.0 < ms.stop_latency_s[-1] < 1.0
+    assert 0.0 < ms.stop_latency_s < 1.0
     ms.control("estop", {"pressed": False})
     ms.control("instantAction", {"action": "hold"})
     assert ms.held and ms.safety_state()[0] == "stopped"

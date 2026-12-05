@@ -80,7 +80,6 @@ class Body:
             pb.stepSimulation(physicsClientId=self.c)
         self.max_tilt = 0.0
         self.rolled = False                        # tipped past 45 degrees: out of service
-        self.track_err: list[float] = []
 
     def _ground_z(self, z, x0, y0, cell, p) -> float:
         """The physics-world height (m) of the ground under site point `p`."""

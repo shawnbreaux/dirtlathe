@@ -280,6 +280,8 @@ def test_stopping_kills_a_child_that_ignores_sigterm(tmp_path):
     for i in range(ui.LOG_LINES + 50):
         kids.say("x", str(i))
     assert len(kids.lines(0)) == ui.LOG_LINES                       # the log never grows past its bound
+    kids.say("x", "y" * 10 * ui.LINE_CHARS)
+    assert len(kids.lines(0)[-1][1]) < ui.LINE_CHARS + 80 and "more characters" in kids.lines(0)[-1][1]
 
 
 def test_schedule_files_and_stopping_work_from_the_page(page, mqtt_broker):

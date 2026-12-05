@@ -1,3 +1,6 @@
+# Every push and pull request: the test suite on each supported Python, the secured broker as installed on Ubuntu,
+# and lint, types and the example surfaces. Integrations that need conda (ArduPilot SITL, ROS 2, Chrono, PDAL) are
+# set up by tools/integration-envs.sh and run locally; their tests skip here.
 name: ci
 
 on:
@@ -13,6 +16,7 @@ concurrency:                                   # a newer push to the same ref su
 
 jobs:
   test:
+    # The whole suite with coverage; fails under 85 %.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -76,6 +80,7 @@ jobs:
           ! sudo grep -E "Future versions will refuse|Warning: ACL|Error: " /var/log/mosquitto/mosquitto.log
 
   lint:
+    # Style (ruff), static types (mypy), and that the example LandXML surfaces are what make_surfaces.py writes.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

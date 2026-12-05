@@ -128,6 +128,8 @@ const site = DATA.site;
 // Shorthands: an element by id, and the current value of a CSS colour variable.
 const $ = (id) => document.getElementById(id);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// Text from the site (names, notes typed by people, error codes) made safe to put inside HTML.
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 // Everything currently shown. Frames only carry what changed; apply() merges them into this.
 let view = {map: null, mapShape: site.shape, machines: {}, orders: {}, status: null, truth: null, people: {}, events: [], t: null, estop: false};
 $("title").textContent = `dirtlathe · ${site.site}`;
@@ -181,6 +183,7 @@ function layout() {
 // The aerial photo, if the site has one: drawn under everything, clipped to the site.
 const photo = site.photo ? Object.assign(new Image(), {src: site.photo.url}) : null;
 if (photo) { photo.onload = () => draw(); $("mapopts").style.display = "flex"; }
+// The map options: how strongly the photo shows through, whether trails are drawn, and the photo itself.
 ["optAlpha", "optTrails"].forEach((id) => $(id).addEventListener("input", () => draw()));
 $("optPhoto").addEventListener("input", () => { buildMap(); draw(); });
 // Where each machine has been: its last positions, a point each time it moves half a cell. Bounded.
@@ -232,6 +235,10 @@ function poly(p, dash, color, width, open) {
   if (!open) cx.closePath();
   cx.setLineDash(dash || []); cx.strokeStyle = color; cx.lineWidth = width || 1; cx.stroke(); cx.setLineDash([]);
 }
+// A volume the controller reports in cubic metres, in the units people on this site order in: cubic yards on a site
+// measured in feet (or other US units), cubic metres on a metric one.
+const US_UNITS = ["ft", "usft", "yd", "in"];
+function vol(m3) { return US_UNITS.includes(site.unit) ? `${Math.round(m3 * 1.307951)} yd³` : `${Math.round(m3)} m³`; }
 // Redraw the whole map: survey colours, zones, stockpiles, the work windows and deposits of orders being run,
 // detected people, then machines on top.
 function draw() {
@@ -268,7 +275,7 @@ function draw() {
   Object.entries(site.stockpiles).forEach(([n, p]) => {
     poly(p, [], sec, 1);
     const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
-    labelIn(held[n] === undefined ? n : `${n}: ${Math.round(held[n])} m³`, Math.min(...xs), Math.max(...ys), sec, 0, -5);
+    labelIn(held[n] === undefined ? n : `${n}: ${vol(held[n])}`, Math.min(...xs), Math.max(...ys), sec, 0, -5);
   });
   // Pipes: dashed along their line, labelled with size and material.
   Object.entries(site.pipes || {}).forEach(([n, p]) => {
@@ -297,7 +304,7 @@ function draw() {
     cx.beginPath(); cx.moveTo(X, Y - r); cx.lineTo(X + r, Y); cx.lineTo(X, Y + r); cx.lineTo(X - r, Y); cx.closePath();
     cx.fillStyle = f.stopped ? css("--critical") : css("--warning"); cx.fill();
     cx.lineWidth = 2; cx.strokeStyle = css("--machine-ring"); cx.stroke();
-    labelIn(f.kind + (f.sizeM != null ? ` ${fmt(f.sizeM / (site.unit === "ft" ? 0.3048 : 1))} ${site.unit}` : ""), f.x, f.y, f.stopped ? css("--critical") : css("--text-primary"), 10, 4);
+    labelIn(f.kind + (f.sizeM != null ? ` ${fmt(f.sizeM / (site.unit_m || 1))} ${site.unit}` : ""), f.x, f.y, f.stopped ? css("--critical") : css("--text-primary"), 10, 4);
     findsDrawn.push([X, Y, f]);
   });
   Object.entries(view.orders).forEach(([m, o]) => {
@@ -335,7 +342,7 @@ cv.addEventListener("mousemove", (e) => {
   const near = findsDrawn.find(([X, Y]) => Math.hypot(X - (e.clientX - r.left), Y - (e.clientY - r.top)) < 9);
   if (near) {
     const f = near[2];
-    tip.innerHTML = `<b>${f.stopped ? "Work stopped" : "Moved, work went on"}</b><br>${f.note}<br><span class="muted">${hhmm(f.time)}</span>`;
+    tip.innerHTML = `<b>${f.stopped ? "Work stopped" : "Moved, work went on"}</b><br>${esc(f.note)}<br><span class="muted">${hhmm(f.time)}</span>`;
     tip.style.display = "block"; tip.style.left = (e.clientX - r.left + 14) + "px"; tip.style.top = (e.clientY - r.top + 10) + "px";
     return;
   }
@@ -346,9 +353,10 @@ cv.addEventListener("mousemove", (e) => {
   if (i < 0 || j < 0 || i >= cols || j >= rows || mapArr[j * cols + i] === -128) { tip.style.display = "none"; return; }
   const v = mapArr[j * cols + i] * site.tol / 10;
   const what = Math.abs(v) <= site.tol ? "in tolerance" : v > 0 ? "above design: cut" : "below design: fill";
-  tip.innerHTML = `<b>${v >= 0 ? "+" : ""}${fmt(v)} ${site.unit}</b> ${what}<br><span class="muted">x ${x.toFixed(1)}, y ${y.toFixed(1)}</span>`;
+  tip.innerHTML = `<b>${v >= 0 ? "+" : ""}${fmt(v)} ${esc(site.unit)}</b> ${what}<br><span class="muted">x ${x.toFixed(1)}, y ${y.toFixed(1)}</span>`;
   tip.style.display = "block"; tip.style.left = (e.clientX - r.left + 14) + "px"; tip.style.top = (e.clientY - r.top + 10) + "px";
 });
+// The pointer left the map: hide the tooltip.
 cv.addEventListener("mouseleave", () => $("tip").style.display = "none");
 
 // -- panels ---------------------------------------------------------------------------
@@ -366,7 +374,7 @@ function panels() {
   // The overall state: the most serious condition wins.
   let state = ["info", "running"];
   if (st.done) state = ["good", "done"];
-  if ((st.rules || []).length) state = ["warning", "hold: " + st.rules.join(", ")];
+  if ((st.rules || []).length) state = ["warning", "hold: " + esc(st.rules.join(", "))];
   const stops = (st.stopped || []).filter((s) => !s.cause.startsWith("rule:"));
   if (stops.length) state = ["critical", "WORK STOPPED"];
   if (view.estop || st.estop) state = ["critical", "E-STOP"];
@@ -383,17 +391,17 @@ function panels() {
   $("kpis").innerHTML = kp.map(([v, l]) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`).join("");
   const tasks = st.tasks || {};
   $("tasks").innerHTML = "<tr><th>Task</th><th>Status</th><th>Passes</th></tr>" + Object.entries(tasks).map(([n, t]) =>
-    `<tr><td>${n}</td><td>${t.done != null ? chip("good", "done") : t.started != null ? chip("info", "working") : chip("info", "waiting")}</td><td>${t.passes}</td></tr>`).join("");
+    `<tr><td>${esc(n)}</td><td>${t.done != null ? chip("good", "done") : t.started != null ? chip("info", "working") : chip("info", "waiting")}</td><td>${t.passes}</td></tr>`).join("");
   const ms = st.machines || {};
   $("machines").innerHTML = "<tr><th>Machine</th><th>Link</th><th>Safety</th><th>Pass</th></tr>" + Object.keys(site.machines).map((n) => {
     const m = view.machines[n] || {}, c = ms[n] || {};
-    const safe = m.safety === "ok" ? chip("good", "ok") : m.safety === "degraded" ? chip("warning", (m.errors || []).join(" ") || "degraded") :
-                 m.safety ? chip("critical", (m.errors || []).join(" ") || m.safety) : "–";
-    const link = c.conn === "online" ? chip("good", "online") : c.conn ? chip("critical", c.conn) : "–";
-    const p = m.order ? `<div class="bar" title="${m.order}"><i style="width:${Math.round(100 * (m.progress || 0))}%"></i></div>` : '<span class="muted">idle</span>';
-    return `<tr><td>${n} <span class="muted">${site.machines[n]}</span></td><td>${link}</td><td>${safe}</td><td style="width:90px">${p}</td></tr>`;
+    const safe = m.safety === "ok" ? chip("good", "ok") : m.safety === "degraded" ? chip("warning", esc((m.errors || []).join(" ")) || "degraded") :
+                 m.safety ? chip("critical", esc((m.errors || []).join(" ") || m.safety)) : "–";
+    const link = c.conn === "online" ? chip("good", "online") : c.conn ? chip("critical", esc(c.conn)) : "–";
+    const p = m.order ? `<div class="bar" title="${esc(m.order)}"><i style="width:${Math.round(100 * (m.progress || 0))}%"></i></div>` : '<span class="muted">idle</span>';
+    return `<tr><td>${esc(n)} <span class="muted">${esc(site.machines[n])}</span></td><td>${link}</td><td>${safe}</td><td style="width:90px">${p}</td></tr>`;
   }).join("");
-  $("events").innerHTML = (view.events || []).map((e) => `<div><span class="t">${hhmm(e.ts)}</span>${e.level === "info" ? "" : chip(e.level, "")}<span>${e.text}</span></div>`).join("") || '<span class="muted">none yet</span>';
+  $("events").innerHTML = (view.events || []).map((e) => `<div><span class="t">${hhmm(e.ts)}</span>${e.level === "info" ? "" : chip(e.level, "")}<span>${esc(e.text)}</span></div>`).join("") || '<span class="muted">none yet</span>';
 }
 // Merge one frame into the view and redraw.
 function apply(f) {
@@ -423,6 +431,8 @@ if (DATA.frames) {
     shownAt = i;
     apply({...f, map: mapAt[i] !== shown ? mapAt[i] : undefined}); $("rtime").textContent = hhmm(f.t); sc.value = i;
   }
+  // Play steps through the frames at the chosen speed; pressing it again pauses. Changing the speed while playing
+  // restarts the timer at the new rate. Dragging the slider shows that frame.
   let timer = null;
   $("play").onclick = () => {
     if (timer) { clearInterval(timer); timer = null; $("play").textContent = "Play"; return; }

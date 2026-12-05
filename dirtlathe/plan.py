@@ -374,16 +374,6 @@ def _site_lines(data: dict, soil: str | None, topsoil: str | None, unit: str, co
     return site, notes, pile
 
 
-def _tally_materials(boundaries: list[dict]) -> dict[str, int]:
-    """How many boundaries of a surface mark each known material."""
-    out: dict[str, int] = {}
-    for b in boundaries:
-        if b.get("material"):
-            label = find(b["material"]).label                    # type: ignore[union-attr]
-            out[label] = out.get(label, 0) + 1
-    return out
-
-
 def plan(project: str, out: str, design: str | None = None, existing: str | None = None,
          existing_file: str | None = None, fleet: str | None = None, tolerance: str | None = None,
          max_cells: int = 40_000, name: str | None = None, compaction: bool = True,

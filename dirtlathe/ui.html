@@ -44,7 +44,22 @@ button.danger { background: var(--critical); border-color: var(--critical); colo
 .chip.bad i { background: var(--critical); }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 14px;
        padding: 14px 18px; }
-@media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+/* A narrow screen (a phone, a small tablet): one column, the whole page scrolls, and the header with the e-stop
+   stays at the top of the screen. */
+@media (max-width: 980px) {
+  html, body { height: auto; }
+  header { position: sticky; top: 0; z-index: 4; padding: 8px 12px; gap: 8px; }
+  main { grid-template-columns: 1fr; padding: 12px; }
+  #side { overflow: visible; }
+  #view { min-height: 160px; }
+  #view:has(iframe), #view:has(#result) { min-height: 75vh; }
+}
+/* A touch screen or a narrow one: everything that can be pressed is at least 44 px, a fingertip. */
+@media (pointer: coarse), (max-width: 980px) {
+  button, select, input:not([type=checkbox]) { min-height: 44px; }
+  input[type=checkbox] { width: 24px; height: 24px; }
+  details summary { padding: 10px 0; }
+}
 #side { overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
 .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .card h2 { font-size: 12px; margin: 0 0 10px; color: var(--text-secondary); text-transform: uppercase;
@@ -236,6 +251,8 @@ async function importFiles(files) {
   busy = false;
   refresh();
 }
+// The drop zone: click it (or press Enter or Space on it) to pick files, or drag files onto it; it is outlined
+// while files are held over it.
 const drop = $("drop");
 drop.onclick = () => $("pick").click();
 drop.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") $("pick").click(); };
@@ -248,6 +265,7 @@ window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => { e.preventDefault(); if (e.target !== drop) importFiles(e.dataTransfer.files); });
 
 // -- controls ----------------------------------------------------------------------------------------------------
+// Each button posts one request to this computer's page server and redraws from the state it returns.
 $("sites").onchange = (e) => act("/api/select", {site: e.target.value});
 $("estop").onclick = () => act("/api/estop", {}, "E-stop pressed: every machine stops");
 $("release").onclick = () => act("/api/estop", {release: true}, "E-stop released. Machines stay stopped until Resume");
@@ -278,6 +296,7 @@ $("cause").onchange = () => {
       "could not move it. Otherwise the machines move it and carry on; the find is logged."
     : "Every machine stops and the cause goes into the schedule files. <b>Resume</b> at the top restarts the work.";
 };
+// Stop work for a cause (weather, an inspection, ...), or report a find, which stops the work only as said above.
 $("stopWork").onclick = async () => {
   const cause = $("cause").value, note = $("note").value;
   if (cause in FIND) {
@@ -293,6 +312,7 @@ $("stopWork").onclick = async () => {
   $("note").value = "";
   refresh();
 };
+// Write the planned schedule files; book a delivery into a stockpile (by volume or by weight).
 $("planSched").onclick = () => act("/api/schedule", {}, "Writing the planned schedule…");
 const FILE_KIND = {xml: "MS Project XML", xer: "Primavera P6", csv: "Excel / CSV", ics: "Calendar", pdf: "PDF status",
                    json: "JSON"};
@@ -305,6 +325,7 @@ $("deliver").onclick = () => {
 };
 
 // -- drawing the state -------------------------------------------------------------------------------------------
+// Set a status pill in the header: its colour class and its word.
 function chip(id, cls, text) { $(id).className = `chip ${cls}`; $(id).lastElementChild.textContent = text; }
 
 // The program panel: its name, ready or not, files still needed, errors and warnings, and what it does.
@@ -354,6 +375,8 @@ function drawView(s) {
   const want = s.running.includes("monitor") ? "map" : s.sim.state === "done" ? `sim${s.sim.site}${s.sim.report.minutes}`
              : s.sim.state === "running" ? "simrun" : s.sim.state === "failed" ? "simfail" : "empty";
   if (want === viewKind) return;
+  // On a narrow screen the map or result is below the controls: bring it into view when one appears.
+  if (viewKind && want !== "empty" && matchMedia("(max-width: 980px)").matches) v.scrollIntoView({behavior: "smooth"});
   viewKind = want;
   if (want === "map") {
     // The monitor needs a moment to start: load it after 2 s, and again if it was not up yet.

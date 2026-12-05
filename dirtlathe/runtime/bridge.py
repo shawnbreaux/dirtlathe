@@ -221,6 +221,6 @@ def bridge_state(ms: MachineSim, adapter: Adapter, clock: Clock, t: float) -> di
                     round(ms.y, 3), round(ms.heading, 4), False, round(ms.progress, 4), safety, errors,
                     ts=clock.ts(t))
     st["driving"] = bool(ms.order is not None and not ms.waiting and safety == "ok")
-    if ms.stop_latency_s:
-        st["stopLatencyS"] = round(max(ms.stop_latency_s), 4)
+    if ms.stop_latency_s is not None:
+        st["stopLatencyS"] = round(ms.stop_latency_s, 4)
     return st

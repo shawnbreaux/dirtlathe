@@ -54,7 +54,7 @@ class Frames:
         finish = [z for z in model.zones.values() if z.get("role") == "finish" and z.get("tolerance")]
         self.tol = float(finish[0]["tolerance"].to(self.g.unit)) if finish else 0.1
         self.site_info = {
-            "site": model.site["name"], "unit": self.g.unit, "tol": self.tol,
+            "site": model.site["name"], "unit": self.g.unit, "unit_m": self.g.u, "tol": self.tol,
             "origin": [self.g.x0, self.g.y0], "cell": self.g.cell * self.step,
             "shape": [int(np.ceil(self.g.ny / self.step)), int(np.ceil(self.g.nx / self.step))],
             "zones": {n: {"role": z.get("role"), "polygon": z["area"]["polygon"]}

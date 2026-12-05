@@ -67,7 +67,7 @@ class MachineSim:
         self.last_hb = time.time()
         self.gnss_bad = False
         self.seq = 0
-        self.stop_latency_s: list[float] = []
+        self.stop_latency_s: float | None = None   # the worst e-stop latency seen (simulated sites stamp presses)
         # The ids of the orders this machine has taken. An order is never run twice: a message delivered again
         # (MQTT delivers "at least once") or a controller repeating itself must not send the machine over the
         # same ground a second time.
@@ -191,7 +191,8 @@ class MachineSim:
                 if on_estop is not None:
                     on_estop()
                 if "wall" in msg:                         # simulated sites stamp the press for latency
-                    self.stop_latency_s.append(time.time() - float(msg["wall"]))
+                    late = time.time() - float(msg["wall"])
+                    self.stop_latency_s = max(late, self.stop_latency_s or 0.0)
 
     def safety_state(self) -> tuple[str, list]:
         """The machine's safety state and the reasons for it: ("ok" | "degraded" | "stopped", errors).
@@ -325,8 +326,8 @@ def _state(ms: MachineSim, clock: Clock, t: float) -> dict:
     safety, errors = ms.safety_state()
     st = wire.state(ms.site, ms.name, ms.seq, ms.order["orderId"] if ms.order else None, round(ms.x, 3),
                     round(ms.y, 3), round(ms.heading, 4), False, round(ms.progress, 4), safety, errors, ts=clock.ts(t))
-    if ms.stop_latency_s:
-        st["stopLatencyS"] = round(max(ms.stop_latency_s), 4)
+    if ms.stop_latency_s is not None:
+        st["stopLatencyS"] = round(ms.stop_latency_s, 4)
     if ms.max_tilt is not None:
         st["maxTiltDeg"] = round(math.degrees(ms.max_tilt), 2)
         st["stuckEvents"] = ms.stuck
