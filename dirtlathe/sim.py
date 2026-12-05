@@ -33,7 +33,7 @@ from numpy.typing import NDArray
 
 from . import fill, line, stages, wire
 from .checker import OP_CAP, Model
-from .evaluate import Context, evaluate
+from .evaluate import Context, evaluate, percentile
 from .grid import SiteGrid, polygon_mask  # noqa: F401  (polygon_mask re-exported)
 from .materials import find
 from .rng import CounterRNG
@@ -325,15 +325,19 @@ class Sim(Context):
     def reached(self, task: str) -> bool:
         """Whether a strip or pipe task's cells are at its target (see stages.py): a cut or trench when 95 % of
         them are no more than 1.5 x the tolerance above it, a placing task when 95 % are no more than that under it.
-        The tolerance is the zone's, or 0.1 ft for a pipe's trench."""
+        The tolerance is the zone's, or 0.1 ft for a pipe's trench. Cells the survey has no height for (a hole in a
+        scan) are left out; a task none of whose cells were measured is not reached."""
         cells, height = self.own_cells[task]
         t = self.m.tasks[task]
         tol = 1.5 * (self.tolerance(t["zone"]) if t.get("zone") else 0.1 * FT)
         r = (self.checked_surface() - height)[cells] * self.u
-        if r.size == 0:
+        if r.size == 0:                      # the task has no cells of its own: nothing to wait for
             return True
-        return bool(np.percentile(r, 95) <= tol + 1e-12 if t["op"] in ("cut", "trench")
-                    else np.percentile(r, 5) >= -tol - 1e-12)
+        r = r[np.isfinite(r)]
+        if r.size == 0:                      # not one of its cells measured: unknown, so not yet
+            return False
+        return bool(percentile(r, 95) <= tol + 1e-12 if t["op"] in ("cut", "trench")
+                    else percentile(r, 5) >= -tol - 1e-12)
 
     def task_mask(self, name: str) -> Mask:
         """The cells a task works: its own (a strip or pipe task), or its zone's, or none."""
@@ -416,7 +420,10 @@ class Sim(Context):
             self.log(f"{probe}: first survey, {self.nx}x{self.ny} cells at {self.cell:g} {self.unit}")
             return
         touched = self.touched_dep | self.touched_comp | self.touched_other
-        self.last_dev = float(np.percentile(np.abs(self.meas - self.pred)[touched], 95)) if touched.any() else 0.0
+        # How far the ground has strayed from the prediction where work was done, leaving out unmeasured cells.
+        dev = np.abs(self.meas - self.pred)[touched]
+        dev = dev[np.isfinite(dev)]
+        self.last_dev = percentile(dev, 95) if dev.size else 0.0
         if any(evaluate(r["when"], self) for r in self.m.replans.values()):
             self.replan()
         for a in (self.touched_dep, self.touched_comp, self.touched_other):
@@ -470,6 +477,9 @@ class Sim(Context):
         for name, r in self.m.rules.items():
             on = bool(evaluate(r["when"], self))
             act = r["do"]
+            # Messages to machines go out only when a rule changes state (becomes active, or clears): a rule that
+            # stays active for an hour sends one stop, not one per planning step. What the planner itself must not
+            # do while the rule holds is in `eff`, rebuilt every step.
             if on != self.active_rules[name]:
                 self.active_rules[name] = on
                 self.rule_log.append((self.t, name, on))
@@ -482,14 +492,17 @@ class Sim(Context):
             if not on:
                 continue
             tgt = act.get("target") or {}
+            # Several rules can be active at once; their effects add up, and the strictest wins: stop over hold
+            # over pause, and of two speed limits the lower.
             if act["verb"] == "stop":
                 eff["stop"] = True
             elif act["verb"] == "hold" or (act["verb"] == "pause" and tgt.get("all")):
                 eff["hold"] = True
             elif act["verb"] == "pause":
                 eff["paused"].update([tgt["task"]] if tgt.get("task") else tgt.get("names", []))
-            elif act["verb"] == "slow":
-                eff["slow"] = act.get("speed")
+            elif act["verb"] == "slow" and act.get("speed") is not None and (
+                    eff["slow"] is None or act["speed"].si < eff["slow"].si):
+                eff["slow"] = act["speed"]
         return eff
 
     def targets(self, tgt: dict | None) -> list[str]:

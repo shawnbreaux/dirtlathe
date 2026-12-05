@@ -27,7 +27,7 @@ import re
 import numpy as np
 
 from . import landxml_data
-from .landxml import rasterize, read_project, read_tin, tin_boundary
+from .landxml import _area, rasterize, read_project, read_tin, tin_boundary
 from .materials import INCH, factors_from_landxml, find
 from .units import Quantity
 
@@ -90,12 +90,6 @@ def simplify(poly: list[tuple[float, float]], tol: float) -> list[tuple[float, f
     keep = dp(ring[:far + 1]) + [far + i for i in dp(ring[far:])][1:]
     out = [(float(ring[i, 0]), float(ring[i, 1])) for i in keep[:-1]]
     return out if len(out) >= 3 else poly
-
-
-def _area(p: np.ndarray) -> float:
-    """The area enclosed by a ring of points (the shoelace formula)."""
-    x, y = p[:, 0], p[:, 1]
-    return abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))) / 2
 
 
 def _fmt(v: float) -> str:

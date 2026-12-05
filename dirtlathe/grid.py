@@ -23,7 +23,13 @@ Mask = NDArray[np.bool_]
 
 
 def cell_eval(node: Any, actual: Grid, design: Grid, u: float) -> Any:
-    """Evaluate an `area where` condition per cell (names: residual, design, actual), SI units."""
+    """Evaluate an `area where` condition per cell (names: residual, design, actual), SI units.
+
+    The same tree the evaluator reads for `until` conditions, but every value here is a whole grid: `residual >
+    0.5 ft` becomes one comparison of two arrays, giving True or False for every cell at once (numpy evaluates the
+    operators element by element). Grids are in site units, so they are scaled by `u` (metres per unit) to compare
+    with quantities, which are in SI.
+    """
     if isinstance(node, ast_.Ident):
         return {"residual": actual - design, "design": design, "actual": actual}[node.name] * u
     if isinstance(node, ast_.Num):
@@ -31,9 +37,11 @@ def cell_eval(node: Any, actual: Grid, design: Grid, u: float) -> Any:
     if isinstance(node, ast_.Qty):
         return node.q.si
     if isinstance(node, ast_.Not):
-        return ~cell_eval(node.expr, actual, design, u)
+        return ~cell_eval(node.expr, actual, design, u)       # `~` is "not" for a boolean array (`not` is not)
     if isinstance(node, ast_.BinOp):
         a, b = cell_eval(node.left, actual, design, u), cell_eval(node.right, actual, design, u)
+        # `&` and `|`, not `and`/`or`: Python's `and` asks "is this whole array true?", which numpy refuses to
+        # answer. The bitwise operators combine two boolean arrays cell by cell.
         ops: dict[str, Callable[[], Any]] = {
             "and": lambda: a & b, "or": lambda: a | b, "<": lambda: a < b, "<=": lambda: a <= b,
             ">": lambda: a > b, ">=": lambda: a >= b, "+": lambda: a + b, "-": lambda: a - b,
@@ -55,6 +63,8 @@ def points_in_polygon(poly: list, x: Grid, y: Grid) -> Mask:
         (x1, y1), (x2, y2) = poly[k], poly[(k + 1) % len(poly)]
         # Count the polygon edges that a ray from the point toward +x crosses: an odd count means inside.
         crosses = (y1 > y) != (y2 > y)
+        # A horizontal edge divides by zero here, but it never `crosses` (both ends on one side), so its nonsense
+        # intersection is masked out by the `&` below; the errstate only silences numpy's warning about it.
         with np.errstate(divide="ignore", invalid="ignore"):
             xint = (x2 - x1) * (y - y1) / (y2 - y1) + x1
         inside ^= crosses & (x < xint)
@@ -124,7 +134,7 @@ class SiteGrid:
         mk = self.masks.get(name)
         if mk is not None:
             return mk
-        if name in self.m.stockpiles:
+        if name in self.m.stockpiles:          # spoil sent to a stockpile lands outside the grid: no cells here
             return np.zeros(self.shape, bool)
         return np.asarray(cell_eval(self.m.zones[name]["area"]["where"], actual, design, self.u), bool)
 

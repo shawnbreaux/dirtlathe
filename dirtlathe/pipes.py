@@ -120,6 +120,8 @@ def cells(p: Pipe, xs: np.ndarray, ys: np.ndarray, u: float) -> tuple[np.ndarray
     """The trench's cells on the grid (cell centres `xs`, `ys` in site units, `u` metres per site unit), and the
     pipe's invert at each, in site units: interpolated along the line from one end to the other."""
     gx, gy = np.meshgrid(xs, ys)
+    # Project every cell centre onto the pipe's line: `s` is how far along the line it falls, `off` how far to the
+    # side. The trench is the cells within half its width of the line, between the line's two ends.
     s, off = line.project(p.along, gx.ravel(), gy.ravel())
     total = line.length(p.along)
     mk = ((np.abs(off) <= p.width / u / 2) & (s >= 0) & (s <= total)).reshape(gx.shape)
@@ -151,18 +153,26 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
         cell_area = float(abs((xs[1] - xs[0]) * (ys[1] - ys[0]))) if len(xs) > 1 and len(ys) > 1 else 1.0
         drawn = float(mk.sum() * cell_area) / max(line.length(p.along), 1e-9) * u
         equiv = p.equiv * p.width / drawn
+        # A height grid cannot hold a round pipe, so the pipe is counted as a flat slab of the same volume: `equiv`
+        # is how thick that slab is over the trench as drawn. Each step's target height below adds slabs this way.
         top = np.where(mk, base, np.nan)
+        # Cover is ground over the pipe's crown; less than none means the pipe would stick out of the ground.
         cover = float(np.nanmin(top[mk] - (inv[mk] + p.od / u)))
         if cover < 0:
             log(f"pipe '{name}': its crown is {-cover:.2f} {unit} above the ground it is buried in; check its inverts")
-        deep = float(np.nanmax(top[mk] - (inv[mk] - p.bed / u))) * u
+        deep = float(np.nanmax(top[mk] - (inv[mk] - p.bed / u))) * u   # deepest dig, ground to trench bottom, m
         mid = np.mean(np.array(p.along), axis=0)
+        # Spoil goes where the program says, or else to the nearest soil stockpile: never onto the trench edge, where
+        # its weight pushes the trench wall in.
         spoil = p.spoil or sorted((n for n, sp in model.stockpiles.items()
                                    if (m := find(sp.get("material") or "site soil")) and m.kind == "soil"
                                    and not m.unsuitable and n in stock_xy),
                                   key=lambda n: math.hypot(stock_xy[n][0] - mid[0], stock_xy[n][1] - mid[1]))
         before = [n for n, t in model.tasks.items() if touches(t, mk)]
-        f_emb = below(p.od, p.embed)
+        f_emb = below(p.od, p.embed)       # the share of the pipe that is under the top of the embedment
+        # The five steps and each one's target height (site units, per cell): the trench bottom (bedding depth under
+        # the invert), the invert (top of the bedding), the invert plus the pipe as a slab, the embedment's top (its
+        # stone plus the part of the pipe it surrounds, so the pipe is not counted twice), and finally grade.
         stages = (("trench", "trench", None, inv - p.bed / u, f"Dig the trench for pipe {name} "
                    f"({p.width / u:.1f} {unit} wide) to {p.bed / INCH:.0f} in under the invert; spoil to "
                    f"{', '.join(spoil) or 'nowhere: no soil stockpile'}, not the trench edge."),
@@ -189,10 +199,13 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
                                  "after": [{"task": n, "when": "done"} for n in ([prev] if prev else before)],
                                  "until": condition(f"reached({tn})")}
             if op == "trench":
+                # Dug along the line, in bites no deeper than an excavator takes in one pass.
                 t.update(along=p.along, max_cut=Quantity(TRENCH_CUT / u, unit), spoil=spoil)
             else:
                 assert mat is not None
                 prior = tasks[-1][2]
+                # How much this step adds: its target over the last step's, at the deepest point. A step that adds
+                # nothing still gets a sliver (1 mm), so the task exists and is seen to be done.
                 rise = float(np.nanmax(np.where(mk, height - prior, np.nan)))
                 t.update(material=mat.key, thickness=Quantity(max(rise, 1e-3), unit),
                          source=[] if mat.supplied else [n for n, sp in model.stockpiles.items()

@@ -11,6 +11,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dirtlathe</title>
+<!-- A phone can add the page to its home screen and open it full screen, like an app (see dirtlathe/remote.py). -->
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<meta name="theme-color" content="#191919">
 <style>
 :root {
   --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e2e2de; --text-primary: #191919; --text-secondary: #666666;
@@ -94,9 +98,16 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
          display: none; max-width: 80vw; z-index: 5; }
 .empty { margin: auto; text-align: center; color: var(--text-secondary); padding: 40px; }
 .empty b { display: block; color: var(--text-primary); font-size: 18px; margin-bottom: 6px; }
+/* Shown whenever the page cannot reach the site computer: the buttons here, the e-stop included, then do nothing. */
+#offline { display: none; background: var(--critical); color: #fff; font-weight: 650; padding: 10px 18px;
+           position: sticky; top: 0; z-index: 6; }
+#qr svg { width: 220px; height: 220px; background: #fff; border-radius: 8px; }
+#devices li { margin: 6px 0; }
 </style>
 </head>
 <body>
+<div id="offline" role="alert">Not connected to the site computer. Nothing pressed here reaches the machines,
+  the E-STOP included: use a machine's own stop.</div>
 <header>
   <h1>dirtlathe</h1>
   <select id="sites" aria-label="Site"></select>
@@ -182,6 +193,16 @@ th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line
         <span class="grow"></span>
         <button id="deliver">Book it</button>
       </div>
+    </div>
+
+    <div class="card" id="phoneCard" style="display:none">
+      <h2>Phones and other devices</h2>
+      <p class="muted" style="margin:0 0 8px">Paired devices open this page at <b id="remoteUrl"></b>. The first time,
+        the browser warns that the connection is not private: check that the fingerprint it shows is
+        <span id="fp" style="word-break:break-all"></span>, then continue.</p>
+      <div class="row"><button id="pair">Pair a phone</button></div>
+      <div id="qr" class="muted"></div>
+      <ul id="devices" class="msgs"></ul>
     </div>
 
     <div class="card">
@@ -324,6 +345,32 @@ $("deliver").onclick = () => {
   $("vol").value = "";
 };
 
+// -- phones and other devices -----------------------------------------------------------------------------------
+// Only someone at the site computer can hand out a pairing code; a paired phone sees the list and may remove any
+// device (a lost phone can be cut off from another one).
+$("pair").onclick = async () => {
+  try {
+    const r = await post("/api/pair-code", {});
+    $("qr").innerHTML = (r.svg || "") + `<p>Scan with the phone's camera within ${r.minutes} minutes, or open this ` +
+      `link on it:<br><span style="word-break:break-all">${esc(r.link)}</span></p>`;
+  } catch (e) { toast(e.message, 7000); }
+};
+function drawDevices(s) {
+  $("phoneCard").style.display = s.remote ? "" : "none";
+  if (!s.remote) return;
+  $("remoteUrl").textContent = s.remote.url + "/"; $("fp").textContent = s.remote.fingerprint;
+  $("pair").parentElement.style.display = s.you === "here" ? "" : "none";
+  const when = (t) => t ? new Date(t * 1000).toLocaleString() : "–";
+  const h = s.remote.devices.map((d) => `<li>${esc(d.name)}${d.id === s.you ? " <b>(this one)</b>" : ""}<br>` +
+    `<span class="muted">paired ${when(d.paired)}, last seen ${when(d.seen)}</span> ` +
+    `<button data-id="${esc(d.id)}">Remove</button></li>`).join("") || "<li>No device paired yet.</li>";
+  if ($("devices").innerHTML !== h) {
+    $("devices").innerHTML = h;
+    $("devices").querySelectorAll("button").forEach((b) => (b.onclick = () =>
+      act("/api/unpair", {id: b.dataset.id}, "Device removed: it can no longer open this page")));
+  }
+}
+
 // -- drawing the state -------------------------------------------------------------------------------------------
 // Set a status pill in the header: its colour class and its word.
 function chip(id, cls, text) { $(id).className = `chip ${cls}`; $(id).lastElementChild.textContent = text; }
@@ -381,7 +428,8 @@ function drawView(s) {
   if (want === "map") {
     // The monitor needs a moment to start: load it after 2 s, and again if it was not up yet.
     v.innerHTML = `<div class="empty"><b>Starting the live map…</b></div>`;
-    setTimeout(() => { if (viewKind === "map") v.innerHTML = `<iframe title="Live site map" src="http://127.0.0.1:${s.monitor_port}/"></iframe>`; }, 2500);
+    // Through this page's own server (/map/), so a phone sees it with the same sign-in, over the same connection.
+    setTimeout(() => { if (viewKind === "map") v.innerHTML = `<iframe title="Live site map" src="/map/"></iframe>`; }, 2500);
   } else if (want.startsWith("sim") && s.sim.state === "done") {
     v.innerHTML = `<div id="result">${drawResult(s.sim)}</div>`;
   } else if (want === "simrun") {
@@ -396,8 +444,14 @@ function drawView(s) {
 // Ask the page server for the current state and the log lines since the last ask, and redraw from it.
 async function refresh() {
   let s;
-  try { s = await (await fetch(`/api/state?after=${logAfter}`)).json(); }
-  catch (e) { chip("runChip", "bad", "page server stopped"); return; }
+  try {
+    const r = await fetch(`/api/state?after=${logAfter}`);
+    if (r.status === 403) return location.reload();          // unpaired meanwhile: show the "not paired" page
+    s = await r.json();
+  } catch (e) {
+    $("offline").style.display = "block"; chip("runChip", "bad", "not connected"); return;
+  }
+  $("offline").style.display = "none";
   S = s;
   const sel = $("sites"), cur = s.site ? s.site.name : "";
   const opts = s.sites.map((x) => `<option value="${esc(x.name)}"${x.name === cur ? " selected" : ""}>${esc(x.name)}${x.ok ? "" : " (not ready)"}</option>`).join("");
@@ -433,6 +487,7 @@ async function refresh() {
     logAfter = s.log[s.log.length - 1][0];
     if (atEnd) box.scrollTop = box.scrollHeight;
   }
+  drawDevices(s);
   drawView(s);
 }
 refresh();

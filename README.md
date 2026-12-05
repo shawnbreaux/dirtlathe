@@ -124,6 +124,23 @@ Each site is kept in its own folder under `~/dirtlathe-sites`. The page answers 
 itself: another web site open in the browser cannot press its buttons. Its e-stop is the same software stop as
 `dirtlathe estop` and does not replace the hard-wired stop on each machine.
 
+### On a phone
+
+```bash
+dirtlathe ui --remote          # also serves the page over HTTPS on the site network (port 8443)
+```
+
+The same page then opens on any phone, tablet or computer on the site's network, in its ordinary browser; nothing
+is installed, and the phone can add the page to its home screen like an app. A device is let in by **pairing**:
+press *Pair a phone* on the site computer's page (or use the code printed when `dirtlathe ui` starts) and scan the
+QR code with the phone's camera. No password is typed. Each paired device is listed with when it was last seen
+and can be removed from the page, which cuts it off at once. The connection is encrypted; the first time, the phone
+warns that the certificate is not from a public authority, and the page shows the fingerprint to compare. With
+[Tailscale](https://tailscale.com/), `--address` and `--cert`/`--key` from `tailscale cert` give a certificate the
+phone already trusts and reach the site from anywhere. If the phone loses the site computer, a red bar says so: from
+then on nothing pressed on the phone reaches the machines, the e-stop included. See
+[docs/RUNTIME.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/RUNTIME.md#phones-and-other-devices).
+
 ## What the simulation shows
 
 `examples/study.py` runs the example program with 50 seeds per mode. The simulated soil swells and
@@ -572,13 +589,13 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/photo.py` | An aerial photo under the map: PNG or JPEG with a world file, or a GeoTIFF |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 491 tests: pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 505 tests: the console on a phone over HTTPS, paired by QR code (in a real browser too), pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 491 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 505 tests, about 8 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe

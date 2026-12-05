@@ -61,11 +61,15 @@ def counted(model: Model, stockpile: str, value_si: float, measure: str = "bank"
     assert m is not None
     stone = m.kind in ("aggregate", "riprap")
     if measure == "loose":
+        # Loose soil shrinks back by its swell (1.25 loose = 1 bank); loose stone settles by `keep` when rolled.
         return value_si * m.keep if stone else value_si / swell
     if measure != "mass":
         return value_si
     d = sp.get("density")
     if stone:
+        # Tons to placed volume divides by the stone's density as placed (rolled, in the layer). The catalogue has
+        # that and the density as delivered; a quarry's own delivered figure scales the placed one in proportion,
+        # because the same stone compacts by the same ratio whoever weighed it.
         placed = (d.si * m.in_place / m.density) if d is not None and m.density else m.in_place
         return value_si / placed
     if d is None:
@@ -91,9 +95,9 @@ def fits(model: Model, task: dict[str, Any], stockpile: str) -> bool:
     only soil fit to be under one. Topsoil, stone and riprap are never earth fill unless the zone asks for them.
     """
     m = find(model.stockpiles[stockpile].get("material") or "site soil")
-    if m is None or m.unsuitable:
+    if m is None or m.unsuitable:            # muck, organic soil: dug out and wasted, never loaded as fill
         return False
-    if task.get("op") == "place":
+    if task.get("op") == "place":            # a layer: exactly its own material, never a look-alike
         return m.key == task.get("material")
     z = model.zones.get(task.get("zone") or "", {})
     if z.get("fill_with"):
@@ -108,6 +112,7 @@ def sources(task: dict[str, Any], stock_xy: dict[str, tuple[float, float]],
     task's zone) first.
     """
     named = [s for s in task.get("source") or [] if s in stock_xy]
+    # A task that names its sources gets those and only those, even if none is left: the program chose them.
     if named or task.get("source"):
         return named
     return sorted((s for s in stock_xy if ok(s)),
@@ -115,7 +120,10 @@ def sources(task: dict[str, Any], stock_xy: dict[str, tuple[float, float]],
 
 
 def _condition(text: str) -> Any:
-    """A condition, parsed as if it had been written after `until` in the program."""
+    """A condition, parsed as if it had been written after `until` in the program.
+
+    Implied tasks get their conditions from text through the real parser, rather than by building tree nodes by
+    hand: the parser is the one place that knows the syntax, so the two can never drift apart."""
     stmt = parse(f"dirtlathe 0.0.1\ntask t {{ until {text} }}").decls[0].get("until")
     assert stmt is not None
     return stmt.args[0]
@@ -130,7 +138,12 @@ def _free(model: Model, name: str) -> str:
 
 
 def _order(tasks: dict[str, dict[str, Any]]) -> list[str]:
-    """The tasks, each after every task it waits to see done. Tasks that wait on each other keep their place."""
+    """The tasks, each after every task it waits to see done. Tasks that wait on each other keep their place.
+
+    A depth-first topological sort: before placing a task, place everything it waits for. `seen` is marked on the
+    way in, so a cycle (which the checker reports) ends the recursion instead of looping. Only "done" dependencies
+    order tasks; "start" ones allow the two to run side by side.
+    """
     out: list[str] = []
     seen: set[str] = set()
 
@@ -150,7 +163,11 @@ def _order(tasks: dict[str, dict[str, Any]]) -> list[str]:
 
 
 def _waits_for(tasks: dict[str, dict[str, Any]], a: str, b: str) -> bool:
-    """Whether task `a` waits, directly or through other tasks, for task `b`."""
+    """Whether task `a` waits, directly or through other tasks, for task `b`.
+
+    Callers ask this before adding "b waits for a": if `a` already waits for `b`, the new edge would close a loop
+    and both tasks would wait for ever. An explicit stack, not recursion, so a long chain cannot hit Python's limit.
+    """
     todo, seen = [a], set()
     while todo:
         n = todo.pop()
@@ -180,6 +197,8 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
     is filled once.
     """
     tasks = model.tasks
+    # Cells some fill task already places earth in. A zone inside another (a pad inside a finish zone) must get one
+    # fill task, not two that each think the whole low ground is theirs.
     covered = np.zeros(design.shape, bool)
     for t in tasks.values():
         if t.get("op") in FILLS and masks.get(t.get("zone", "")) is not None:
@@ -193,6 +212,8 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
         if mk is None or any(t.get("zone") == zn and t.get("op") in FILLS for t in tasks.values()):
             continue
         tol = model.zones[zn].get("tolerance") or Quantity(0.1, "ft")
+        # "Low": in this zone, not already covered, not where machines may not go, and deeper under design than
+        # both the tolerance and one finishing pass (shallower than that, a finishing pass raises it anyway).
         low = mk & ~covered & ~excl & (design - ground > max(tol.si, step_m))
         volume = float((design - ground)[low].sum() * cell_m2)
         if volume < MIN_FILL_M3:
@@ -206,6 +227,9 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
             log(f"{what}: no machine of the fleet can spread")
             continue
         name = _free(model, f"fill_{zn}")
+        # The program's tasks that work this ground: cuts and fills by their zone, and cuts by where their spoil
+        # goes. The new fill goes after those that place earth here (`first`), and the finishing and rolling of
+        # this ground go after it.
         near = [n for n, t in tasks.items() if any(
             (other := masks.get(z)) is not None and (other & mk).any()
             for z in ([t.get("zone")] if t.get("op") in (*FILLS, "finish", "compact") else t.get("spoil") or []))]
@@ -219,6 +243,8 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
                 t["after"] = [*t.get("after", []), {"task": name, "when": "done"}]
                 t["top_up"] = not t.get("source")
             elif t["op"] == "compact":           # rolling is not done before the fill it rolls
+                # Added as "done(fill) and <its own condition>" rather than as a dependency: rolling should start
+                # with the first lift, not wait for the last one. Pos(0, 0) marks a node no source line wrote.
                 pos = A.Pos(0, 0)
                 t["until"] = A.BinOp("and", A.Call("done", [A.Ident(name, pos)], pos), t["until"], pos)
         covered |= mk

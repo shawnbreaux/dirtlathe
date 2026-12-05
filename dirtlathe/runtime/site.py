@@ -56,23 +56,27 @@ def launch(path: str, broker: str, speed: float, faults_path: str | None, model,
         bus = Bus(broker, f"dirtlathe-site-launcher-{site}").start(
             [f"dirtlathe/v0/{site}/status", f"sim/{site}/world/truth"])
         t_end = time.time() + timeout_min * 60 / speed
+        # Watch the controller's status and the world's truth until the job ends. The timeout is in site minutes,
+        # turned into wall seconds by the speed (a 48-hour job at 600x is under five minutes of waiting).
         while time.time() < t_end:
             for topic, msg in bus.drain(0.5):
                 if topic.endswith("/truth"):
-                    truth = msg
+                    truth = msg                  # keep the latest; the final one comes after `end`
                 elif until_done and msg.get("done"):
-                    time.sleep(1.0)
+                    time.sleep(1.0)              # let the last pass's state reach the world before stopping it
                     bus.pub(f"sim/{site}/end", {"why": "controller reports all tasks done"}, qos=1)
                     t_end = 0
             if world.poll() is not None:
                 break
+        # Every role ends on `sim/<site>/end` by itself (cleanly, closing its connection); only one that does not
+        # within ten seconds is sent SIGTERM.
         bus.pub(f"sim/{site}/end", {"why": "launcher stopping"}, qos=1)
         for p in procs:
             try:
                 p.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 p.send_signal(signal.SIGTERM)
-        for topic, msg in bus.drain(2.0):
+        for topic, msg in bus.drain(2.0):        # the world's final word: the truth with `final: true`
             if topic.endswith("/truth"):
                 truth = msg
         _reap(procs)

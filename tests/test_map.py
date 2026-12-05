@@ -80,7 +80,7 @@ def test_frames_carry_trails_finds_and_stoppages(tmp_path):
     """The dashboard keeps each machine's trail (a point per half cell moved, at most TRAIL) and sends it with a full
     frame; finds and stoppages from the controller's status become events once each, a stopping find not twice."""
     fr = Frames(load(EXAMPLE), EXAMPLES, write_photo(str(tmp_path)))
-    assert fr.site_info["photo"] == {"url": "/photo", "bounds": [-20.0, -20.0, 220.0, 120.0]}
+    assert fr.site_info["photo"] == {"url": "photo", "bounds": [-20.0, -20.0, 220.0, 120.0]}
     for i in range(TRAIL + 50):
         fr.feed("dirtlathe/v0/pad_north/dz1/state",
                 wire.state("pad_north", "dz1", i, None, float(i), 10.0, 0.0, False, 0.0, ts=1796108400 + i))
@@ -128,7 +128,7 @@ def test_the_dashboard_serves_its_photo(tmp_path, mqtt_broker):
         else:
             pytest.fail("the dashboard never answered")
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
-            assert b'"photo":{"url":"/photo"' in r.read()
+            assert b'"photo":{"url":"photo"' in r.read()
     finally:
         from dirtlathe.runtime.bus import Bus
         b = Bus(mqtt_broker, "test-map-end").start([])

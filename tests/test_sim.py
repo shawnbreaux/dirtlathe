@@ -1,11 +1,12 @@
 """Simulator invariants and behaviour. These are properties of the model, not tuned outputs."""
 import gc
 import os
+import shutil
 import tracemalloc
 
 import numpy as np
 import pytest
-from conftest import EXAMPLES
+from conftest import EXAMPLE, EXAMPLES
 
 from dirtlathe.checker import check, has_errors
 from dirtlathe.parser import parse
@@ -168,3 +169,18 @@ def test_rng_reference_values():
     assert [int(v) for v in r._u64(3)] == REFERENCE_U64
     n = CounterRNG(1).normal(0.0, 1.0, 100_000)
     assert abs(n.mean()) < 0.01 and abs(n.std() - 1) < 0.01 and np.abs(n).max() <= 6
+
+
+def test_of_several_speed_limits_in_force_the_lowest_holds(tmp_path):
+    """Three `slow` rules active at once: machines are held to the lowest of their limits (2 mph), whatever order
+    the rules are written in. (The last one read used to win.)"""
+    for f in ("pad_north_design.xml", "pad_north_existing.xml"):
+        shutil.copy(os.path.join(EXAMPLES, f), tmp_path)
+    with open(EXAMPLE, encoding="utf-8") as f:
+        src = f.read()
+    src += "".join(f"rule slow_{n} {{ when age(overhead) >= 0 min; do slow all {v} mph }}\n"
+                   for n, v in (("a", 3), ("b", 2), ("c", 4)))
+    m, diags = check(parse(src))
+    assert not has_errors(diags)
+    s = Sim(m, str(tmp_path), events=Events.none(), log=lambda x: None)
+    assert str(s.apply_rules()["slow"]) == "2 mph"

@@ -35,6 +35,7 @@ never links them.
 | rtl_433 | `dirtlathe sense --rain`: a wireless rain gauge becomes `weather` messages | `.[run]` | GPL-2.0 (rtl_433, MQTT only) | rtl_433 decoding recorded gauges |
 | Mosquitto with TLS | `dirtlathe broker` sets it up; `--broker mqtts://user@host`: encrypted, named clients, per-machine access rules | `.[run]`, openssl | EPL-2.0 / EDL-1.0 | Mosquitto 2.0, and Ubuntu's AppArmor-confined service in CI |
 | MCAP / Lichtblick | `dirtlathe monitor --mcap`: every Wire message in one log file | `.[mcap]` | MIT (Lichtblick MPL-2.0) | mcap's reader |
+| segno, Tailscale | `dirtlathe ui --remote`: the pairing QR code; a certificate phones trust and the site reached from anywhere | `.[remote]` (Tailscale installed on its own) | segno BSD-3; Tailscale client BSD-3 | real TLS pairing from a phone-sized Chromium; Tailscale not run in tests |
 | pyproj | `--crs` / `--source-crs`: real projections and reprojection | `.[crs]` | MIT | UTM ↔ Alabama East |
 | GDAL / rasterio | GeoTIFF surfaces and ground; `export --to geotiff` | `.[raster]` | BSD-3 (GDAL MIT) | write → read back |
 | QGIS | GeoJSON area files; `export --to geojson` | core | GPL (QGIS, files only) | GeoJSON round trip |

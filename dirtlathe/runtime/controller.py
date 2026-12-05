@@ -319,6 +319,9 @@ class Controller(Sim):
                 want = float(q.si) if q is not None else 0.95
                 out[n] = float(np.clip((self.compaction(zone) - 0.85) / max(want - 0.85, 1e-6), 0, 1))
             else:
+                # Earth still to move: how far each cell is beyond the tolerance (above it for a cut, below it for
+                # a fill), summed. Progress is that against the same sum at the first survey after the task began,
+                # so it starts at 0 and reaches 1 when no cell is out of tolerance.
                 left = float(np.clip(r - tol if t["op"] == "cut" else -r - tol, 0, None).sum())
                 first = self.work_at_start.setdefault(n, left)
                 out[n] = float(np.clip(1 - left / first, 0, 1)) if first > 0 else 1.0

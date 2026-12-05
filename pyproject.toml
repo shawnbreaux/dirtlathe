@@ -46,9 +46,10 @@ mavlink = ["pymavlink>=2.4", "paho-mqtt>=2.0"]            # LGPL-3.0, used unmod
 mcap = ["mcap>=1.1"]                                      # MIT
 shp = ["pyshp>=2.3"]                                      # MIT
 serial = ["pyserial>=3.5"]                                # BSD-3-Clause
-all = ["dirtlathe[run,physics,crs,lidar,raster,ifc,mavlink,mcap,shp,serial]"]
+remote = ["segno>=1.6"]                                   # BSD-3-Clause: the pairing QR code
+all = ["dirtlathe[run,physics,crs,lidar,raster,ifc,mavlink,mcap,shp,serial,remote]"]
 test = ["pytest>=7", "pytest-cov>=4", "coverage>=7.10", "hypothesis>=6", "jsonschema>=4", "paho-mqtt>=2.0",
-        "prometheus-client>=0.20", "mcap>=1.1", "pyserial>=3.5"]
+        "prometheus-client>=0.20", "mcap>=1.1", "pyserial>=3.5", "segno>=1.6"]
 dev = ["dirtlathe[test,plot]", "ruff>=0.6", "mypy>=1.10"]
 
 [project.scripts]

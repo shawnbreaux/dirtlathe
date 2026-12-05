@@ -10,6 +10,26 @@ import numpy as np
 from . import ast as A
 
 
+def percentile(a: np.ndarray, q: float) -> float:
+    """The `q`th percentile of a 1-D array of finite numbers, exactly as `np.percentile(a, q)` gives it (numpy's
+    default "linear" method, its interpolation step included), at a fraction of the cost.
+
+    The controller asks for these every planning step, for every zone, so numpy's general machinery (any axis, any
+    method, NaN checks) costs more than the arithmetic. Here: the two values either side of the percentile's
+    position are found with one partial sort (`np.partition`, linear time), and the answer lies between them.
+    """
+    n = a.size
+    h = (n - 1) * (q / 100.0)                 # the percentile's position among the sorted values
+    lo = int(h)
+    if lo >= n - 1:                           # the top (q = 100, or a single value)
+        return float(a.max())
+    p = np.partition(a, (lo, lo + 1))         # p[lo] and p[lo + 1] are now the values a full sort would put there
+    x0, x1 = float(p[lo]), float(p[lo + 1])
+    t, d = h - lo, x1 - x0
+    # numpy interpolates from the nearer end, which keeps the last bit of the result the same; so must we.
+    return x1 - d * (1 - t) if t >= 0.5 else x0 + d * t
+
+
 class Stat:
     """Residual statistics for one zone, built from signed residuals in metres.
 
@@ -30,14 +50,15 @@ class Stat:
     def get(self, attr: str = "p95") -> float:
         """One statistic by name (see the class description), in metres."""
         r = self.r
-        return {
-            "p95": lambda: float(np.percentile(np.abs(r), 95)),
-            "high": lambda: float(np.percentile(r, 95)),
-            "low": lambda: float(np.percentile(r, 5)),
-            "max": lambda: float(r.max()),
-            "min": lambda: float(r.min()),
-            "mean": lambda: float(r.mean()),
-        }[attr]()
+        if attr == "p95":
+            return percentile(np.abs(r), 95)
+        if attr == "high":
+            return percentile(r, 95)
+        if attr == "low":
+            return percentile(r, 5)
+        if attr in ("max", "min", "mean"):
+            return float(getattr(r, attr)())
+        raise KeyError(attr)
 
 
 class Context:
@@ -113,6 +134,8 @@ def evaluate(node, ctx: Context):
         # Function arguments are names (of zones, probes, tasks), already validated by the checker.
         name = lambda i: args[i].name  # noqa: E731
         if f == "residual":
+            # Not a number yet: a Stat, so that `.high`, `.low`, `.max` ... can pick which number. Only the one asked
+            # for is computed (see `Stat.get`); compared directly, it is the .p95 (see `scalar`).
             return Stat(ctx.residual(name(0)))
         if f == "in_tolerance":
             return in_tolerance(ctx, name(0))
@@ -142,6 +165,8 @@ def evaluate(node, ctx: Context):
     if isinstance(node, A.Not):
         return not truth(evaluate(node.expr, ctx))
     if isinstance(node, A.BinOp):
+        # Python's own `and`/`or` stop early: in `done(a) and residual(Z) < x`, the residual of a big zone is not
+        # computed at all while `a` is not done. Conditions are evaluated every planning step, so this matters.
         if node.op == "and":
             return truth(evaluate(node.left, ctx)) and truth(evaluate(node.right, ctx))
         if node.op == "or":

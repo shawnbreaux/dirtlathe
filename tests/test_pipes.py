@@ -222,3 +222,19 @@ def test_the_map_draws_pipes(site):
     f = Frames(load(str(site / "pipe.dirt")), str(site))
     assert f.site_info["pipes"]["p1"] == {"along": [(20.0, 50.0), (140.0, 50.0)], "material": "rcp",
                                          "diameter": round(15 * IN, 4)}
+
+
+def test_a_hole_in_the_scan_does_not_hold_a_task_back(tmp_path):
+    """A trench is reached when its cells are at the trench bottom, even if the scan has no height for some of
+    them (a hole in real lidar data); with no height for any of them, it is not reached yet."""
+    from dirtlathe.sim import Events, Sim
+    for f in ("pad_north_design.xml", "pad_north_existing.xml", "pad_north_full.dirt"):
+        shutil.copy(os.path.join(EXAMPLES, f), tmp_path)
+    s = Sim(load(str(tmp_path / "pad_north_full.dirt")), str(tmp_path), events=Events.none(), log=lambda x: None)
+    cells, bottom = s.own_cells["trench_sd1"]
+    s.meas = np.where(cells, bottom, s.meas)
+    assert s.reached("trench_sd1")
+    s.meas[np.argwhere(cells)[0][0], np.argwhere(cells)[0][1]] = np.nan
+    assert s.reached("trench_sd1")
+    s.meas[cells] = np.nan
+    assert not s.reached("trench_sd1")

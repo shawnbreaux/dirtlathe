@@ -5,6 +5,14 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Added
+- **The console on phones and other devices.** `dirtlathe ui --remote` serves the page over HTTPS on the site
+  network too. Devices are paired by scanning a QR code (no passwords); each is listed and can be removed; the live
+  map is passed through the console; the page can be added to a phone's home screen; a red bar says when the phone
+  cannot reach the site computer. `--cert`/`--key` for a certificate the phones trust (e.g. `tailscale cert`). New
+  module `dirtlathe/remote.py`; QR codes need the optional `segno` (`dirtlathe[remote]`).
+- `dirtlathe explain` also lists the site's soil and topsoil, each zone's layers, the stockpiles and the pipes.
+
 Changed
 - The README opens with a whole site in today's language (`examples/pad_north_full.dirt`): soil and topsoil,
   stockpiles of select fill, #57, crusher run and riprap, a pad built in layers under asphalt by others, a riprap
@@ -12,6 +20,11 @@ Changed
 - **The one-page console works on a phone.** On a narrow screen the page is one column that scrolls, the header
   with the e-stop stays at the top, everything that can be pressed is at least 44 px, and the map or a simulation's
   result is scrolled into view when it appears. Before, most of the controls were hidden behind the map.
+- Faster where it repeats: message timestamps are read 12 times faster (every process reads every message's);
+  percentiles for tolerance checks 3 to 10 times faster, with identical results; the console's page poll no longer
+  checks every site's program each time (0.3 ms against 12 ms with five sites); `dirtlathe check` no longer loads
+  numpy (90 ms against 135). A whole job costs the controller 2.1 s of processor time against 2.6.
+- The code is commented for someone new to it: why each non-obvious step is done, units, and the traps.
 - The live map shows stockpiles in cubic yards on a site measured in feet (it said m³), and a find's size in the
   site's own unit for US survey feet too.
 - `tools/site_soak.py --browser` keeps the live map open in a phone-sized browser for the whole job and reports its
@@ -24,6 +37,12 @@ Fixed
   defined but never applied, so a person near the camera could get a circle of a few centimetres.
 - A machine kept every e-stop latency it measured for as long as it ran; it now keeps only the worst.
 - The console keeps at most 2,000 characters of each line its children print.
+- `render` (conditions written back as text, in `explain` and the manifest) dropped parentheses: `(a or b) and c`
+  came out as `a or b and c`, which means something else. It now writes every one the grouping needs, tested on
+  thousands of random conditions against the parser.
+- Two `slow` rules in force at once held machines to the last one read, not the lower speed.
+- A strip or pipe task was never done if one of its cells had no height in the survey (a hole in a lidar scan);
+  unmeasured cells are now left out, as they are in zone statistics.
 - The simulated world scored the true ground against the design, not against what the site's work finishes at:
   a pad under asphalt laid by others scored 0 % in tolerance when it was 98.6 %. Found by a site soak.
 - The controller's final report repeated every line it had printed, for the whole run; it now repeats the last

@@ -8,6 +8,7 @@ Grammar (EBNF; see SPEC.md for the full reference):
     KIND       = "site" | "probe" | "machine" | "zone" | "stockpile"
                | "pipe" | "task" | "rule" | "replan" ;
     stmt       = KEY ( expr                     (* for KEY in when, until *)
+                     | "where" expr             (* for KEY = area: a zone defined by a condition *)
                      | { atom } ) ;
     atom       = quantity | NUMBER | STRING | IDENT | list | point | "->" atom ;
     quantity   = [ "±" ] NUMBER UNIT ;
@@ -147,6 +148,7 @@ class Parser:
         self.expect_sym("{")
         stmts: list[A.Stmt] = []
         while True:
+            # Blank lines and stray `;` between statements are allowed, so a block can be laid out freely.
             while self.tok.kind == "NL" or self.is_sym(";"):
                 self.i += 1
             if self.is_sym("}"):
@@ -226,6 +228,8 @@ class Parser:
         t = self.tok
         if t.kind == "NUM":
             return self.number()
+        # A minus directly before a number is part of the number (a negative coordinate or offset). In a statement
+        # there is no arithmetic, so it cannot mean "subtract".
         if self.is_sym("-") and self.peek().kind == "NUM":
             self.advance()
             return self.number(neg=True)

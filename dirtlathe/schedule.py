@@ -328,6 +328,10 @@ def _weighted(sch: Schedule) -> float:
 def xer(sch: Schedule) -> str:
     """Primavera P6 XER: one project, a 24-hour calendar, a WBS node for the tasks and one for the stoppages, the
     activities and their links. Physical percent complete."""
+    # How an XER file is laid out, for whoever touches this next: a header line, then tables. Each table is a
+    # `%T name` line, a `%F` line naming its fields, and a `%R` line per row, all tab-separated; `%E` ends the file.
+    # Primavera imports by table and field name, so the order of the tables matters (a row may only refer to rows
+    # of tables above it) and the field lists must be exactly these names. Lines end in CRLF: P6 is Windows software.
     d = lambda t: _local(t, "%Y-%m-%d %H:%M") if t is not None else ""                # noqa: E731
     hours = lambda s: f"{max(0.0, s) / 3600:.2f}"                                      # noqa: E731
     lines = ["\t".join(["ERMHDR", "19.12", _local(sch.data_date, "%Y-%m-%d"), "Project", "dirtlathe", "dirtlathe",
@@ -340,6 +344,8 @@ def xer(sch: Schedule) -> str:
         for r in rows:
             lines.append("%R\t" + "\t".join(str(v).replace("\t", " ").replace("\n", " ") for v in r))
 
+    # One calendar of 24 hours a day, 7 days a week: the machines work round the clock, and the dates are already
+    # the forecast's, so P6 must not stretch them over working hours. (The nested brackets are P6's own notation.)
     cal = "(0||CalendarData()(  (0||DaysOfWeek()(" + "".join(
         f"  (0||{k}()(  (0||0(s|00:00|f|00:00)())))" for k in range(1, 8)) + "))  (0||Exceptions()())))"
     table("CURRTYPE", ["curr_id", "decimal_digit_cnt", "curr_symbol", "decimal_symbol", "digit_group_symbol",
@@ -369,6 +375,7 @@ def xer(sch: Schedule) -> str:
     preds: list[list[Any]] = []
     for r in _rows(sch):
         dur = max(0.0, r["finish"] - r["start"])
+        # Remaining duration follows physical percent complete ("CP_Phys"): measured ground, not elapsed time.
         left = 0.0 if r["actual_finish"] else dur * (1 - r["percent"] / 100)
         rows.append([r["uid"], 1, 2 if r["kind"] == "task" else 3, 1, f"{r['percent']:.1f}", "CP_Phys", "TT_Task",
                      "DT_FixedDUR2", status[r["status"]],
@@ -378,6 +385,7 @@ def xer(sch: Schedule) -> str:
                      d(r["baseline_start"] or r["start"]), d(r["baseline_finish"] or r["finish"]),
                      d(sch.data_date if not r["actual_finish"] and r["actual_start"] else None),
                      d(r["finish"] if not r["actual_finish"] and r["actual_start"] else None)])
+        # A program's `after T done` is finish-to-start (PR_FS); `after T start` is start-to-start (PR_SS).
         for puid, kind in r["preds"]:
             preds.append([len(preds) + 1, r["uid"], puid, 1, 1, "PR_FS" if kind == "FS" else "PR_SS", "0"])
     table("TASK", ["task_id", "proj_id", "wbs_id", "clndr_id", "phys_complete_pct", "complete_pct_type",

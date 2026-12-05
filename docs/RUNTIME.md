@@ -241,6 +241,46 @@ on Ubuntu's packaged, AppArmor-confined Mosquitto service after `sudo sh broker/
 reads only its own orders, an order it tries to publish is not delivered, and a wrong password is refused; on
 the packaged service a pressed e-stop is still there after a restart.
 
+## Phones and other devices
+
+`dirtlathe ui --remote [PORT]` serves the one-page console to the site network as well as to this computer, over
+HTTPS (default port 8443). It is the same page: import, check, simulate, run, the live map, e-stop, fill deliveries,
+schedule files. Nothing is installed on a phone; its browser opens the page and can add it to the home screen.
+
+**Pairing.** Only a paired device is let in. On the site computer's page, *Pair a phone* shows a QR code (and
+`dirtlathe ui` prints one when it starts, for a site computer with no screen); the phone's camera opens the link,
+and the phone is signed in. A code works once and for ten minutes. Only someone at the site computer can hand out
+codes. Each device keeps its own session for a year of not being used; the page lists every paired device and can
+remove any of them, which ends its session at once. Sessions are stored as hashes in `<work folder>/.remote/
+devices.json`, readable by this user only.
+
+**Encryption.** The certificate is made the first time and kept in `<work folder>/.remote/`, for the address phones
+use (`--address`, or this computer's address on the site network). No public authority vouches for it, so the first
+time a phone's browser warns; compare the fingerprint it shows with the one `dirtlathe ui` prints and the page
+shows, then continue. A certificate the phones already trust can be given with `--cert` and `--key`. With
+[Tailscale](https://tailscale.com/) (BSD-3), `tailscale cert <name>` gives one for the computer's Tailscale name,
+which also reaches the site from anywhere the phone has a signal:
+
+```bash
+tailscale cert site-pc.example.ts.net
+dirtlathe ui --remote --address site-pc.example.ts.net \
+  --cert site-pc.example.ts.net.crt --key site-pc.example.ts.net.key
+```
+
+**What a phone can do.** Everything the page can, e-stop included, with the same safeguards: the second press for
+real machines, and the token written into the page on every action. The live map is passed through the console
+(`/map/`), so it needs no second port. The e-stop on a phone is a software stop over the network; when the page
+cannot reach the site computer it shows a red bar saying that nothing pressed reaches the machines.
+
+| Protection | How |
+| --- | --- |
+| Eavesdropping, a fake site computer | HTTPS only (TLS 1.2 or newer); the certificate's fingerprint is shown to compare |
+| Strangers on the network | every request needs a paired device's session cookie |
+| Another web site pressing buttons | the session cookie is `SameSite=Strict`; every action also needs the page's token |
+| A stolen device list | only hashes of the sessions are stored |
+| A lost phone | *Remove* on the page ends its session at once |
+| Guessing | codes and sessions are 128 and 256 random bits; ten failures in a minute shut an address out for the minute |
+
 ## 4. Monitor: `dirtlathe monitor`
 
 The dashboard shows:

@@ -20,9 +20,13 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
-import numpy as np
-from numpy.typing import NDArray
+if TYPE_CHECKING:
+    # numpy is imported by the functions that use it, not here: the checker reads this module's table of file
+    # formats (`format_of`, `COLUMNS`) and `dirtlathe check` should not wait for numpy to load.
+    import numpy as np
+    from numpy.typing import NDArray
 
 MAX_POINTS = 50_000         # survey points triangulated here; denser data is a point cloud (`dirtlathe terrain`)
 
@@ -83,6 +87,7 @@ def read_dxf_tin(path: str, layer: str | None = None) -> tuple[NDArray[np.float6
     A 3D face with four distinct corners is two triangles. A polyface mesh (a POLYLINE with flag 64) is read from its
     vertex records and face records; a face record's negative index only hides an edge and is read as positive.
     """
+    import numpy as np
     pts: list[tuple[float, float, float]] = []
     faces: list[tuple[int, int, int]] = []
     layers: list[str] = []
@@ -205,6 +210,7 @@ def read_points(path: str, columns: str | None = None) -> NDArray[np.float64]:
     fields are read as PNEZD and lines of three as ENZ. Fields are separated by commas, tabs, semicolons or spaces.
     Lines that do not hold numbers where numbers belong (a header, a comment) are skipped.
     """
+    import numpy as np
     if columns is not None and columns.upper() not in COLUMNS:
         raise ValueError(f"columns must be one of {', '.join(COLUMNS)}")
     rows: list[tuple[float, float, float]] = []
@@ -236,6 +242,7 @@ def delaunay(xy: NDArray[np.float64]) -> NDArray[np.intp]:
     few minutes. Coordinates are shifted and scaled to the unit box first, so large survey coordinates (a state
     plane northing of 1,500,000 ft) lose no precision.
     """
+    import numpy as np
     n = len(xy)
     if n > MAX_POINTS:
         raise ValueError(f"{n} points; above {MAX_POINTS} grid them as a point cloud (dirtlathe terrain) instead")
@@ -291,6 +298,7 @@ def points_tin(path: str, columns: str | None = None) -> tuple[NDArray[np.float6
 def read_asc(path: str) -> tuple[NDArray[np.float64], float, float, float]:
     """An ESRI ASCII grid: (heights, rows from the north, NaN where no data; x and y of the centre of the south-west
     cell; cell size)."""
+    import numpy as np
     head: dict[str, float] = {}
     with open(path, encoding="utf-8-sig") as f:
         while len(head) < 6:
@@ -320,6 +328,7 @@ def read_asc(path: str) -> tuple[NDArray[np.float64], float, float, float]:
 def asc_sample(path: str, xs: NDArray[np.floating], ys: NDArray[np.floating]) -> NDArray[np.float64]:
     """An ESRI ASCII grid sampled at the cell centres (xs by ys) of a site grid, by bilinear interpolation between
     the four nearest grid values. Outside the grid, or next to a missing value, the result is NaN."""
+    import numpy as np
     z, x0, y0, cell = read_asc(path)
     z = z[::-1]                                  # rows from the south, as the site grid's
     if min(z.shape) < 2:

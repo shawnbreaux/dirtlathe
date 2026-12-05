@@ -107,6 +107,12 @@ def test_wire_timestamps_keep_milliseconds():
     assert wire.parse_ts(h["timestamp"]) == pytest.approx(1796108400.25)
     assert wire.header(2, 1796108400.0)["timestamp"] == "2026-12-01T07:00:00Z"
     assert wire.parse_ts(wire.header(3, 1796108400.9996)["timestamp"]) == pytest.approx(1796108401.0)
+    # Other writers' forms: no zone (taken as UTC), a zone offset, a fraction of another length; and not a time.
+    assert wire.parse_ts("2026-12-01T07:00:00") == 1796108400.0
+    assert wire.parse_ts("2026-12-01T02:00:00-05:00") == 1796108400.0
+    assert wire.parse_ts("2026-12-01T07:00:00.12345Z") == pytest.approx(1796108400.12345)
+    with pytest.raises(ValueError):
+        wire.parse_ts("yesterday")
 
 
 # -- world physics against the planner -------------------------------------------------------------

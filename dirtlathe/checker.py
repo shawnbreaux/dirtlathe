@@ -388,14 +388,21 @@ class Checker:
         if len(sites) != 1:
             self.error(f"a program needs exactly one site, found {len(sites)}",
                        sites[1].pos if len(sites) > 1 else A.Pos(1, 1))
+        # Kinds are checked in this order so that each can rely on the ones before: a task names zones and
+        # machines, a rule names tasks. The sort is stable, so declarations of one kind keep their file order.
         kind_order = ["site", "probe", "machine", "zone", "stockpile", "pipe", "task", "rule", "replan"]
         for d in sorted(self.prog.decls, key=lambda d: kind_order.index(d.kind)):
             seen: dict[str, A.Stmt] = {}
             for s in d.stmts:
+                # A field given twice is a mistake (which one did they mean?), except the ones that build a list.
                 if s.key in seen and s.key not in ("after", "layer"):
                     self.error(f"'{s.key}' is set twice in {d.kind} '{d.name}'", s.pos)
                 seen[s.key] = s
+            # Each kind has its own method, `decl_site`, `decl_zone`, ...: found here by name, so adding a kind to
+            # the language means adding it to the parser's KINDS, to `kind_order` and one `decl_` method.
             getattr(self, f"decl_{d.kind}")(d)
+        # The checker reports every problem it finds rather than stopping at the first: a person fixing a program
+        # wants the whole list at once.
         self.check_tasks_graph()
         self.check_materials()
         self.diags.sort(key=lambda d: (d.line, d.col))
@@ -421,6 +428,9 @@ class Checker:
                               "swell", "shrink"})
         self.required(d, ["crs", "units", "design"])
         out: dict[str, Any] = {"name": d.name}
+        # The pattern used for every field below: `d.get(key)` is the statement or None; `self.one(s)` reports an
+        # error unless it has exactly one argument; and only a field that passes both is converted and stored. A bad
+        # field is reported and left out, and checking carries on with the next.
         if (s := d.get("crs")) and self.one(s):
             out["crs"] = self.string(s.args[0], "crs")
         if (s := d.get("units")) and self.one(s):
@@ -901,16 +911,24 @@ class Checker:
         names), no topsoil, fat clay or silt under a structure, spoil never into a stone pile, a stockpile for each
         layer and a machine to place it, and lifts no thicker than the fill compacts through.
         """
+        # The policy, for anyone adding a rule here: an *error* is a program that would build something wrong (stone
+        # as earth fill, topsoil under a slab) and is refused; a *warning* is one that will run but stall or need a
+        # person (no stockpile yet for a layer, a lift too thick to compact). Errors stop `dirtlathe run`; warnings
+        # are printed and the job goes on.
+        #
+        # Materials are compared with `is`, not by name: `find` returns the catalogue's one object per material, so
+        # "#57" and "No. 57 stone" are the same object, and a typo is simply not found.
         md = self.model
         site_soil = find(md.site.get("soil") or "site soil")
-        pos = {d.name: d.pos for d in self.prog.decls}
+        pos = {d.name: d.pos for d in self.prog.decls}          # where each declaration is, for the messages
         mat = {n: find(sp.get("material") or "site soil") for n, sp in md.stockpiles.items()}
-        caps = {c for m in md.machines.values() for c in m.get("caps") or []}
+        caps = {c for m in md.machines.values() for c in m.get("caps") or []}   # everything the fleet can do
+        # -- zones: what each is built of ---------------------------------------------------------------------
         for zn, z in md.zones.items():
             fw = find(z["fill_with"]) if z.get("fill_with") else None
             if fw is not None and fw.unsuitable:
                 self.error(f"zone '{zn}': {fw.label} is dug out and wasted, never used as fill", pos[zn])
-            body = fw or site_soil
+            body = fw or site_soil               # what the zone's earthwork is made of
             if z.get("structural") and body and not body.structural and z.get("role") in ("fill", "finish"):
                 how = "its fill_with" if fw else "the site's soil"
                 self.error(f"zone '{zn}' carries a structure, and {how} ({body.label}) is not fill under a structure"
@@ -918,6 +936,8 @@ class Checker:
             elif z.get("structural") and body and body.key == "silt":
                 self.warn(f"zone '{zn}': silt under a structure loses strength when wet; compact it near its optimum "
                           "water and have the engineer approve it", pos[zn])
+            # A roller compacts only so deep: clay through about 6 in, sand and stone deeper (the catalogue's
+            # `max_lift`). A thicker lift ends up dense on top and loose underneath.
             lift = z.get("lift")
             if lift is not None and body and body.max_lift and lift.si > body.max_lift + 1e-9:
                 self.warn(f"zone '{zn}': {body.label} compacts through about {body.max_lift / 0.0254:.0f} in; a "
@@ -933,6 +953,7 @@ class Checker:
                 if md.machines and need not in caps:
                     self.warn(f"zone '{zn}': no machine can {need} its {m.label} layer"
                               + (" (riprap is set by an excavator)" if need == "place" else ""), pos[zn])
+        # -- tasks: what each loads and where its spoil goes ---------------------------------------------------
         for tn, t in md.tasks.items():
             zn = t.get("zone")
             z = md.zones.get(zn or "", {})
@@ -963,8 +984,9 @@ class Checker:
                     self.warn(f"task '{tn}': spoil into the topsoil pile '{dest}' mixes subsoil into it", pos[tn])
             if t.get("op") == "place" and not any(ly["material"] for ly in z.get("layers", [])):
                 self.error(f"task '{tn}': place sets the layers of a zone, and zone '{zn}' has none", pos[tn])
+        # -- pipes: their stone, and a machine for every step --------------------------------------------------
         for pn, p in md.pipes.items():
-            want: set[str] = {"trench", "place"}
+            want: set[str] = {"trench", "place"}        # capabilities the five steps need; pouring added if poured
             for k in ("bedding", "embedment", "backfill"):
                 m = find((p.get(k) or {}).get("material") or ("no. 57" if k != "backfill" else "site soil"))
                 if m is None:

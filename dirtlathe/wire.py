@@ -22,9 +22,12 @@ Topics (all JSON, UTF-8):
 from __future__ import annotations
 
 import base64
+import datetime as _dt
 import time
+from typing import TYPE_CHECKING
 
-import numpy as np
+if TYPE_CHECKING:                  # numpy is loaded only by the two functions that use it (see encode_heights)
+    import numpy as np
 
 # Version of the message format, carried in every message. It changes separately from the language and the package.
 WIRE_VERSION = "0.0.1"
@@ -51,10 +54,20 @@ def header(seq: int, ts: float | None = None) -> dict:
 
 
 def parse_ts(stamp: str) -> float:
-    """Header timestamp (ISO 8601 UTC, optional milliseconds) to epoch seconds."""
-    import calendar
-    base, _, frac = stamp.rstrip("Z").partition(".")
-    return calendar.timegm(time.strptime(base, "%Y-%m-%dT%H:%M:%S")) + (float("0." + frac) if frac else 0.0)
+    """Header timestamp (ISO 8601, UTC when no zone is given, optional fraction of a second) to epoch seconds.
+
+    Every process reads the timestamp of every message, so this is on the hot path. `datetime.fromisoformat` is
+    written in C and about ten times faster than `time.strptime`; it reads "Z" only from Python 3.11, so the "Z" is
+    swapped for "+00:00" first. Python 3.10 also refuses fractions that are not 3 or 6 digits long: those, and
+    anything else it cannot read, go the slow way, which raises ValueError for a stamp that is not a time at all.
+    """
+    try:
+        d = _dt.datetime.fromisoformat(stamp[:-1] + "+00:00" if stamp.endswith("Z") else stamp)
+        return (d if d.tzinfo else d.replace(tzinfo=_dt.timezone.utc)).timestamp()
+    except ValueError:
+        import calendar
+        base, _, frac = stamp.rstrip("Z").partition(".")
+        return calendar.timegm(time.strptime(base, "%Y-%m-%dT%H:%M:%S")) + (float("0." + frac) if frac else 0.0)
 
 
 def order(site: str, machine: str, seq: int, order_id: str, update_id: int, task: str, op: str,
@@ -133,12 +146,18 @@ def safety(site: str, seq: int, command: str = "heartbeat", reason: str = "", ts
 
 
 def encode_heights(z: np.ndarray) -> str:
-    """Encode a height grid as float32 little-endian, base64 (the `float32-le-base64` encoding)."""
+    """Encode a height grid as float32 little-endian, base64 (the `float32-le-base64` encoding).
+
+    numpy is imported here, not at the top of the module: `dirtlathe check` and `explain` use this module for its
+    topic names and would otherwise spend half their start-up loading numpy. (Python imports a module once; later
+    `import` lines are a dictionary lookup.)"""
+    import numpy as np
     return base64.b64encode(np.ascontiguousarray(z, dtype="<f4").tobytes()).decode("ascii")
 
 
 def decode_heights(data: str, shape: tuple[int, int]) -> np.ndarray:
     """The inverse of `encode_heights`: a `[rows, columns]` float32 grid from its base64 text."""
+    import numpy as np
     return np.frombuffer(base64.b64decode(data), dtype="<f4").reshape(shape)
 
 

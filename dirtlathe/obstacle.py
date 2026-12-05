@@ -106,6 +106,7 @@ def limit(m: dict[str, Any]) -> Limit:
         size, basis = _si(m, "max_object"), "declared max_object"
     if m.get("max_object_mass") is not None:
         mass, basis = _si(m, "max_object_mass"), basis + ", declared max_object_mass"
+    # Whatever a machine could push, nothing person-sized counts as movable (rule 2 of the module's description).
     return Limit(None if size is None else min(size, HUMAN_M), mass, basis)
 
 
@@ -134,6 +135,8 @@ def judge(machines: dict[str, dict[str, Any]], kind: str, size_m: float | None =
     connected and working now (None: all of them); `by` is the machine that reported it, if one did."""
     what = f"{kind}" + (f" {size_m / FT:.1f} ft" if size_m is not None else "") + \
         (f", {mass_kg:,.0f} kg" if mass_kg is not None else "")
+    # The checks run from the surest reason to stop to the least sure. Any one is enough, and none further down
+    # can overrule it: a person-sized boulder stops the work even if some machine's figures say it could move it.
     if movable is False:
         return Verdict(True, f"{what}: {by or 'the report'} says it cannot be handled", [])
     if size_m is not None and size_m >= HUMAN_M:
@@ -146,6 +149,8 @@ def judge(machines: dict[str, dict[str, Any]], kind: str, size_m: float | None =
     able = []
     for n in at_work:
         lim = limit(machines[n])
+        # A limit the program does not give is not guessed: that machine does not count as able. Erring this way
+        # can stop work that could have gone on; the other way could send a machine at a rock it cannot handle.
         if size_m is not None and (lim.size is None or size_m > lim.size):
             continue
         if mass is not None and (lim.mass is None or mass > lim.mass):

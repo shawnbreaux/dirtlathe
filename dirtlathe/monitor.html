@@ -445,7 +445,7 @@ if (DATA.frames) {
 } else {
   // Live: the browser reconnects by itself if the stream drops.
   $("source").textContent = "live";
-  const es = new EventSource("/events");
+  const es = new EventSource("events");          // relative: works at / and behind the console's /map/
   es.onmessage = (e) => apply(JSON.parse(e.data));
   es.onerror = () => { $("source").textContent = "reconnecting…"; };
   es.onopen = () => { $("source").textContent = "live"; };

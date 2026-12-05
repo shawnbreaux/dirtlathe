@@ -61,7 +61,11 @@ class Stages:
         `eligible(task)` says whether a task may start. A layer is aimed at from the moment its task may start, so
         the stone already counted against the earthwork stays put while it waits.
         """
+        # Built in three overlays, each overriding the one before in its own cells. The order is the point: a cell
+        # being stripped must aim at the strip depth even if a layer will go there later.
         out = self.subgrade.copy()
+        # Layers, bottom up: each layer that is done or may start raises the target to its top. The first one that
+        # may not start yet stops the climb, since every layer above it waits for it.
         for tasks in self.layers.values():
             for name, mk, top in tasks:
                 if done.get(name) is None and not eligible(name):
@@ -70,10 +74,12 @@ class Stages:
         for tasks in self.pipes.values():           # a pipe's trench, from the moment it may be dug to backfilled
             if done.get(tasks[0][0]) is None and not eligible(tasks[0][0]):
                 continue
+            # A pipe's five steps run in order, so its target is that of the first step not done yet (the trench
+            # bottom, then the top of the bedding, ...). Once backfilled, the trench is ordinary ground again.
             step = next(((mk, h) for n, mk, h in tasks if done.get(n) is None), None)
             if step is not None:
                 out[step[0]] = step[1][step[0]]
-        for name, (mk, height) in self.strip.items():
+        for name, (mk, height) in self.strip.items():   # last, so it wins: nothing else happens before stripping
             if done.get(name) is None:
                 out[mk] = height[mk]
         return out
@@ -82,6 +88,7 @@ class Stages:
 def _touches(t: dict[str, Any], mk: Mask, masks: dict[str, Mask | None]) -> bool:
     """Whether task `t` works ground in `mk`: its zone, or a zone it puts spoil into, overlaps it. A task on a zone
     given by `area where ...` may work anywhere, so it counts as touching."""
+    # A task's spoil goes somewhere too: a cut that tips into zone C works C's ground as much as A's.
     zones = [t.get("zone")] + [d for d in t.get("spoil") or []]
     for z in zones:
         if z is None or z not in masks:
@@ -98,6 +105,8 @@ def subgrade(model: Model, design: Grid, masks: dict[str, Mask | None], unit: st
     for zn, z in model.zones.items():
         mk = masks.get(zn)
         if mk is not None and z.get("layers"):
+            # Fabric has no thickness, and a treated subgrade is the ground itself (mixed in place, not added on
+            # top): neither lowers the earthwork target.
             out[mk] = design[mk] - sum(ly["thickness"].to(unit) for ly in z["layers"] if ly["thickness"] is not None
                                        and getattr(find(ly["material"]), "kind", "") != "treatment")
     return out
@@ -110,6 +119,7 @@ def finished(model: Model, design: Grid, masks: dict[str, Mask | None], unit: st
         mk = masks.get(zn)
         if mk is None:
             continue
+        # Work by others is always the top layers: walk down from the top and stop at the first layer that is ours.
         others = 0.0
         for ly in reversed(z.get("layers") or []):
             m = find(ly["material"])
@@ -140,10 +150,13 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
                 if (masks[zn] & masks[other]).any():        # type: ignore[operator]
                     log(f"zones '{other}' and '{zn}' both have layers and overlap: where they do, '{zn}' wins")
             layered.append(zn)
+    # -- 1. strip ------------------------------------------------------------------------------------------------
+    # `stripped` marks cells some strip task already covers. Zones can overlap; a cell must be stripped once, by the
+    # first zone that claims it, or two tasks would each take 4 in off the same spot and remove 8.
     stripped = np.zeros(design.shape, bool)
     depth = model.site.get("topsoil")
     pile = [n for n, sp in model.stockpiles.items() if (m := find(sp.get("material") or "")) and m.kind == "topsoil"]
-    program = list(tasks)
+    program = list(tasks)                     # the program's own tasks, before any implied ones are added
     if depth is not None and depth.si > 0 and pile:
         for zn, z in zones.items():
             mk = masks.get(zn)
@@ -156,7 +169,11 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
                            "note": f"Strip {depth} of topsoil from zone {zn} to {', '.join(pile)}, kept apart.",
                            "until": _condition(f"reached({name})")}
             cells = mk & ~stripped
+            # The strip's target is the ground *as it was* less the depth, fixed now: if it followed the ground as it
+            # is measured, every pass would lower the target with it and the task would never end.
             st.strip[name] = (cells, np.where(cells, ground - depth.to(unit), np.nan))
+            # Every program task working these cells waits for the strip, unless the strip already waits for it
+            # (which would make a cycle and stall the job).
             for n in program:
                 if _touches(tasks[n], cells, masks) and not _waits_for(tasks, name, n):
                     tasks[n]["after"] = [*tasks[n].get("after", []), {"task": name, "when": "done"}]
@@ -164,23 +181,29 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
             log(f"zone '{zn}': added task '{name}' (strip {depth} of topsoil to {', '.join(pile)} first)")
     elif depth is not None and depth.si > 0:
         log("the site strips topsoil but has no topsoil stockpile: the topsoil is not stripped")
+    # -- pipes (their own five-step sequence, see pipes.py) --------------------------------------------------------
     if model.pipes and xs is not None and ys is not None:
         st.pipes = pipes.imply(model, st.subgrade, xs, ys, u, unit, lambda t, mk: _touches(t, mk, masks),
                                _condition, lambda n: _free(model, n), log)
+    # -- 3. layers -----------------------------------------------------------------------------------------------
     for zn, z in zones.items():
         mk = masks.get(zn)
         if mk is None or not z.get("layers"):
             continue
+        # The first layer waits for everything else that works this zone's ground: the earthwork, any strip, and
+        # the backfill of a pipe that runs under it (stone over an open trench would be wasted).
         before = [n for n in tasks if not n.startswith(f"layer_{zn}_") and _touches(tasks[n], mk, masks)]
         before += [ts[-1][0] for ts in st.pipes.values() if (ts[-1][1] & mk).any()]   # over a pipe: after its backfill
-        top = st.subgrade.copy()
-        prev: str | None = None
-        fabric: list[str] = []
+        top = st.subgrade.copy()             # the surface each layer builds up to, rising one layer at a time
+        prev: str | None = None              # the layer below, which the next one waits for
+        fabric: list[str] = []               # what lies under the next layer without a task of its own
         tol = z.get("tolerance") or Quantity(0.1, "ft")
         st.layers[zn] = []
         for i, ly in enumerate(z["layers"], 1):
             m = find(ly["material"])
-            assert m is not None
+            assert m is not None                       # the checker refuses a layer of a material it does not know
+            # Fabric (no thickness) is rolled out by hand, and a lime or cement treatment is mixed into the ground
+            # by a reclaimer: neither is work for this fleet, so each becomes a note on the next real layer.
             if ly["thickness"] is None or m.kind == "treatment":
                 fabric.append(m.label if m.kind == "fabric" else f"{ly['thickness']} of {m.label}")
                 if m.kind == "treatment":
@@ -188,10 +211,14 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
                         "a reclaimer, not by this fleet; it is noted on the layer above")
                 continue
             if m.kind == "others":
+                # Paving or a slab: laid by others, and always on top (the checker refuses it lower down), so
+                # nothing above it is ours either. `finished` lowers the target by its thickness.
                 log(f"zone '{zn}': {ly['thickness']} of {m.label} is work by others; the stone finishes under it")
                 break
             top = top + np.where(mk, ly["thickness"].to(unit), 0.0)
             name = _free(model, f"layer_{zn}_{i}")
+            # Any stockpile holding this exact material may supply it (`is`: the catalogue has one object per
+            # material, so "#57" and "No. 57 stone" are the same one).
             src = [n for n, sp in model.stockpiles.items() if find(sp.get("material") or "site soil") is m]
             deps = [prev] if prev else before
             tasks[name] = {"name": name, "op": "place", "zone": zn, "implied": True, "material": m.key,
@@ -201,11 +228,14 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
                                    + (f" on {', '.join(fabric)} (laid by hand first)" if fabric else "")
                                    + (f", from {', '.join(src)}." if src else ": no stockpile holds it yet."),
                            "after": [{"task": n, "when": "done"} for n in deps],
+                           # Done when the low spots are no more than 1.5 x the tolerance under this layer's top: a
+                           # placing task can leave the surface a little high (the next pass or layer trims it) but
+                           # must not leave it short.
                            "until": _condition(f"residual({zn}).low > -{1.5 * tol.value:g} {tol.unit}")}
             st.layers[zn].append((name, mk.copy(), top.copy()))
             log(f"zone '{zn}': added task '{name}' ({ly['thickness']} of {m.label}"
                 + (f" on {', '.join(fabric)}" if fabric else "")
                 + (f", from {', '.join(src)})" if src else ": no stockpile holds it yet)"))
             fabric, prev = [], name
-    model.order = _order(tasks)
+    model.order = _order(tasks)               # implied tasks change the dependency order: recompute it
     return st

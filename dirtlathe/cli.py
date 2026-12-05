@@ -4,7 +4,8 @@
     Try it on a model        sim (the reference simulator)
     Start from a design      plan (LandXML grading model -> dirtlathe program)
     Work with field data     export, terrain, score, nmea
-    One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser)
+    One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser;
+                             --remote: on paired phones too)
     Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill),
                              delay (stop work for a cause), obstacle (report a find: rock, material),
                              schedule (files for project managers)
@@ -260,6 +261,12 @@ def _ground_args(p: argparse.ArgumentParser) -> None:
 
 def add_field_commands(sub) -> None:
     """Declare every sub-command beyond the four basic ones, with its options."""
+    # How this function is laid out: one block per command, each starting with `sub.add_parser(name, help=...)`.
+    # The help strings are the user's documentation (`dirtlathe <command> --help` prints them), so they say what an
+    # option is for and its unit, not how the code uses it. Options several commands share are added by small
+    # helpers (`_frame_args`, `_ground_args`). A new command needs a block here and an entry in FIELD_COMMANDS (or
+    # STANDALONE, if it does not start from a program); long-running ones also go in LONG_RUNNING, so a service
+    # manager's SIGTERM still runs their cleanup.
     p = sub.add_parser("plan", help="write a dirtlathe program from a grading model (LandXML existing + design)")
     p.add_argument("file", help="LandXML file with the design (and usually the existing) surface")
     p.add_argument("-o", "--out", required=True, help="the .dirt program to write")
@@ -514,6 +521,15 @@ def add_field_commands(sub) -> None:
     p.add_argument("--port", type=int, default=8090, help="the page's port on this computer (default 8090)")
     p.add_argument("--monitor-port", type=int, default=8091, help="the live map's port during a run (default 8091)")
     p.add_argument("--no-browser", action="store_true", help="do not open the page in a browser")
+    g = p.add_argument_group("phones and other devices (see docs/RUNTIME.md)")
+    g.add_argument("--remote", type=int, nargs="?", const=8443, metavar="PORT",
+                   help="also serve the page over HTTPS on the site network, to devices paired by QR code "
+                        "(default port 8443)")
+    g.add_argument("--address", help="the address devices reach this computer by (default: its address on the "
+                                     "site network; a VPN or Tailscale name works too)")
+    g.add_argument("--cert", help="a certificate the devices already trust (e.g. from `tailscale cert`), with --key; "
+                                  "by default one is made and kept in the work folder")
+    g.add_argument("--key", help="the key of --cert")
     p = sub.add_parser("deliver", help="tell the controller that fill or stone has been tipped at a stockpile")
     p.add_argument("file")
     p.add_argument("stockpile", help="the stockpile's name in the program")
@@ -1218,7 +1234,9 @@ def cmd_deliver(model, a) -> None:
 def cmd_ui(a) -> None:
     """`dirtlathe ui`: serve the one-page site console on this computer until stopped."""
     from .ui import run_ui
-    run_ui(a.dir, a.broker, a.port, a.monitor_port, not a.no_browser)
+    if bool(a.cert) != bool(a.key):
+        raise ValueError("--cert and --key go together")
+    run_ui(a.dir, a.broker, a.port, a.monitor_port, not a.no_browser, a.remote, a.address, a.cert, a.key)
 
 
 def cmd_estop(model, a) -> None:

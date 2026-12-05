@@ -145,7 +145,11 @@ fi
 
 
 def password_line(user: str, password: str) -> str:
-    """One line of a Mosquitto password file: `user:$7$rounds$salt$hash`, as `mosquitto_passwd` writes it."""
+    """One line of a Mosquitto password file: `user:$7$rounds$salt$hash`, as `mosquitto_passwd` writes it.
+
+    101 rounds is Mosquitto's own default, and few: slow hashing exists to protect passwords people choose, which
+    can be guessed. These are long random strings made by `site_broker`, which no number of guesses finds, so the
+    rounds add nothing but start-up time on a small broker computer."""
     salt = os.urandom(12)
     digest = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, 101, 64)
     return f"{user}:$7$101${base64.b64encode(salt).decode()}${base64.b64encode(digest).decode()}"

@@ -70,7 +70,8 @@ class Frames:
         if photo:
             from . import photo as ph
             self.photo = ph.load(photo)
-            self.site_info["photo"] = {"url": "/photo", "bounds": self.photo["bounds"]}
+            # Relative: the page may be served under another path (the console shows it at /map/).
+            self.site_info["photo"] = {"url": "photo", "bounds": self.photo["bounds"]}
         self.trails: dict[str, list[list[float]]] = {}     # where each machine has been (TRAIL points, bounded)
         self.state: dict[str, Any] = {"t": None, "machines": {}, "orders": {}, "status": None, "truth": None,
                                       "people": {}, "events": [], "map": None, "map_t": None, "estop": False,
@@ -97,6 +98,8 @@ class Frames:
         s["messages"] += 1
         if ts is not None:
             s["t"] = max(s["t"] or ts, ts)
+        # Each branch below folds one kind of message into the state and returns what changed: "map" (the big one,
+        # sent to browsers only when it changes), "machines" or "status". The relay batches changes into frames.
         if kind == "terrain" and msg.get("data"):
             z = wire.decode_heights(msg["data"], tuple(msg["shape"])).astype(float)
             full = z - self.design
@@ -104,6 +107,7 @@ class Frames:
             if ok.any():
                 s["terrain"] = {"within": float(np.mean(np.abs(full[ok]) <= self.tol)),
                                 "rms": float(np.sqrt(np.mean(full[ok] ** 2))), "mean": float(np.mean(full[ok]))}
+            # Thinned by taking every `step`-th cell, not by averaging: a high spot one cell wide must still show.
             r = full[:: self.step, :: self.step]
             # Each cell goes to the browser as one signed byte: measured minus design in tenths of the tolerance (so
             # +10 is exactly at tolerance, high), with -128 for no data.
@@ -118,6 +122,8 @@ class Frames:
                                              "order": msg.get("orderId"), "progress": msg.get("progress", 0),
                                              "errors": [e["code"] for e in msg.get("errors", [])],
                                              "stopLatencyS": msg.get("stopLatencyS")}
+            # The trail gets a point only when the machine has moved half a cell: a parked machine reporting every
+            # second adds nothing, and the last TRAIL points are kept, so memory is bounded however long the run.
             t = self.trails.setdefault(msg["machine"], [])
             x, y = msg["pose"]["x"], msg["pose"]["y"]
             if not t or ((x - t[-1][0]) ** 2 + (y - t[-1][1]) ** 2) ** 0.5 >= self.g.cell / 2:
@@ -130,6 +136,8 @@ class Frames:
             s["orders"][msg["machine"]] = o
             return "machines"
         if kind == "status":
+            # The controller sends its whole status every few seconds; events come from comparing it with the one
+            # before (a task newly done, a rule newly active), so each is logged once, not on every status.
             prev = s["status"] or {}
             for name, tk in msg.get("tasks", {}).items():
                 old = (prev.get("tasks") or {}).get(name, {})

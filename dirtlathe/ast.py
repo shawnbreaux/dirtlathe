@@ -154,8 +154,21 @@ class Program:
         return None
 
 
-def render(node) -> str:
-    """Turn an expression node back into dirtlathe source text."""
+# How tightly each operator binds, loosest first, as the parser reads them (`Parser.expr` and the methods under it).
+# `render` uses this to put back the parentheses a program needed: without them, `(a or b) and c` would be written
+# out as `a or b and c`, which reads as `a or (b and c)`.
+PRECEDENCE = {"or": 1, "and": 2, "not": 3, "<": 4, "<=": 4, ">": 4, ">=": 4, "==": 4, "!=": 4,
+              "+": 5, "-": 5, "*": 6, "/": 6}
+
+
+def render(node, need: int = 0) -> str:
+    """Turn an expression node back into dirtlathe source text that parses to the same tree.
+
+    `need` is the binding the surrounding expression requires of this one: a node that binds more loosely is put
+    in parentheses. The right-hand side of `a - b` needs one level more than the operator itself, because `a - (b
+    - c)` is not `a - b - c` (operators group left to right); and a comparison needs it on both sides, because
+    comparisons do not chain (`a < b < c` is refused).
+    """
     if isinstance(node, Num):
         return f"{node.value:g}"
     if isinstance(node, Qty):
@@ -175,7 +188,10 @@ def render(node) -> str:
     if isinstance(node, Attr):
         return f"{render(node.obj)}.{node.name}"
     if isinstance(node, BinOp):
-        return f"{render(node.left)} {node.op} {render(node.right)}"
+        p = PRECEDENCE[node.op]
+        text = f"{render(node.left, p + 1 if p == 4 else p)} {node.op} {render(node.right, p + 1)}"
+        return f"({text})" if p < need else text
     if isinstance(node, Not):
-        return f"not {render(node.expr)}"
+        text = f"not {render(node.expr, PRECEDENCE['not'])}"
+        return f"({text})" if PRECEDENCE["not"] < need else text
     raise TypeError(node)

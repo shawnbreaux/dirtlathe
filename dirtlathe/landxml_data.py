@@ -137,6 +137,8 @@ def read(path: str) -> dict[str, Any]:
         words = (m.get("name"), m.get("layerName"), m.get("textureImageRef"))
         out["materials"][m.get("index") or str(len(out["materials"]) + 1)] = {
             "name": next((w for w in words if w), None), "dirtlathe": material_of(*words)}
+    # A grade model (LandXML 2.0) says outright which surface is the subgrade and which the finished grade; that is
+    # the surest source of a surface's role, so it is read first and wins below.
     grade_roles: dict[str, str] = {}
     for gm in _kids(root, "GradeModel"):
         g = {"name": gm.get("name"), "surfaces": []}
@@ -157,6 +159,8 @@ def read(path: str) -> dict[str, Any]:
         d = (_kids(s, "Definition") or [None])[0]
         name = s.get("name") or ""
         state = s.get("state")
+        # A surface's role, from the surest evidence to the weakest: the grade model; then its name (Civil 3D users
+        # name a subgrade "Datum" or "Subgrade", and no `state` value says so); then LandXML's own `state`.
         role = grade_roles.get(name) or ("subgrade" if SUBGRADE_NAMES.search(name) else "existing"
                                          if state == "existing" else "design" if state == "proposed" else None)
         out["surfaces"].append({

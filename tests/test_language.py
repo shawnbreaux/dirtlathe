@@ -212,3 +212,45 @@ def test_parser_and_checker_never_crash(tokens):
 def test_tokenizer_scientific_notation():
     """Numbers may be written as 1.5e3 or 2E-2."""
     assert [t.text for t in tokenize("1.5e3 2E-2")][:2] == ["1.5e3", "2E-2"]
+
+
+def _strip_pos(node):
+    """An expression tree with every source position removed, for comparing two parses of different text."""
+    from dataclasses import fields, is_dataclass
+    if isinstance(node, list):
+        return [_strip_pos(x) for x in node]
+    if is_dataclass(node):
+        return (type(node).__name__, *(_strip_pos(getattr(node, f.name)) for f in fields(node) if f.name != "pos"))
+    return node
+
+
+def test_a_condition_written_back_as_text_parses_to_the_same_tree():
+    """`render` puts back every parenthesis the grouping needs: for random conditions of and, or, not, comparisons
+    and arithmetic, parsing the rendered text gives the same tree. (Without the parentheses, `(a or b) and c` came
+    back as `a or b and c`, which means something else.)"""
+    from dirtlathe import ast as A
+    pos = A.Pos(1, 1)
+    atoms = st.one_of(st.integers(0, 99).map(lambda n: A.Num(float(n), pos)),
+                      st.sampled_from(["done(t)", "in_tolerance(A)", "x"]).map(
+                          lambda s: A.Call(s[:-3], [A.Ident(s[-2], pos)], pos) if "(" in s else A.Ident(s, pos)))
+
+    def grow(children):
+        """One more operator over smaller trees."""
+        ops = ["or", "and", "<", ">=", "==", "+", "-", "*", "/"]
+        return st.one_of(st.builds(lambda o, a, b: A.BinOp(o, a, b, pos), st.sampled_from(ops), children, children),
+                         st.builds(lambda a: A.Not(a, pos), children))
+
+    head = 'dirtlathe 0.0.2\ntask t { until %s }\n'
+
+    @settings(max_examples=3000, deadline=None)
+    @given(st.recursive(atoms, grow, max_leaves=10))
+    def check(tree):
+        """Render, parse back, compare."""
+        text = A.render(tree)
+        back = next(s for s in parse(head % text).decls[0].stmts if s.key == "until").args[0]
+        assert _strip_pos(back) == _strip_pos(tree), text
+
+    check()
+    t = A.BinOp("and", A.BinOp("or", A.Ident("a", pos), A.Ident("b", pos), pos), A.Not(A.Ident("c", pos), pos), pos)
+    assert A.render(t) == "(a or b) and not c"
+    assert A.render(A.BinOp("-", A.Num(1, pos), A.BinOp("-", A.Num(2, pos), A.Num(3, pos), pos), pos)) == "1 - (2 - 3)"

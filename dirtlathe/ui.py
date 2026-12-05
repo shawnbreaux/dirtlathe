@@ -216,6 +216,11 @@ class Workspace:
         self.mode: str | None = None                 # "simulated" or "real" while a run is going
         self.sim: dict[str, Any] = {"state": "idle"}
         self.lock = threading.Lock()
+        # Checked sites, so the page's poll (every 1.5 s, from every open page) does not parse and check every
+        # program each time: {site: (what its folder held, the result)}. A file added, changed or removed changes
+        # the first part, and the site is checked again.
+        self.checked: dict[str, tuple[tuple, dict[str, Any]]] = {}
+        self.remote: dict[str, Any] | None = None     # set by `make_server` when phones may connect
         sites = self.sites()
         self.site = sites[0]["name"] if sites else None
 
@@ -247,9 +252,26 @@ class Workspace:
         """Check a site's program: its diagnostics, the files it names that are missing, its explanation, machines
         and stockpiles. `ok` means the program checks and every file it names is present.
         """
-        from .compiler import explain
         folder = self.folder(site)
-        files = sorted(os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs)
+        # One walk of the folder: the names, sizes and change times of its files. Cheap next to a check.
+        seen = sorted((os.path.relpath(os.path.join(d, f), folder), st.st_size, st.st_mtime_ns)
+                      for d, _, fs in os.walk(folder) for f in fs
+                      if (st := os.stat(os.path.join(d, f), follow_symlinks=False)))
+        key = tuple(seen)
+        with self.lock:
+            hit = self.checked.get(site)
+        if hit is not None and hit[0] == key:
+            return dict(hit[1])                     # a copy: callers add to it
+        info = self._inspect(site, folder, [s[0] for s in seen])
+        with self.lock:
+            self.checked[site] = (key, info)
+            if len(self.checked) > 200:              # bounded: forget the sites not asked about lately
+                del self.checked[next(iter(self.checked))]
+        return dict(info)
+
+    def _inspect(self, site: str, folder: str, files: list[str]) -> dict[str, Any]:
+        """Check a site's program, with the folder's `files` already listed (see `inspect`)."""
+        from .compiler import explain
         info: dict[str, Any] = {"name": site, "files": files, "program": None, "diagnostics": [], "missing": [],
                                 "explain": "", "machines": [], "stockpiles": [], "ok": False,
                                 "designs": [f for f in files if f.lower().endswith(".xml")]}
@@ -265,6 +287,7 @@ class Workspace:
         info["diagnostics"] = [{"level": d.level, "text": f"line {d.line}: {d.msg}"} for d in diags]
         info["missing"] = [f for f in referenced_files(model) if not os.path.exists(os.path.join(folder, f))]
         if not has_errors(diags):
+            info["site_name"] = str(model.site["name"])   # the schedule files are named after it
             info["explain"] = explain(model)
             info["machines"] = list(model.machines)
             info["stockpiles"] = list(model.stockpiles)
@@ -349,6 +372,9 @@ class Workspace:
         b = parse_broker(self.broker)
         folder = self.folder(site)
         cli = [sys.executable, "-m", "dirtlathe.cli"]
+        # No broker answering: for a simulated site on this computer, start a private Mosquitto and carry on. Never
+        # for real machines: they must talk through the site's secured broker (TLS, a password per client, access
+        # rules), and a plain one started here would let anyone on the network send them orders.
         if not broker_answers(self.broker):
             local = b.host in ("localhost", "127.0.0.1", "::1") and not b.tls
             mosq = shutil.which("mosquitto") or ("/usr/sbin/mosquitto" if os.path.exists("/usr/sbin/mosquitto")
@@ -357,7 +383,7 @@ class Workspace:
                 raise ValueError(f"no MQTT broker answers at {self.broker}" + (
                     "" if mode == "real" else ": install Mosquitto, or start the site's broker"))
             self.kids.start("broker", [mosq, "-p", str(b.port)], folder)
-            for _ in range(50):
+            for _ in range(50):                      # up to ~10 s for it to start listening
                 if broker_answers(self.broker, 0.1):
                     break
                 time.sleep(0.1)
@@ -366,6 +392,8 @@ class Workspace:
                                     str(self.monitor_port)], folder)
         status = ["--status-dir", os.path.join(folder, "status")]
         if mode == "simulated":
+            # The test fault script (lidar outage, lost radio, rain ...) is for soak tests, not for someone trying a
+            # site out on the page: an empty script turns it off.
             faults = os.path.join(folder, ".no-faults.json")
             with open(faults, "w", encoding="utf-8") as f:
                 f.write("{}\n")
@@ -374,6 +402,7 @@ class Workspace:
             self.kids.start("controller", [*cli, "run", prog, "--broker", self.broker, "--record", rec, *status],
                             folder)
         else:
+            # `--real-time`: real machines run on the wall clock; there is no simulated clock to follow.
             self.kids.start("controller", [*cli, "run", prog, "--broker", self.broker, "--real-time",
                                            "--record", rec, *status], folder)
         self.mode = mode
@@ -397,15 +426,8 @@ class Workspace:
         return []
 
     def _site_name(self, site: str) -> str | None:
-        """The name the site program gives its site (the schedule files are named after it)."""
-        prog = self.program(site)
-        if prog is None:
-            return None
-        with contextlib.suppress(DirtlatheSyntaxError, OSError):
-            m, diags = check(parse_file(prog))
-            if not has_errors(diags):
-                return str(m.site["name"])
-        return None
+        """The name the site program gives its site (the schedule files are named after it), from the cached check."""
+        return self.inspect(site).get("site_name")
 
     def plan_schedule(self, site: str) -> None:
         """Write the planned schedule files for a site (`dirtlathe schedule`), in a child process."""
@@ -442,9 +464,12 @@ class Workspace:
         if site is not None:
             site["schedule"] = self.schedule_files(site["name"])
         return {"sites": self.sites(), "site": site, "broker": self.broker, "running": running,
-                "mode": self.mode if running else None, "monitor_port": self.monitor_port,
+                "mode": self.mode if running else None,
                 "broker_up": broker_answers(self.broker, 0.2), "sim": sim,
-                "log": self.kids.lines(after)}
+                "log": self.kids.lines(after),
+                "remote": None if self.remote is None else {"url": self.remote["url"],
+                                                            "fingerprint": self.remote["fingerprint"],
+                                                            "devices": self.remote["devices"].listing()}}
 
 
 def _page(token: str) -> bytes:
@@ -453,75 +478,184 @@ def _page(token: str) -> bytes:
         return f.read().replace("__TOKEN__", token).encode()
 
 
-def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
-    """The page's web server on 127.0.0.1:`port` (0: any free port), and its token."""
+# The page may load only from this server and talk only to it. Inline script and style are allowed because the page
+# is one file; nothing else is. `frame-ancestors 'none'`: no other page may show this one in a frame.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+       "img-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+
+
+def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
+                ) -> tuple[list[ThreadingHTTPServer], str]:
+    """The page's web servers and its token.
+
+    Always one on 127.0.0.1:`port` (0: any free port), for this computer. With `remote` (see `run_ui`), a second on
+    `remote["host"]`:`remote["port"]` over HTTPS, for paired devices; `remote` then also carries the certificate,
+    the devices (`remote.Devices`) and the address phones use. Both serve the same page and the same actions;
+    what differs is who is let in (`Handler.allowed`).
+    """
+    from . import remote as rm
     token = secrets.token_urlsafe(24)
+    limiter = rm.Limiter()
+    devices: rm.Devices | None = remote["devices"] if remote else None
+    page = _page(token)
 
     class Handler(BaseHTTPRequestHandler):
-        """One request from the page."""
+        """One request from the page. Each runs in its own thread; `self.server.remote` says which listener."""
         def log_message(self, *a: Any) -> None:
             """Say nothing per request."""
 
-        def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
-            """Answer with a body that no other site may read and no browser may cache."""
+        def _send(self, code: int, body: bytes, ctype: str = "application/json", headers: dict | None = None) -> None:
+            """Answer with a body that no other site may read, frame or have cached."""
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
-        def _json(self, obj: Any, code: int = 200) -> None:
+        def _json(self, obj: Any, code: int = 200, headers: dict | None = None) -> None:
             """Answer with JSON."""
-            self._send(code, json.dumps(obj).encode())
+            self._send(code, json.dumps(obj).encode(), headers=headers)
+
+        @property
+        def remote(self) -> bool:
+            """Whether this request came in on the remote (HTTPS, paired devices) listener."""
+            return bool(getattr(self.server, "remote", False))
 
         def _local(self) -> bool:
-            """Whether the request names this computer as its host (a guard against DNS rebinding)."""
+            """Whether the request names this computer as its host (a guard against DNS rebinding: a web site whose
+            name is made to point at 127.0.0.1 still sends its own name)."""
             host = (self.headers.get("Host") or "").rsplit(":", 1)
-            return host[0] in ("127.0.0.1", "localhost", "[::1]") and host[-1] == str(httpd.server_port)
+            port = getattr(self.server, "server_port", None)
+            return host[0] in ("127.0.0.1", "localhost", "[::1]") and host[-1] == str(port)
+
+        def allowed(self) -> str | None:
+            """Who is asking, or None if nobody we know: "here" on this computer, or a paired device's id.
+
+            This computer: by the Host header, as before. The remote listener: by the session cookie of a paired
+            device, and an address that keeps failing is shut out for the rest of the minute.
+            """
+            if not self.remote:
+                return "here" if self._local() else None
+            addr = self.client_address[0]
+            if devices is None or limiter.blocked(addr):
+                return None
+            who = devices.who(self.headers.get("Cookie"))
+            if who is None:
+                limiter.fail(addr)
+            return who
+
+        def _file(self, path: str, ctype: str, name: str | None = None) -> None:
+            """Answer with a file from disk."""
+            with open(path, "rb") as f:
+                data = f.read()
+            self._send(200, data, ctype, {"Content-Disposition": f'attachment; filename="{name}"'} if name else None)
+
+        def _map(self, path: str) -> None:
+            """Pass a request for the live map through to the monitor on this computer, and its answer back.
+
+            The monitor listens on 127.0.0.1 only. Going through here, a phone reaches it with the same sign-in and
+            encryption as the page, and the page can show it from its own address. The live stream (`events`) is
+            copied as it arrives, chunk by chunk, until either side closes.
+            """
+            import http.client
+            up = http.client.HTTPConnection("127.0.0.1", ws.monitor_port, timeout=30)
+            try:
+                up.request("GET", path or "/")
+                r = up.getresponse()
+            except OSError:
+                up.close()
+                return self._send(502, b"the live map is not running", "text/plain")
+            try:
+                self.send_response(r.status)
+                for k in ("Content-Type", "Content-Length", "Cache-Control"):
+                    if (v := r.getheader(k)) is not None:
+                        self.send_header(k, v)
+                self.send_header("X-Frame-Options", "SAMEORIGIN")   # shown in the page's own frame, nowhere else
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                while chunk := r.read1(65536):
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except OSError:                          # the phone went away, or the monitor stopped
+                pass
+            finally:
+                up.close()
 
         def do_GET(self) -> None:
-            """The page, the state, or the picture of the last simulation."""
-            if not self._local():
-                return self._send(403, b"forbidden", "text/plain")
+            """The page, the state, the live map, a schedule file, or the picture of the last simulation."""
             url = urlsplit(self.path)
+            # Pages a device may open before it is paired: the pairing page, and what lets it be an app.
+            if self.remote and url.path == "/pair":
+                return self._send(200, rm.PAIR_PAGE.encode(), "text/html; charset=utf-8")
+            if url.path == "/manifest.json":
+                return self._send(200, rm.MANIFEST, "application/manifest+json")
+            if url.path == "/icon.svg":
+                return self._send(200, rm.ICON, "image/svg+xml")
+            who = self.allowed()
+            if who is None:
+                if self.remote and url.path == "/":
+                    return self._send(403, rm.NOT_PAIRED_PAGE.encode(), "text/html; charset=utf-8")
+                return self._send(403, b"forbidden", "text/plain")
             if url.path == "/":
-                return self._send(200, _page(token), "text/html; charset=utf-8")
+                return self._send(200, page, "text/html; charset=utf-8")
             if url.path == "/api/state":
                 after = int((parse_qs(url.query).get("after") or ["0"])[0] or 0)
-                return self._json(ws.state(after))
+                st = ws.state(after)
+                st["you"] = who
+                return self._json(st)
+            if url.path == "/map":
+                return self._send(301, b"", "text/plain", {"Location": "/map/"})
+            if url.path.startswith("/map/"):
+                return self._map(url.path[len("/map"):])
             if url.path.startswith("/files/") and ws.site:
                 # A schedule file of the chosen site, and nothing else: the name must be one the site has.
                 rel = url.path[len("/files/"):]
                 if rel in ws.schedule_files(ws.site):
-                    with open(os.path.join(ws.folder(ws.site), rel), "rb") as f:
-                        data = f.read()
                     kind = {"xml": "application/xml", "json": "application/json", "pdf": "application/pdf",
                             "csv": "text/csv", "ics": "text/calendar"}.get(rel.rsplit(".", 1)[-1],
                                                                           "application/octet-stream")
-                    self.send_response(200)
-                    self.send_header("Content-Type", kind)
-                    self.send_header("Content-Length", str(len(data)))
-                    self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(rel)}"')
-                    self.send_header("Cache-Control", "no-store")
-                    self.end_headers()
-                    self.wfile.write(data)
-                    return None
+                    return self._file(os.path.join(ws.folder(ws.site), rel), kind, os.path.basename(rel))
             if url.path == "/simulation.png" and ws.sim.get("plot"):
-                with open(os.path.join(ws.folder(ws.sim["site"]), "simulation.png"), "rb") as f:
-                    return self._send(200, f.read(), "image/png")
+                return self._file(os.path.join(ws.folder(ws.sim["site"]), "simulation.png"), "image/png")
             self._send(404, b"not found", "text/plain")
 
+        def _pair(self, body: bytes) -> None:
+            """`POST /api/pair` from the pairing page: redeem the code, give the device its session cookie."""
+            addr = self.client_address[0]
+            if devices is None or limiter.blocked(addr):
+                return self._json({"error": "too many tries; wait a minute"}, 429)
+            with contextlib.suppress(ValueError, AttributeError):
+                secret = devices.redeem(json.loads(body).get("code"),
+                                        rm.device_name(self.headers.get("User-Agent", "")))
+                if secret:
+                    return self._json({"ok": True}, headers={"Set-Cookie": rm.session_cookie(secret)})
+            limiter.fail(addr)
+            self._json({"error": "this code is used up or has expired"}, 403)
+
         def do_POST(self) -> None:
-            """An action. Each needs the token; errors come back as `{"error": ...}` with status 400."""
-            if not self._local() or not secrets.compare_digest(self.headers.get("X-dirtlathe-Token", ""), token):
-                return self._send(403, b"forbidden", "text/plain")
+            """An action. Each needs the token written into the page (which only those allowed to see the page
+            have) and, from a phone, its session; errors come back as `{"error": ...}` with status 400."""
             url = urlsplit(self.path)
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_FILE:
                 return self._json({"error": f"files over {MAX_FILE // 2 ** 20} MB are not taken"}, 413)
+            if self.remote and url.path == "/api/pair":
+                return self._pair(self.rfile.read(min(length, 4096)))
+            who = self.allowed()
+            if who is None or not secrets.compare_digest(self.headers.get("X-dirtlathe-Token", ""), token):
+                # Read (and drop) a small body before refusing: a server that closes with data unread resets the
+                # connection, and the browser then shows a network error instead of the refusal. A large body from
+                # someone not let in is not read at all.
+                self.rfile.read(min(length, 65536))
+                self.close_connection = True
+                return self._send(403, b"forbidden", "text/plain")
             body = self.rfile.read(length)
             try:
                 if url.path == "/api/upload":
@@ -530,7 +664,17 @@ def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
                     return self._json({"site": ws.add(q["name"][0], body, into)})
                 a = json.loads(body or b"{}")
                 site = str(a.get("site") or ws.site or "")
-                if url.path == "/api/select":
+                if url.path == "/api/pair-code":
+                    # Only someone at this computer hands out pairing codes: a phone cannot invite another.
+                    if who != "here" or remote is None or devices is None:
+                        return self._send(403, b"forbidden", "text/plain")
+                    code = devices.new_code()
+                    link = f"{remote['url']}/pair#{code}"
+                    return self._json({"link": link, "svg": rm.qr(link)[0], "minutes": rm.PAIR_TTL_S // 60})
+                if url.path == "/api/unpair":
+                    if devices is None or not devices.remove(str(a.get("id"))):
+                        raise ValueError("no such device")
+                elif url.path == "/api/select":
                     ws.folder(site)
                     ws.site = site
                 elif url.path == "/api/plan":
@@ -566,31 +710,72 @@ def make_server(ws: Workspace, port: int) -> tuple[ThreadingHTTPServer, str]:
             except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, subprocess.TimeoutExpired) as e:
                 self._json({"error": str(e) or type(e).__name__}, 400)
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    httpd.daemon_threads = True
-    return httpd, token
+    local = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    local.daemon_threads = True
+    servers: list[ThreadingHTTPServer] = [local]
+    if remote is not None:
+        far = rm.TLSServer((remote["host"], remote["port"]), Handler, rm.tls_context(remote["cert"], remote["key"]))
+        far.remote = True                                            # type: ignore[attr-defined]
+        servers.append(far)
+        ws.remote = {"url": remote["url"], "fingerprint": remote["fingerprint"], "devices": devices}
+    return servers, token
+
+
+def remote_setup(root: str, port: int, address: str | None = None, host: str = "0.0.0.0",
+                 cert: str | None = None, key: str | None = None) -> dict[str, Any]:
+    """Everything the remote listener needs, made or loaded from `<root>/.remote/`: its certificate (made here
+    unless `cert` and `key` are given), the paired devices, and the address phones will use (`address`, or this
+    computer's first address on the site network)."""
+    from . import remote as rm
+    folder = os.path.join(root, ".remote")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    names = [address] if address else rm.lan_addresses()
+    if cert and key:
+        fp = rm.fingerprint(cert)
+    else:
+        cert, key, fp = rm.certificate(folder, names or ["localhost"])
+    where = names[0] if names else "localhost"
+    return {"host": host, "port": port, "cert": cert, "key": key, "fingerprint": fp,
+            "url": f"https://{where}:{port}", "devices": rm.Devices(os.path.join(folder, "devices.json"))}
 
 
 @contextlib.contextmanager
-def serving(root: str, broker: str, port: int = 8090, monitor_port: int = 8091) -> Iterator[tuple[str, Workspace]]:
-    """Serve the page until the block ends, then stop the server and every child of a run. Yields its address and
-    the workspace.
-    """
+def serving(root: str, broker: str, port: int = 8090, monitor_port: int = 8091,
+            remote: dict[str, Any] | None = None) -> Iterator[tuple[str, Workspace]]:
+    """Serve the page until the block ends, then stop the servers and every child of a run. Yields this computer's
+    address for the page and the workspace."""
     ws = Workspace(root, broker, monitor_port)
-    httpd, _ = make_server(ws, port)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    servers, _ = make_server(ws, port, remote)
+    for srv in servers:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        yield f"http://127.0.0.1:{httpd.server_port}/", ws
+        yield f"http://127.0.0.1:{servers[0].server_port}/", ws
     finally:
-        httpd.shutdown()
-        httpd.server_close()
+        for srv in servers:
+            srv.shutdown()
+            srv.server_close()
         ws.stop()
 
 
-def run_ui(root: str, broker: str, port: int, monitor_port: int, open_browser: bool) -> None:
-    """`dirtlathe ui`: serve the page until stopped (Ctrl-C or SIGTERM)."""
-    with serving(root, broker, port, monitor_port) as (url, ws):
+def run_ui(root: str, broker: str, port: int, monitor_port: int, open_browser: bool,
+           remote_port: int | None = None, address: str | None = None, cert: str | None = None,
+           key: str | None = None) -> None:
+    """`dirtlathe ui`: serve the page until stopped (Ctrl-C or SIGTERM). With `remote_port`, paired phones and
+    other devices may use it too, over HTTPS on that port."""
+    root = os.path.abspath(os.path.expanduser(root))
+    remote = remote_setup(root, remote_port, address, cert=cert, key=key) if remote_port else None
+    with serving(root, broker, port, monitor_port, remote) as (url, ws):
         print(f"dirtlathe ui: {url}  (sites in {ws.root}; Ctrl-C to stop)", flush=True)
+        if remote is not None:
+            # A first pairing code right away, for a site computer with no screen of its own; more come from the
+            # page's "Pair a phone" button.
+            from .remote import PAIR_TTL_S, qr
+            link = f"{remote['url']}/pair#{remote['devices'].new_code()}"
+            print(f"phones and other devices: {remote['url']}/\n"
+                  f"certificate fingerprint, for the phone's warning the first time: {remote['fingerprint']}\n"
+                  f"to pair a phone in the next {PAIR_TTL_S // 60} minutes, scan this with its camera "
+                  f"(or open the link on it):", flush=True)
+            print(qr(link)[1] or "", link, sep="", flush=True)
         if open_browser:
             import webbrowser
             with contextlib.suppress(Exception):
@@ -598,4 +783,3 @@ def run_ui(root: str, broker: str, port: int, monitor_port: int, open_browser: b
         with contextlib.suppress(KeyboardInterrupt):
             while True:
                 time.sleep(3600)
-
