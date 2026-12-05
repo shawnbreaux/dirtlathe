@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use dirtlathe, please cite it as below."
 title: "dirtlathe: an open language for programmable, closed-loop earthmoving"
-version: 0.0.16
-date-released: 2026-12-04
+version: 0.0.17
+date-released: 2026-12-05
 license: Apache-2.0
 authors:
   - family-names: Roberts

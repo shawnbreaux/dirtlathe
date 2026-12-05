@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.17] - 2026-12-05
 
 Added
 - **The console on phones and other devices.** `dirtlathe ui --remote` serves the page over HTTPS on the site
