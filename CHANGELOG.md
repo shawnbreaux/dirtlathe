@@ -24,6 +24,10 @@ Fixed
   defined but never applied, so a person near the camera could get a circle of a few centimetres.
 - A machine kept every e-stop latency it measured for as long as it ran; it now keeps only the worst.
 - The console keeps at most 2,000 characters of each line its children print.
+- The simulated world scored the true ground against the design, not against what the site's work finishes at:
+  a pad under asphalt laid by others scored 0 % in tolerance when it was 98.6 %. Found by a site soak.
+- The controller's final report repeated every line it had printed, for the whole run; it now repeats the last
+  1,000 and says how many there were. The simulated world remembers the last 4,096 order ids, not all of them.
 - Removed code nothing used (`plan._tally_materials`, an unread list in the physics model, an unread time in the
   rain gauge, an unused constant in the console).
 

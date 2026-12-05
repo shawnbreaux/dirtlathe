@@ -28,6 +28,7 @@ import os
 import subprocess
 import sys
 import time
+from collections import deque
 from typing import Any
 
 import numpy as np
@@ -45,6 +46,7 @@ HELD_PASS_MIN = 30.0      # a pass whose machine has not been in a safe, working
 # How far a machine's or probe's clock may differ from the controller's. Surveys and finished passes are put in
 # order by their timestamps, so a clock that is off makes the plan count a pass twice or not at all.
 MAX_CLOCK_SKEW_S = 2.0
+REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 
 
 def _r3(t: float | None) -> float | None:
@@ -625,12 +627,15 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
     if wait_for_clock:                               # a simulated site publishes its clock; a real one does not
         from .bus import wait_clock
         clock = wait_clock(bus, site, timeout=5.0)
-    logs: list[str] = []
+    logs: deque[str] = deque(maxlen=REPORT_LOG_LINES)
+    printed = 0
 
     def log(s: str) -> None:
-        """Print a log line at once, and keep it for the report."""
+        """Print a log line at once, and keep the latest for the report."""
+        nonlocal printed
         print(s, flush=True)
         logs.append(s)
+        printed += 1
     ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes)
     files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
     last_hb = last_status = 0.0
@@ -661,7 +666,8 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             # Sleep for what is left of one planning step (`dt` site minutes of wall time).
             time.sleep(max(0.002, clock.wall(ctl.dt) - (time.time() - now)))
         rep = ctl.report()
-        rep["log"] = logs
+        rep["log"] = list(logs)
+        rep["log_lines"] = printed                   # how many were printed; the report has the last 1000
         return rep
     finally:
         if files is not None:

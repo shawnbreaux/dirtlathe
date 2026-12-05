@@ -624,3 +624,18 @@ def test_physics_dozer_follows_its_path():
     b.close()
     assert np.hypot(x - 140, y - 20) < 3 and max(dev) < 3     # reached the end, stayed on the line (ft)
     assert np.degrees(b.max_tilt) < 15                          # did not tip
+
+
+def test_the_world_scores_the_true_ground_under_paving_by_others(tmp_path):
+    """With asphalt laid by others on the pad, the site's work finishes 3 in under the design: ground at that
+    surface is in tolerance, ground at the design is not (it was scored against the design before)."""
+    for f in ("pad_north_design.xml", "pad_north_existing.xml"):
+        shutil.copy(os.path.join(EXAMPLES, f), tmp_path)
+    shutil.copy(os.path.join(EXAMPLES, "pad_north_full.dirt"), tmp_path / "full.dirt")
+    w = World(load(str(tmp_path / "full.dirt")), str(tmp_path))
+    mk = w.g.masks["pad"]
+    assert np.allclose(w.final[mk], w.design[mk] - 0.25)
+    w.z = w.final.copy()
+    assert w.truth()["zones"]["pad"]["within_tolerance_pct"] == 100.0
+    w.z = w.design.copy()
+    assert w.truth()["zones"]["pad"]["within_tolerance_pct"] == 0.0

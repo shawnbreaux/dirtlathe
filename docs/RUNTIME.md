@@ -340,7 +340,20 @@ minute as one at 600×.
 python tools/site_soak.py out/ --speed 6                              # 35 minutes
 python tools/site_soak.py out/ --speed 60 --event broker-restart@45   # restart the broker 45 s in
 python tools/site_soak.py out/ --speed 60 --event controller-kill@60  # kill -9 the controller, start it again
+python tools/site_soak.py out/ --speed 6 --browser                    # and a phone-sized browser on the live map
 ```
+
+**The whole example, with a phone watching** (`examples/pad_north_full.dirt`: topsoil, earthwork to subgrade, a
+storm drain, two stone layers and a riprap apron; 79 minutes at 6×, December 2026). The job finished in 473 site
+minutes, every task in order, 408 passes, the volume ledger closed to 2e-11. No process logged a warning or an
+error, all exited with code 0, all 56,116 recorded messages were valid. Memory over the second half of the run:
+the controller 52 MB, growing 18 kB/min (a cache of work lanes that stops growing once each task has its lanes:
+traced with `tracemalloc`, 289 KB over the whole job); the monitor 50 MB, 4 kB/min; each machine 42 MB, 1–3
+kB/min; world, probe and broker under 2 kB/min. A phone-sized browser kept the live map open throughout: its
+JavaScript heap stayed between 0.9 and 1.7 MB (0.3 kB/min after garbage collection), page elements and event
+listeners steady, no page errors. This run found that the simulated world scored the pad against the design,
+not under the asphalt laid by others (0 % "in tolerance" against 96.7 % measured); after the fix the same job at
+60× scores 98.6 % on the true ground.
 
 **The job** (35 minutes at 6×): finished in 209 site minutes with 6 replans, 97.4 % of the pad in tolerance on
 the true ground, soil factors learned as 1.300 and 0.708 (true 1.3 and 0.7), volume ledger closed to 2e-12.

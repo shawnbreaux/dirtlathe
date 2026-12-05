@@ -46,6 +46,8 @@ def active(spans: list[dict], t: float) -> dict | None:
     """The scripted fault that is under way at site minute `t`, or None."""
     return next((s for s in spans if s["from"] <= t < s["to"]), None)
 
+SEEN_ORDERS = 4096        # order ids the world remembers, to apply each finished pass once
+
 
 class World:
     """The true state of the simulated site: the ground, the loose soil lying on it, and the stockpiles.
@@ -62,6 +64,10 @@ class World:
         self.g = SiteGrid(model, base_dir)
         self.m = model
         self.design, self.z = self.g.design_and_existing()
+        # What the site's own work finishes at, and what the truth is scored against: the design, less any paving
+        # or slab laid on top by others.
+        from ..stages import finished
+        self.final = finished(model, self.design, self.g.masks, self.g.unit)
         self.z0 = self.z.copy()
         # Height of loose (placed, not yet compacted) soil in each cell. Rolling squeezes it down.
         self.loose = np.zeros_like(self.z)
@@ -80,7 +86,9 @@ class World:
         # ground itself (see `truth`).
         self.ledger = 0.0                   # booked change of ground volume
         self.applied = 0
-        self.seen_orders: set[str] = set()
+        # The latest order ids applied, so a report repeated by MQTT moves no earth twice. Bounded, like a machine's
+        # own list: a repeat arrives within seconds, not thousands of orders later.
+        self.seen_orders: dict[str, None] = {}
         self.duplicates = 0
 
     def _mask(self, poly: list | None) -> np.ndarray:
@@ -143,7 +151,9 @@ class World:
         if order["orderId"] in self.seen_orders:      # physics happens once, however often it is reported
             self.duplicates += 1
             return {"orderId": order["orderId"], "op": op, "duplicate": True}
-        self.seen_orders.add(order["orderId"])
+        self.seen_orders[order["orderId"]] = None
+        if len(self.seen_orders) > SEEN_ORDERS:
+            del self.seen_orders[next(iter(self.seen_orders))]     # the oldest (dicts keep insertion order)
         lim, dep = order.get("limits") or {}, order.get("deposit") or {}
         thr = float((order.get("target") or {}).get("tolerance", 0.0)) / u
         win = self._mask(order.get("window"))
@@ -289,14 +299,15 @@ class World:
         self.stock[name] = v if "holds" in msg else self.stock[name] + v
 
     def truth(self) -> dict:
-        """Ground-truth score of the finish zones, for the test report only."""
+        """Ground-truth score of the finish zones against what this site's work finishes at (under any paving by
+        others), for the test report only."""
         res: dict[str, Any] = {}
         for name, zd in self.m.zones.items():
             if zd.get("role") != "finish" or name not in self.g.masks or self.g.masks[name] is None:
                 continue
             mk = self.g.masks[name]
             tol = zd["tolerance"].to(self.g.unit) if zd.get("tolerance") else 0.1
-            e = (self.z - self.design)[mk]
+            e = (self.z - self.final)[mk]
             res[name] = {"within_tolerance_pct": round(100 * float((np.abs(e) <= tol + 1e-9).mean()), 2),
                          "p95_abs": round(float(np.percentile(np.abs(e), 95)), 4), "tolerance": tol}
         return {"zones": res, "ledger_error": float(self.ledger - (self.z - self.z0).sum() * self.area),
