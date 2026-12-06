@@ -31,7 +31,7 @@ dirtlathe talks to field equipment through files and simple streams, so it works
 
 These have no public interface that third-party software can use to command the machine, so dirtlathe can only feed them design files:
 
-- **Cat Command** (remote control). It is a closed radio link between Cat's console or station and the machine. dirtlathe cannot send it steering commands.
+- **Cat Command** (remote control). It is a closed radio link between Cat's console or station and the machine. dirtlathe cannot send it steering commands. A person at the console can still drive by dirtlathe's plan: see [A rented Cat machine](#a-rented-cat-machine-dirtlathe-measures-and-plans-a-person-drives-from-outside).
 - **Teleo** retrofit kits are closed. **Bluelight** kits (rollers and haul trucks) are closed too, but its maker says it will write an integration and an API for a customer. dirtlathe Wire and `dirtlathe conform` are what to hand them.
 - **Bobcat** remote control (the radio kit and the MaxControl iPhone app) and the handsets of remote trench rollers. Built to run with nobody aboard, and closed.
 - **DJI flight control.** Fly with DJI's own apps; dirtlathe only reads the scans.
@@ -218,6 +218,61 @@ Checked in November 2026. "Open" means outside software can command it without t
 
 No rental yard offers a machine in the first four rows. The machines that can be rented and run with nobody
 aboard are closed, except where a kit maker opens an API.
+
+### A rented Cat machine: dirtlathe measures and plans, a person drives from outside
+
+A rented machine cannot be made to drive itself. Rental agreements commonly forbid fitting anything to the machine
+or changing it without the owner's written consent, and Cat's own remote control, Cat Command, is closed (above).
+What can be done, with nobody in the seat:
+
+| Part | What does it | Who |
+|---|---|---|
+| Driving | **Cat Command** line-of-sight console, worn on a harness, within sight of the machine | A person, outside the machine |
+| The blade's height | **Cat Grade with 3D**, on the dozers that have it, holding the next-pass surface dirtlathe writes | The machine |
+| Where the machine is | An RTK receiver in a box with magnet feet on the roof, nothing wired into the machine | dirtlathe (`dirtlathe nmea`) |
+| What the ground is | Mast lidar or a walked rover, between passes | dirtlathe (`dirtlathe terrain --watch`) |
+| Where to cut and fill next | The operator's guide on a phone strapped beside the console | dirtlathe (`/guide`) |
+| People on the site | Cameras, tags, Wi-Fi | dirtlathe (`dirtlathe sense`), shown as a red alarm on the guide |
+| Stopping | The console's own stop, and Cat's optional A-Stop for people on the ground | The machine |
+
+**What to ask the rental yard for.** Ask for a D3-series skid steer or compact track loader that is
+**Command-ready** (a dealer-installed field kit makes one so), with the line-of-sight console, or a small dozer
+with Cat Command for Dozing and Cat Grade with 3D. Ask, in writing, whether a magnet-mount receiver on the roof
+is allowed. If neither Command machine is in the fleet, dirtlathe still measures and plans, and a person in the
+seat drives by the same phone page; that is not autonomy, and the docs do not call it that.
+
+**Setting up, once per rental.**
+
+```
+# the site computer: the monitor (it serves the guide) on the console's map port, the console for phones,
+# and the scans as they come in
+dirtlathe monitor site.dirt --broker mqtts://monitor@site-server --port 8091
+dirtlathe ui --remote
+dirtlathe terrain site.dirt --watch scans/ --broker mqtts://probe@site-server --world-origin E,N
+
+# the receiver on the rented machine, streaming over Wi-Fi to the site computer
+dirtlathe nmea site.dirt tcp://receiver:2101 --machine cat1 --origin LAT,LON --broker mqtts://cat1@site-server
+
+# a dozer with Cat Grade with 3D: the next pass, loaded by USB stick or VisionLink
+dirtlathe export site.dirt --to landxml -o next.xml --ground scans/latest.las --world-origin E,N
+```
+
+Pair the phone with the console (its QR code), then open `https://SITE-COMPUTER:8443/map/guide?machine=cat1`.
+The console passes the page through from the monitor, so the phone gets it with the console's sign-in and
+encryption; the monitor itself listens on the site computer only. While a run is going the console also links
+to it as **Operator's guide**, under the live map.
+
+**What the guide shows.** One machine, its front up. In large type the ground under it: CUT, FILL or ON GRADE,
+with the amount. Beneath that, the nearest ground still to cut and still to fill, as a distance and a direction
+from the machine ("23 ft ahead-left"). Full-width alarms, with a beep and a buzz once each is new: a person in
+the work area (with how far and which way), the site e-stop, a position that has stopped coming for 3 seconds,
+a receiver without an RTK fix, and a lost link to the site. A position or a link that is lost blanks the
+readings rather than show old ones. The page keeps the phone's screen on where the browser allows it.
+
+**What it does not do.** dirtlathe cannot stop the rented machine; the person at the console does, and the
+guide tells them when. It reads the ground from the last survey, so a reading is as old as the survey, which the
+page shows. Its readings are of the ground, not of the blade: on a Cat Grade machine the blade is the machine's
+business.
 
 ## Placing the site on the earth
 

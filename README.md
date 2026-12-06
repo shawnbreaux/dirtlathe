@@ -71,7 +71,8 @@ of design.
 | [SPEC.md](https://github.com/shawnbreaux/dirtlathe/blob/main/SPEC.md) | Language, execution semantics, dirtlathe Wire messages, safety model |
 | [docs/RUNTIME.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/RUNTIME.md) | Running a site: plan, controller, simulated site, secured broker, monitor; what the system tests showed |
 | [docs/MATERIALS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/MATERIALS.md) | Soils, topsoil, aggregate and riprap: the catalogue, where each may go, how a zone is built in layers, what LandXML gives |
-| [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; what cannot be connected |
+| [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md) | Field equipment: grade control, RTK, lidar, cameras; coordinates; levelling a field and cutting a swale with no design; a grade box beside AgOpenGPS; a rented Cat driven from its remote console by the operator's guide; what cannot be connected |
+| [docs/MACHINES.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/MACHINES.md) | Which machine to use with nobody aboard: what is sold without a cab, and how to make an old machine's controls open |
 | [docs/INTEGRATIONS.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/INTEGRATIONS.md) | Every integration, its licence and what it was tested against; what was left out and why |
 | [docs/SIMULATOR.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/SIMULATOR.md) | Reference simulator: model, equations, invariants, limitations |
 | [results/study.md](https://github.com/shawnbreaux/dirtlathe/blob/main/results/study.md) | Monte Carlo study, 420 seeded runs |

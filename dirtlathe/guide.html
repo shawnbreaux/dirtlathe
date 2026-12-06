@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--
+  The operator's guide: one phone page for the person who drives a machine that dirtlathe cannot drive, such as a
+  rented Cat run from its Cat Command console. dirtlathe measures, plans and warns; the person steers.
+
+  `dirtlathe monitor` serves it at /guide (the console shows it at /map/guide). It reads the same frames as the
+  dashboard, from /events, and adds nothing to them, so it needs no controller: a position stream (`dirtlathe nmea`
+  from a receiver clipped to the machine) and surveys (`dirtlathe terrain --watch`) are enough.
+
+  What it shows, for one machine (?machine=NAME, or the only one there is):
+    - the ground under the machine against the design, as one large word and number: CUT, FILL or ON GRADE;
+    - the ground around it, turned so that the machine's front is up;
+    - the nearest ground still to cut and still to fill, as a distance and a direction from the machine;
+    - full-width alarms for a person in the work area, the site e-stop, a lost or poor position, a lost link.
+
+  The map is one signed byte per cell, measured minus design in tenths of the finish tolerance (-128 = no data),
+  rows from the site's lowest y upward. See dirtlathe/monitor.py.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111111">
+<title>dirtlathe operator guide</title>
+<style>
+/* The same colours as the dashboard: red = ground too high (cut), blue = too low (fill), grey = within tolerance. */
+:root {
+  --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e2e2de; --text-primary: #191919; --text-secondary: #666666;
+  --neutral: #efefef; --high: #ec4647; --low: #257de0; --critical: #dc3c3d; --warning: #fbb315;
+  --machine: #191919; --machine-ring: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --surface-0: #111111; --surface-1: #191919; --line: #2c2c2c; --text-primary: #efefef; --text-secondary: #9c9c9c;
+          --neutral: #383838; --high: #eb6263; --low: #338ced; --machine: #efefef; --machine-ring: #191919; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font: 16px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--surface-0);
+       color: var(--text-primary); display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; padding: 8px 14px; background: var(--surface-1);
+         border-bottom: 1px solid var(--line); font-size: 14px; }
+header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--text-secondary); font-size: 13px; }
+/* Alarms: one line each, full width, above everything else. Critical ones are red with white text. */
+#alarms div { padding: 12px 14px; font-weight: 700; font-size: 18px; }
+#alarms .critical { background: var(--critical); color: #fff; }
+#alarms .warning { background: var(--warning); color: #191919; }
+#readout { text-align: center; padding: 10px 10px 4px; }
+#word { font-size: 44px; font-weight: 800; letter-spacing: .02em; line-height: 1.05; }
+#amount { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#where { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 6px 12px; }
+#where > div { background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+#where .v { white-space: pre-line; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#wrap { flex: 1; min-height: 200px; position: relative; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+footer { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 14px;
+         background: var(--surface-1); border-top: 1px solid var(--line); }
+button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-0);
+         color: var(--text-primary); }
+#pick { padding: 20px; display: none; }
+#pick button { display: block; width: 100%; margin: 8px 0; font-size: 20px; }
+</style>
+</head>
+<body>
+<header><b id="title">dirtlathe</b><span id="link" class="muted">connecting…</span></header>
+<div id="alarms" role="alert" aria-live="assertive"></div>
+<div id="pick"><p>Which machine are you driving?</p></div>
+<section id="readout" aria-live="polite"><div id="word">–</div><div id="amount"></div><div id="under" class="muted"></div></section>
+<section id="where"><div><span class="muted">Nearest to cut</span><div class="v" id="cut">–</div></div>
+                    <div><span class="muted">Nearest to fill</span><div class="v" id="fill">–</div></div></section>
+<div id="wrap"><canvas id="map" aria-label="ground around the machine, its front up"></canvas></div>
+<footer><span id="age" class="muted"></span><button id="sound">Turn on alarm sound</button></footer>
+<script>
+const DATA = /*DIRTLATHE_DATA*/null;
+const site = DATA.site;
+const $ = (id) => document.getElementById(id);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const U = site.unit, TOL = site.tol, [ROWS, COLS] = site.shape;
+const STALE_S = 3;                          // a position older than this is not shown as current
+const VIEW_M = 15;                          // metres from the machine to the edge of the map, across its width
+const fmt = (v) => (+v.toFixed(2)).toString();
+
+// Which machine: the one named in the address, or the only one the site has, or the person picks.
+const names = Object.keys(site.machines);
+let me = new URLSearchParams(location.search).get("machine") || (names.length === 1 ? names[0] : null);
+if (me && !site.machines[me]) me = null;
+if (!me) {
+  $("pick").style.display = "block";
+  for (const n of names) {
+    const b = document.createElement("button");
+    b.textContent = `${n} (${site.machines[n]})`;
+    b.onclick = () => { location.search = "?machine=" + encodeURIComponent(n); };
+    $("pick").appendChild(b);
+  }
+}
+$("title").textContent = `${site.site}${me ? " · " + me : ""}`;
+
+// Everything currently known. Frames carry the whole of machines, people and estop; a map only when it changes.
+let view = {machines: {}, people: {}, estop: false}, map = null, mapAt = null, skew = null;
+
+// The value of the map at a site point: measured minus design in site units, or null where there is no survey.
+function at(x, y) {
+  if (!map) return null;
+  const i = Math.floor((x - site.origin[0]) / site.cell), j = Math.floor((y - site.origin[1]) / site.cell);
+  if (i < 0 || j < 0 || i >= COLS || j >= ROWS) return null;
+  const q = map[j * COLS + i];
+  return q === -128 ? null : q * TOL / 10;
+}
+
+// A direction from the machine, in words, relative to where its front points (heading: radians, counter-clockwise
+// from site +x). Eight sectors of 45 degrees; positive angles are to the left.
+function side(m, x, y) {
+  let a = Math.atan2(y - m.y, x - m.x) - m.h;
+  a = Math.atan2(Math.sin(a), Math.cos(a));
+  const words = ["ahead", "ahead-left", "left", "behind-left", "behind", "behind-right", "right", "ahead-right"];
+  return words[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
+// The nearest cell centre that is out of tolerance high (cut) and low (fill). A full scan: the map is at most
+// 160 × 160 cells, so this is a few milliseconds even on a phone.
+function nearest(m) {
+  let cut = null, fill = null;
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+    const q = map[j * COLS + i];
+    if (q === -128 || Math.abs(q) <= 10) continue;
+    const x = site.origin[0] + (i + 0.5) * site.cell, y = site.origin[1] + (j + 0.5) * site.cell;
+    const d = Math.hypot(x - m.x, y - m.y), v = q * TOL / 10;
+    if (v > 0 && (!cut || d < cut.d)) cut = {d, x, y, v};
+    if (v < 0 && (!fill || d < fill.d)) fill = {d, x, y, v};
+  }
+  return {cut, fill};
+}
+
+// -- alarms: sound and vibration ----------------------------------------------------------------
+// Browsers allow sound only after a tap, so the button turns it on. Vibration works without one, on Android.
+let audio = null;
+$("sound").onclick = () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume(); beep(); $("sound").textContent = "Alarm sound on"; $("sound").disabled = true;
+};
+function beep() {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = 880; o.connect(g); g.connect(audio.destination);
+  g.gain.setValueAtTime(0.4, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.6);
+  o.start(); o.stop(audio.currentTime + 0.6);
+}
+let alarmed = new Set();                    // alarms already sounded; a new one sounds once, a standing one does not
+function alarms(list) {
+  $("alarms").innerHTML = list.map(([lvl, t]) => `<div class="${lvl}">${esc(t)}</div>`).join("");
+  const now = new Set(list.filter(([lvl]) => lvl === "critical").map(([, t]) => t.split(":")[0]));
+  if ([...now].some((k) => !alarmed.has(k))) { beep(); if (navigator.vibrate) navigator.vibrate([400, 150, 400]); }
+  alarmed = now;
+}
+
+// -- drawing ------------------------------------------------------------------------------------
+const cv = $("map"), cx = cv.getContext("2d");
+function colour(q) {                        // the dashboard's seven bands, simplified to three for a small screen
+  if (Math.abs(q) <= 10) return css("--neutral");
+  return q > 0 ? css("--high") : css("--low");
+}
+function drawMap(m) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.fillStyle = css("--surface-0"); cx.fillRect(0, 0, w, h);
+  if (!m) return;
+  const R = VIEW_M / (site.unit_m || 1), s = w / (2 * R);
+  // Site to screen: the machine at the middle, its front up (site y is up, screen y is down).
+  cx.save(); cx.translate(w / 2, h * 0.6); cx.scale(s, -s); cx.rotate(Math.PI / 2 - m.h); cx.translate(-m.x, -m.y);
+  if (map) {
+    const reach = Math.hypot(R, (h / s)) , c = site.cell;
+    const i0 = Math.max(0, Math.floor((m.x - reach - site.origin[0]) / c)), i1 = Math.min(COLS - 1, Math.floor((m.x + reach - site.origin[0]) / c));
+    const j0 = Math.max(0, Math.floor((m.y - reach - site.origin[1]) / c)), j1 = Math.min(ROWS - 1, Math.floor((m.y + reach - site.origin[1]) / c));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const q = map[j * COLS + i];
+      if (q === -128) continue;
+      cx.fillStyle = colour(q);
+      cx.fillRect(site.origin[0] + i * c, site.origin[1] + j * c, c * 1.02, c * 1.02);   // 2 % overlap: no seams
+    }
+  }
+  // Zone outlines, thin, and people as red discs with a ring.
+  cx.lineWidth = 1.5 / s; cx.strokeStyle = css("--text-secondary");
+  for (const z of Object.values(site.zones)) {
+    cx.beginPath(); z.polygon.forEach(([x, y], k) => k ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.closePath(); cx.stroke();
+  }
+  for (const [x, y] of Object.values(view.people)) {
+    cx.beginPath(); cx.arc(x, y, 9 / s, 0, 7); cx.fillStyle = css("--critical"); cx.fill();
+    cx.lineWidth = 3 / s; cx.strokeStyle = css("--machine-ring"); cx.stroke();
+  }
+  cx.restore();
+  // The machine: an arrowhead at the middle, always pointing up.
+  cx.save(); cx.translate(w / 2, h * 0.6);
+  cx.beginPath(); cx.moveTo(0, -18); cx.lineTo(12, 12); cx.lineTo(0, 6); cx.lineTo(-12, 12); cx.closePath();
+  cx.lineJoin = "round"; cx.lineWidth = 6; cx.strokeStyle = css("--surface-1"); cx.stroke();
+  cx.fillStyle = css("--machine"); cx.fill(); cx.restore();
+  // The scale, on a plain strip so it reads over any colour.
+  const label = `front ↑   ${Math.round(R)} ${U} to each side`;
+  cx.font = "12px system-ui"; cx.fillStyle = css("--surface-1"); cx.fillRect(0, 0, cx.measureText(label).width + 16, 24);
+  cx.fillStyle = css("--text-secondary"); cx.fillText(label, 8, 16);
+}
+
+// -- one frame --------------------------------------------------------------------------------
+function render() {
+  if (!me) return;
+  const m = view.machines[me], list = [];
+  const people = Object.values(view.people);
+  if (view.estop) list.push(["critical", "SITE E-STOP PRESSED: keep the machine stopped"]);
+  if (people.length) {
+    // The nearest person, by distance from the machine (any one, if the machine's position is not known).
+    const p = m ? people.reduce((a, b) => Math.hypot(a[0] - m.x, a[1] - m.y) <= Math.hypot(b[0] - m.x, b[1] - m.y) ? a : b) : null;
+    list.push(["critical", `PERSON: in the work area${p ? `, ${fmt(Math.hypot(p[0] - m.x, p[1] - m.y))} ${U} ${side(m, ...p)}` : ""}. Stop the machine.`]);
+  }
+  // How old the machine's position is, on the server's clock: `seen` is when the monitor got it, `skew` turns this
+  // phone's clock into the server's. Counted between frames too, so a receiver that falls silent is noticed.
+  const age = m && m.seen != null && skew != null ? Date.now() / 1000 - skew - m.seen : 0;
+  const stale = !m || age > STALE_S;
+  if (es.readyState !== 1) list.push(["critical", "LINK: no data from the site; drive by sight only"]);
+  else if (!m) list.push(["warning", `No position from ${me} yet`]);
+  else if (stale) list.push(["critical", `POSITION: none from ${me} for ${Math.round(age)} s`]);
+  else if (m.fix && m.fix !== "rtk-fixed") list.push(["warning", `Position is ${m.fix}, not RTK fixed: readings are rough`]);
+  alarms(list);
+
+  const v = m ? at(m.x, m.y) : null;
+  const word = $("word"), amt = $("amount");
+  if (!m || stale) { word.textContent = "–"; word.style.color = ""; amt.textContent = ""; }
+  else if (v == null) { word.textContent = "NO SURVEY"; word.style.color = css("--text-secondary"); amt.textContent = "here"; }
+  else if (Math.abs(v) <= TOL) { word.textContent = "ON GRADE"; word.style.color = css("--text-secondary"); amt.textContent = `${v >= 0 ? "+" : ""}${fmt(v)} ${U}`; }
+  else { word.textContent = v > 0 ? "CUT" : "FILL"; word.style.color = v > 0 ? css("--high") : css("--low"); amt.textContent = `${fmt(Math.abs(v))} ${U}`; }
+  $("under").textContent = m && !stale ? `ground under the machine, tolerance ±${fmt(TOL)} ${U}` : "";
+
+  const n = m && map && !stale ? nearest(m) : {};
+  // Within a cell of the machine, the nearest such ground is the ground it stands on.
+  const say = (p) => p ? (p.d <= site.cell ? "here" : `${fmt(p.d)} ${U}\n${side(m, p.x, p.y)}`) : (map ? "none" : "no survey");
+  $("cut").textContent = say(n.cut); $("fill").textContent = say(n.fill);
+  $("age").textContent = mapAt != null && skew != null
+    ? `survey ${Math.max(0, Math.round((Date.now() / 1000 - skew - mapAt) / 60))} min old` : "no survey yet";
+  drawMap(m && !stale ? m : null);
+}
+
+function apply(f) {
+  for (const k of ["machines", "people", "estop"]) if (f[k] !== undefined) view[k] = f[k];
+  if (f.now != null) skew = Date.now() / 1000 - f.now;     // this phone's clock minus the server's
+  if (f.map) {
+    const raw = atob(f.map); map = new Int8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) map[i] = raw.charCodeAt(i) << 24 >> 24;
+    mapAt = f.map_t;                           // the survey's own time (the site clock), or null if it had none
+  }
+  render();
+}
+
+// Live frames; the browser reconnects by itself. A timer re-renders so that silence is noticed and shown.
+const es = new EventSource("events");          // relative: works at /guide and behind the console's /map/guide
+es.onmessage = (e) => apply(JSON.parse(e.data));
+es.onerror = () => { $("link").textContent = "reconnecting…"; };
+es.onopen = () => { $("link").textContent = "live"; };
+setInterval(render, 1000);
+window.addEventListener("resize", render);
+// Keep the screen on while driving, where the browser allows it.
+if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {});
+</script>
+</body>
+</html>

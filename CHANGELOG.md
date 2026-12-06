@@ -3,6 +3,20 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Added
+- **The operator's guide**, for a machine dirtlathe cannot drive: a rented Cat run from its Cat Command console,
+  or any machine with a person driving. `dirtlathe monitor` serves a phone page at `/guide` (`/map/guide` through
+  the console): the ground under the machine as CUT, FILL or ON GRADE, the nearest ground still to cut and to fill
+  as a distance and direction from the machine, and alarms with sound and vibration for a person in the work area,
+  the site e-stop, a lost or rough position and a lost link. It needs only a position stream and surveys, no
+  controller. Frames now carry each machine's GNSS fix and when it was heard (`fix`, `seen`) and the monitor's
+  clock (`now`).
+- docs/FIELD.md: "A rented Cat machine", how to set it up and what to ask the rental yard for.
+- docs/MACHINES.md: which machines are sold without a cab, and how to make an old machine's controls open
+  (mechanical, pilot and electro-hydraulic controls compared).
+
 ## [0.0.17] - 2026-12-05
 
 Added

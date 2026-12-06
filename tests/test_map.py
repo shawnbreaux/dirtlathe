@@ -211,3 +211,88 @@ def test_the_page_draws_it_all_without_errors(tmp_path):
             assert not errors
         finally:
             b.close()
+
+
+def test_the_operators_guide(tmp_path, mqtt_broker):
+    """`/guide` is the phone page for a person driving a machine dirtlathe cannot drive (a rented Cat from its remote
+    console). Fed only a survey and a position, with no controller: it says CUT over ground that is too high, raises
+    a full-width alarm for a person and one for a position that stops coming, and names the nearest ground to cut."""
+    import socket
+
+    from dirtlathe import monitor
+    from dirtlathe.runtime.bus import Bus
+    m = load(EXAMPLE)
+    site, name = m.site["name"], next(iter(m.machines))
+    fr = Frames(m, EXAMPLES)
+    g = fr.g
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    t = threading.Thread(target=monitor.serve, args=(m, EXAMPLES, mqtt_broker, port, None, "127.0.0.1"), daemon=True)
+    t.start()
+    pub = Bus(mqtt_broker, "test-guide").start([])
+    feeding = threading.Event()
+    feeding.set()
+    # The machine in the middle of the grid, facing +x, reporting four times a second while `feeding` is set.
+    mx, my = g.x0 + g.nx * g.cell / 2, g.y0 + g.ny * g.cell / 2
+
+    def report() -> None:
+        """Publish the machine's state, as `dirtlathe nmea` would, until told to stop."""
+        seq = 0
+        while feeding.is_set():
+            seq += 1
+            msg = wire.state(site, name, seq, None, mx, my, 0.0, False, 0.0)
+            msg["gnss"] = {"fix": "rtk-fixed", "sats": 20, "age": 1.0, "hdop": 0.6}
+            pub.pub(wire.topic(site, name, "state"), msg)
+            time.sleep(0.25)
+    feeder = threading.Thread(target=report, daemon=True)
+    try:
+        for _ in range(100):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/guide?machine={name}", timeout=2) as r:
+                    html = r.read().decode()
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            pytest.fail("the monitor never answered")
+        assert "operator guide" in html and f'"site":"{site}"' in html and "/*DIRTLATHE_DATA*/null" not in html
+        # The whole surveyed ground two tolerances above the design: cut everywhere.
+        z = np.where(np.isfinite(fr.design), fr.design + 2 * fr.tol, np.nan)
+        pub.pub(wire.topic(site, None, "terrain"), wire.terrain(site, "mast", 1, (g.x0, g.y0), g.cell, z.shape,
+                                                                   data=wire.encode_heights(z)), qos=1)
+        feeder.start()
+        sync = pytest.importorskip("playwright.sync_api")
+        with sync.sync_playwright() as p:
+            try:
+                b = p.chromium.launch()
+            except Exception as e:                   # no browser installed for Playwright
+                pytest.skip(f"no browser: {e}")
+            try:
+                pg = b.new_page(viewport={"width": 390, "height": 800})
+                errors: list[str] = []
+                pg.on("pageerror", lambda e: errors.append(str(e)))
+                pg.goto(f"http://127.0.0.1:{port}/guide?machine={name}")
+                pg.wait_for_function("document.getElementById('word').textContent === 'CUT'", timeout=10000)
+                assert pg.inner_text("#cut") == "here"                 # all of the ground is high
+                assert pg.inner_text("#fill") == "none"
+                assert pg.inner_text("#alarms") == ""
+                pub.pub(wire.topic(site, None, "detection"),
+                        wire.detection(site, "cam1", 1, "person", mx + 10, my, ts=time.time()))
+                pg.wait_for_function("document.getElementById('alarms').textContent.includes('PERSON')",
+                                     timeout=5000)
+                assert "ahead" in pg.inner_text("#alarms")          # +x of a machine facing +x
+                feeding.clear()                                     # the receiver falls silent
+                pg.wait_for_function("document.getElementById('alarms').textContent.includes('POSITION')",
+                                     timeout=8000)
+                assert pg.inner_text("#word") == "–"
+                assert not errors, errors
+            finally:
+                b.close()
+    finally:
+        feeding.clear()
+        if feeder.is_alive():
+            feeder.join(2)
+        pub.pub("sim/pad_north/end", {}, qos=1, wait=3.0)
+        pub.stop()
+        t.join(15)

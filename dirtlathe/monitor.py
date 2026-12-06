@@ -32,6 +32,7 @@ from .grid import SiteGrid
 MAX_PX = 160          # longest side of the map sent to browsers
 TRAIL = 400           # points kept of where each machine has been
 PAGE = os.path.join(os.path.dirname(__file__), "monitor.html")
+GUIDE = os.path.join(os.path.dirname(__file__), "guide.html")   # the operator's phone page, served at /guide
 
 
 class Frames:
@@ -121,7 +122,12 @@ class Frames:
                                              "h": msg["pose"]["heading"], "safety": msg["safetyState"],
                                              "order": msg.get("orderId"), "progress": msg.get("progress", 0),
                                              "errors": [e["code"] for e in msg.get("errors", [])],
-                                             "stopLatencyS": msg.get("stopLatencyS")}
+                                             "stopLatencyS": msg.get("stopLatencyS"),
+                                             # The receiver's fix (from `dirtlathe nmea`), and when this monitor
+                                             # heard the state, on its own clock: the operator's guide uses them
+                                             # to warn of a rough or lost position.
+                                             "fix": (msg.get("gnss") or {}).get("fix"),
+                                             "seen": round(time.time(), 2)}
             # The trail gets a point only when the machine has moved half a cell: a parked machine reporting every
             # second adds nothing, and the last TRAIL points are kept, so memory is bounded however long the run.
             t = self.trails.setdefault(msg["machine"], [])
@@ -192,7 +198,8 @@ class Frames:
         """The current state as one frame. The map is large, so it is only included when `full`."""
         s = self.state
         f = {"t": s["t"], "machines": s["machines"], "orders": s["orders"], "status": s["status"],
-             "truth": s["truth"], "people": s["people"], "events": s["events"][:25], "estop": s["estop"]}
+             "truth": s["truth"], "people": s["people"], "events": s["events"][:25], "estop": s["estop"],
+             "now": round(time.time(), 2)}       # this computer's clock, against which `seen` is measured
         if full:
             f["map"], f["map_t"] = s["map"], s["map_t"]
             f["trails"] = self.trails                 # a page that opens mid-run sees where machines have been
@@ -257,9 +264,10 @@ def _esc(v: str) -> str:
     return v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
 
 
-def page(site_info: dict, frames: list[dict] | None = None) -> str:
-    """The dashboard page with the site description (and, for a replay, the recorded frames) written into it."""
-    with open(PAGE, encoding="utf-8") as f:
+def page(site_info: dict, frames: list[dict] | None = None, path: str = PAGE) -> str:
+    """The dashboard page (or another page that reads the same frames, such as the operator's guide at `GUIDE`)
+    with the site description (and, for a replay, the recorded frames) written into it."""
+    with open(path, encoding="utf-8") as f:
         html = f.read()
     data = {"site": site_info, "frames": frames}
     # The data is written inside a <script> element, so "</" is escaped: a name containing "</script>" must not end
@@ -275,9 +283,10 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
           host: str = "127.0.0.1", mcap: str | None = None, photo: str | None = None) -> None:
     """Run the live dashboard until the site ends or Ctrl-C.
 
-    Serves three addresses: `/` (the page), `/events` (a Server-Sent Events stream of frames) and `/metrics`
-    (Prometheus). It listens on this computer only unless `host` says otherwise: the page shows where machines and
-    people are, and there is no login. `record` keeps the dashboard's frames for a replay page; `mcap` keeps
+    Serves four addresses: `/` (the page), `/guide` (the operator's phone page, for a person driving a machine
+    dirtlathe cannot drive), `/events` (a Server-Sent Events stream of frames) and `/metrics` (Prometheus). It
+    listens on this computer only unless `host` says otherwise: the page shows where machines and people are, and
+    there is no login. `record` keeps the dashboard's frames for a replay page; `mcap` keeps
     every Wire message as it arrived (see `dirtlathe.wirelog`). `photo` is an aerial photo to draw under the map
     (see `dirtlathe.photo`), served at `/photo`.
     """
@@ -294,7 +303,7 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
             pass
 
         def do_GET(self) -> None:
-            """Answer `/metrics`, `/events`, `/photo` or the page."""
+            """Answer `/metrics`, `/events`, `/photo`, `/guide` or the page."""
             if self.path == "/photo" and fr.photo is not None:
                 self.send_response(200)
                 self.send_header("Content-Type", fr.photo["mime"])
@@ -341,7 +350,8 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
                     with lock:
                         clients.remove(q)
                 return
-            body = page(fr.site_info).encode()
+            # The guide takes `?machine=NAME`, which only its own script reads; the server ignores the query.
+            body = page(fr.site_info, path=GUIDE if self.path.split("?", 1)[0] == "/guide" else PAGE).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

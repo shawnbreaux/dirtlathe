@@ -429,7 +429,8 @@ function drawView(s) {
     // The monitor needs a moment to start: load it after 2 s, and again if it was not up yet.
     v.innerHTML = `<div class="empty"><b>Starting the live map…</b></div>`;
     // Through this page's own server (/map/), so a phone sees it with the same sign-in, over the same connection.
-    setTimeout(() => { if (viewKind === "map") v.innerHTML = `<iframe title="Live site map" src="/map/"></iframe>`; }, 2500);
+    // The guide link is for a person driving a machine dirtlathe cannot drive (a rented Cat from its remote console).
+    setTimeout(() => { if (viewKind === "map") v.innerHTML = `<a href="/map/guide" target="_blank" rel="noopener">Operator's guide (for a person driving)</a><iframe title="Live site map" src="/map/"></iframe>`; }, 2500);
   } else if (want.startsWith("sim") && s.sim.state === "done") {
     v.innerHTML = `<div id="result">${drawResult(s.sim)}</div>`;
   } else if (want === "simrun") {

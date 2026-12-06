@@ -1,0 +1,68 @@
+# Machines for a site with nobody aboard
+
+Which machine to put dirtlathe on: one built without a cab, or an old one changed so that a computer moves its
+controls. Checked in December 2026. Prices move; the field-test buy list (kept outside this repository, because
+listings expire) has the current ones.
+
+[FIELD.md](FIELD.md) says how dirtlathe connects to each kind of machine. This page is about choosing one.
+
+## Built without a cab
+
+| Machine | What it is | Can it grade? | Open to dirtlathe? | Price |
+|---|---|---|---|---|
+| **Bobcat RogueX, RogueX2, RogueX3** | Electric, autonomous concept loaders; the first two have no cab | Built for it | No: concepts, not for sale | – |
+| **AgXeed AgBot** (T2 5, T2 7, W3) | Autonomous tractors with no cab; three-point hitch | Pulls a box blade or land plane | No: its own planning portal | About €190,000–320,000 new |
+| **Agrointelli Robotti** (150D, LR) | Autonomous implement carriers; three-point hitch | Light: soil preparation, not dozing | No | About €180,000 |
+| **Green Climber** LV300–LV800, MP100+ | Radio-remote tracked carriers and a mini loader | Mowing heads; the MP100+ takes a bucket | No: closed radio | A used LV600 about $80,000 |
+| **Cat CS12 compactor** with Command for Compaction | Cat's semi-autonomous roller | Compacts; does not cut | No | Dealer quote |
+| Radio-remote tracked slope mowers (Future LM1000Q, FT800 and similar) | Small tracked carriers with a petrol engine and electric track drives | Not built to push dirt; light dragging only | Yes, once the radio is swapped for an ArduPilot (the community has done it) | About $1,300–4,000 new |
+| **AgileX Bunker Pro**, **Amiga** | Robot chassis with open drivers | Light towing | Yes: see FIELD.md | Quote |
+| Stand-on mini skid steers (AGT, Landhero, ZJG and others) | No cab; the operator stands at the back | Yes, with a bucket or a small blade | Yes, once levers are actuated (below) | About $2,900–3,200 at no-reserve auction, $3,500–8,000 new |
+
+**The finding.** Nothing for sale today is both cab-less, built to move earth, and open. The machines built for
+autonomy are concepts (Bobcat), farm tractors with closed planning (AgXeed, Robotti), or closed radio carriers
+(Green Climber). The open choices are a robot chassis too light to grade, or a small machine you make open
+yourself: a stand-on mini skid steer, which already has no cab, is the cheapest of those.
+
+## Changing an old machine
+
+What it takes depends on how the operator's controls reach the hydraulics. Look before buying.
+
+| Controls | How they reach the hydraulics | How a computer takes over | Effort | Fits dirtlathe as |
+|---|---|---|---|---|
+| **Mechanical** (old Bobcat 743, 753 and similar with hand and foot controls; stand-on minis; zero-turn mowers) | Rods and cables to the drive pumps and the loader valve's spools | A linear actuator with position feedback on each rod: left drive, right drive, lift, tilt | Low: bolt-on, reversible | `dirtlathe mavlink` (drive) with `--blade-servo` (lift) |
+| **Hydraulic pilot** (most excavators; many loaders from the 2000s) | The joystick is a small valve sending pilot pressure to the main valve | Proportional pressure-reducing valves in parallel with the joysticks, driven over CAN (the method of ETH Zurich's HEAP excavator) | Medium: hydraulic plumbing, a CAN controller | A controller that speaks dirtlathe Wire |
+| **Electro-hydraulic** (newer loaders: Bobcat SJC, Cat D3 series) | The joystick sends a signal on the machine's own network | The maker's remote-control kit, or messages injected into the machine's network | High, and closed: the network is not documented | The maker's API, if it ever has one |
+
+**Mechanical is the way in.** The ArduPilot community already drives hydrostatic machines by linear actuators on
+the levers; that is how its zero-turn mower conversions work, and dirtlathe's `mavlink` bridge drives them. A skid
+steer with mechanical controls is the same machine, larger: two actuators steer and drive, a third works the lift
+spool (the blade or bucket height), a fourth the tilt.
+
+**What to check on a used machine.**
+
+- The control type: "hand and foot controls" or "T-bar" on an old Bobcat usually means mechanical; "pilot
+  controls", "joystick" or "SJC" does not. Look under the seat for rods to the pumps.
+- The force each lever needs, with a spring scale, at full engine speed. A light-duty actuator gives about 55 lb;
+  a lever that needs more wants a lever arm or an industrial-duty actuator.
+- That the drive returns to neutral when its lever is let go, and the parking brake works. The actuators will
+  hold their place without power, so a fail-safe must cut the engine (the kill relay on the main buy list), not
+  rely on the levers.
+- Hydraulic leaks, and play in the linkages: play in a rod is error in the blade.
+
+**Commercial kits** exist for machines that are not open, and they stay closed. Built Robotics' Exosystem and
+Bedrock Robotics' Operator turn large excavators autonomous as a subscription service. RCT's ControlMaster fits
+radio remote control to any skid steer. Teleo and Bluelight are in FIELD.md. None gives a third party control,
+so dirtlathe can only feed them files.
+
+## What to buy for a first test
+
+In order of cost, for a farm field:
+
+1. The zero-turn mower conversion on the main buy list (about $3,000 all in): proves the loop with a towed
+   box scraper.
+2. A stand-on mini skid steer with mechanical levers, bought at a no-reserve auction, with four actuators and
+   their controllers and a blade: about $4,300–6,700, freight included if it is not picked up, on top of the positioning and safety parts the zero-turn
+   test already bought. A real loader, with a bucket or blade, and no cab to remove.
+3. An old mechanical-control skid steer (Bobcat 743 or 753 era): about $5,000–10,000 for the machine. It pushes
+   far more, and every part of its control is a rod you can see.
