@@ -73,9 +73,18 @@ dirtlathe mavlink site.dirt --machine dz1 --vehicle udpin:0.0.0.0:14550 --origin
 ```
 
 Each order is uploaded as a mission: a DO_CHANGE_SPEED plus WGS84 waypoints.
-Pause and resume map to HOLD and AUTO. The site e-stop is a forced disarm, so a
-person has to re-arm. `--min-fix` sets the lowest fix the vehicle may work on:
-6 is RTK fixed, the default; 5 is float; 3 is a 3D fix, as SITL reports.
+Pause and resume map to HOLD and AUTO; with no order, the vehicle is held. The site e-stop is a forced disarm,
+sent again every half second until the vehicle reports itself disarmed, so a person has to re-arm. `--min-fix` sets
+the lowest fix the vehicle may work on: 6 is RTK fixed, the default; 5 is float; 3 is a 3D fix, as SITL reports.
+A fix type not reported for 2 s counts as no fix.
+
+**A person driving comes first.** Armed in MANUAL, ACRO, STEERING or SIMPLE (someone on the RC transmitter or a
+ground station), the vehicle is reported `vehicleManualMode` and the bridge sends it no mode or arming command.
+If that happens during an order, the machine stays stopped after it is handed back, until `dirtlathe resume`.
+
+**`--kill-relay N`** makes the engine part of the e-stop. The autopilot relay N (0 is ArduPilot's RELAY1) is
+switched on at start, and must be acknowledged or the bridge does not start; an e-stop switches it off. Wiring
+is in docs/FIELD.md, "The engine kill".
 
 Measured on ArduPilot Rover SITL (skid steer), in
 `tests/test_bridges.py::test_ardupilot_rover_sitl`:
@@ -98,6 +107,9 @@ vehicle. `--no-vehicle-setup` leaves the vehicle as it is.
 - **Failsafe.** The bridge sends a ground-station heartbeat once a second. Without it for 3 s the vehicle holds
   (`FS_GCS_ENABLE`, `FS_ACTION` 2, `FS_GCS_TIMEOUT` 3). The failsafe watches the bridge (`MAV_GCS_SYSID` 254),
   not an operator's laptop on the same link.
+- **Neutral when disarmed.** `MOT_SAFE_DISARM` 0: the drive outputs keep their trim pulse while disarmed. With
+  1 they go silent, and a servo controller that loses its pulse (a Pololu Jrk, for one) leaves its actuator
+  where it is, so levers pushed by actuators would stay pushed.
 - **Refusal.** If the vehicle does not accept a parameter or the fences, the bridge does not start.
 
 Measured on SITL, in `tests/test_bridges.py::test_ardupilot_fences_and_failsafe_sitl`, with a haul whose straight
@@ -295,6 +307,9 @@ and each zone drawn in its picture, on the site as a circle, in site units:
 - Everything is stated again every 5 s and after every reconnect, the `clear` of each camera and zone included.
   A controller that missed a message, or a detection left over from a run that died while someone was in view,
   is put right within seconds.
+- A sensor the controller has not heard from for 15 s counts as seeing a person everywhere until it reports
+  again, so a `dirtlathe sense` that hangs with its broker connection still up (its last will never sent) cannot
+  leave its last `clear` standing.
 - Frigate reports a camera's frame rate in its stats message, every 60 s by default. Set `mqtt: stats_interval: 15`
   (the lowest it accepts) so that a dead camera is noticed sooner.
 - Cameras miss people in dust, glare and darkness. This is supervision, not a safety function (ISO 13849). The

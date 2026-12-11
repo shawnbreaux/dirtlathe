@@ -437,6 +437,8 @@ def add_field_commands(sub) -> None:
     p.add_argument("--no-vehicle-setup", action="store_true",
                    help="leave the vehicle's own parameters and fences alone (default: upload the site boundary and "
                         "exclusion zones as fences and switch on its ground-station failsafe)")
+    p.add_argument("--kill-relay", type=int, metavar="N", help="the autopilot relay (0 for RELAY1) wired so the "
+                   "engine runs only while it is on: switched on at start, off by an e-stop (see docs/FIELD.md)")
     g = p.add_argument_group("a blade held by the bridge (for a machine with nobody aboard)")
     g.add_argument("--blade-servo", type=int, metavar="N", help="the autopilot servo output that moves the blade; "
                    "switches blade control on")
@@ -1095,7 +1097,8 @@ def cmd_mavlink(model, a) -> None:
         blade = Blade(grid, a.blade_height, pwm, a.blade_travel, a.blade_reach,
                       width=edge.to(grid.unit) if edge else 0.0)
     run_mavlink(model, a.machine, a.broker, a.vehicle, frame, a.min_fix, a.sim_world,
-                setup=not a.no_vehicle_setup, blade=blade, blade_servo=a.blade_servo, blade_gps2=a.blade_gps2)
+                setup=not a.no_vehicle_setup, blade=blade, blade_servo=a.blade_servo, blade_gps2=a.blade_gps2,
+                kill_relay=a.kill_relay)
 
 
 def cmd_conform(model, a) -> None:

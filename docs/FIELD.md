@@ -66,6 +66,26 @@ controller falls silent, and stops on the e-stop without restarting when it is r
 short passes across the window, so clear the area**, and run it with no other controller on the broker. Any
 maker can run it against their own machine; passing it is what "works with dirtlathe" means.
 
+### The engine kill, for a machine with nobody aboard
+
+An autopilot's disarm stops its outputs, not the engine, and an actuator that holds a drive lever can hold it
+pushed whatever the autopilot does. The last word should be the engine. Wire it so that **anything that fails
+stops the engine**:
+
+- A relay module (with its own driver input, powered from the machine's 12 V) on an autopilot output, set up in
+  ArduPilot as a relay (`RELAYn_FUNCTION` 1, `RELAYn_PIN` that output, `RELAYn_DEFAULT` 0: off at power-up).
+- The relay's contact in the engine's run circuit, so the engine runs **only while the relay is energized**. On an
+  engine that stops when its kill wire is grounded (most small petrol engines), the kill wire goes to ground
+  through the relay's normally-closed contact. On one that needs power to run (a run solenoid, a powered
+  ignition), the power goes through the normally-open contact.
+- The handheld RC kill relay in series with it, so either one stops the engine.
+
+Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) switches the relay on when it connects and off on an
+e-stop, and the engine also dies when the autopilot loses power, restarts or its relay output fails. After an
+e-stop the relay stays off until the bridge is started again. **Check on the bench, engine off, with a meter**:
+the run circuit opens when the bridge stops, when the site e-stop is pressed, when the autopilot is unplugged, and
+when the RC kill is thrown. Then once more with the engine running, everyone clear.
+
 ### A blade with nobody aboard
 
 A machine that drives itself has nobody to load a design into its grade control. `dirtlathe mavlink --blade-servo N`

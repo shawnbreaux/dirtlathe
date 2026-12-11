@@ -46,6 +46,10 @@ HELD_PASS_MIN = 30.0      # a pass whose machine has not been in a safe, working
 # How far a machine's or probe's clock may differ from the controller's. Surveys and finished passes are put in
 # order by their timestamps, so a clock that is off makes the plan count a pass twice or not at all.
 MAX_CLOCK_SKEW_S = 2.0
+# A people sensor repeats what it sees every 5 s (`dirtlathe sensors`). One silent for three repeats may be hung
+# while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
+# taken to see a person everywhere until it speaks again.
+SENSOR_SILENT_S = 15.0
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 
 
@@ -96,6 +100,8 @@ class Controller(Sim):
         self.order_of: dict[str, str] = {}
         self.terrain: dict | None = None
         self.people: dict[str, tuple[float, float, float]] = {}   # per sensor: x, y and how well they are known
+        self.sensor_seen: dict[str, float] = {}   # per people sensor: when it last reported (wall clock)
+        self.silent: set[str] = set()             # sensors already logged as silent
         self.rain = 0.0
         self.estop = False
         self.last_delivery: tuple | None = None                    # the delivery message booked last
@@ -181,6 +187,11 @@ class Controller(Sim):
             else:
                 self.log(f"{n}: online")
         elif kind == "detection":
+            sensor = msg["sensor"]
+            self.sensor_seen[sensor] = time.time()
+            if sensor in self.silent:
+                self.silent.discard(sensor)
+                self.log(f"people sensor {sensor}: reporting again")
             if msg["kind"] == "clear":
                 self.people.pop(msg["sensor"], None)
             elif msg["kind"] in ("person", "unknown"):    # unknown: a sensor that cannot tell, or has failed
@@ -434,7 +445,17 @@ class Controller(Sim):
 
         A detection with a radius means "somewhere within this circle", so the distance counts from the edge of
         the circle nearest the machine: the cautious reading.
+
+        A people sensor silent for 15 s counts as seeing a person everywhere (distance 0) until it reports again.
         """
+        now = time.time()
+        silent = {n for n, seen in self.sensor_seen.items() if now - seen > SENSOR_SILENT_S}
+        for sensor in silent - self.silent:
+            self.log(f"people sensor {sensor}: silent for {SENSOR_SILENT_S:.0f} s, treated as seeing a person "
+                     "everywhere")
+        self.silent |= silent
+        if silent:
+            return 0.0
         d = [max(0.0, math.hypot(px - s["x"], py - s["y"]) - r) for px, py, r in self.people.values()
              for s in self.mstate.values() if s["x"] is not None]
         return min(d) * self.u if d else math.inf

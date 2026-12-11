@@ -145,6 +145,27 @@ def test_controller_measures_from_the_edge_of_a_detection():
     assert c.proximity("person", "machine") == float("inf")
 
 
+def test_controller_does_not_trust_a_silent_people_sensor():
+    """A people sensor that stops reporting may be hung with its broker connection still up, so its last will never
+    fires: 15 s after its last word, its "clear" no longer counts and it is taken to see a person everywhere, logged
+    once. When it reports again, its word counts again.
+    """
+    from dirtlathe.runtime.controller import SENSOR_SILENT_S
+    logged = []
+    c = Controller(load(EXAMPLE), EXAMPLES, _Out(), Clock(0, 60, 1796108400.0), log=logged.append)
+    n = next(iter(c.machines))
+    c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, None, 100.0, 40.0, 0, False, 0, ts=1796108400.0))
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam/gate", 1, "clear", 0, 0))
+    assert c.proximity("person", "machine") == float("inf")
+    c.sensor_seen["cam/gate"] -= SENSOR_SILENT_S + 1                          # as if it had gone quiet
+    assert c.proximity("person", "machine") == 0.0
+    assert c.proximity("person", "machine") == 0.0
+    assert sum("cam/gate: silent" in line for line in logged) == 1
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam/gate", 2, "clear", 0, 0))
+    assert c.proximity("person", "machine") == float("inf")
+    assert any("cam/gate: reporting again" in line for line in logged)
+
+
 class _Frigate:
     """Frigate, as far as `dirtlathe sense` can tell: a retained status, and its full camera picture published whenever
     someone publishes to `frigate/onConnect`.

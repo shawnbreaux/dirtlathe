@@ -5,6 +5,23 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Safety, for a machine with nobody aboard (`dirtlathe mavlink`)
+- The e-stop's HOLD and forced disarm are sent again every half second until the vehicle's heartbeat shows it
+  disarmed. Before, they were sent once, and one lost radio packet left the vehicle armed.
+- `--kill-relay N`: an autopilot relay holds the engine's run circuit. It is switched on at start (the bridge does
+  not start unless the vehicle acknowledges it) and off by the e-stop. docs/FIELD.md shows the wiring, so that
+  the engine also dies when the autopilot loses power.
+- The vehicle setup adds `MOT_SAFE_DISARM` 0, so the drive outputs send neutral while disarmed. With silent
+  outputs, actuator controllers such as the Pololu Jrk freeze the levers where they are.
+- A GNSS fix type not reported for 2 s counts as no fix (`no-report`), and message rates are asked for again when
+  the autopilot comes back after a restart. Before, a GPS that stopped talking left its last fix standing.
+- A person driving the vehicle (armed in MANUAL, ACRO, STEERING or SIMPLE) is reported as `vehicleManualMode`, and
+  the bridge sends no mode or arming commands. Before, it switched the vehicle back to AUTO every second. Taken
+  over during an order, the machine stays stopped after it is handed back until a deliberate resume.
+- With no order, every bridge now tells its vehicle to hold every cycle, so a vehicle left running is caught.
+- The controller counts a people sensor silent for 15 s as a person everywhere, so a hung `dirtlathe sense` cannot
+  leave its last `clear` in force.
+
 Added
 - **The operator's guide**, for a machine dirtlathe cannot drive: a rented Cat run from its Cat Command console,
   or any machine with a person driving. `dirtlathe monitor` serves a phone page at `/guide` (`/map/guide` through

@@ -7,6 +7,8 @@ protocol and the same as the simulated machines:
 * an order becomes the same path the simulated machine drives (`MachineSim.take`);
 * `stop`, site stop, no safety heartbeat for 3 s, or a bad GNSS fix pause the
   vehicle; `resume` lets it go on; e-stop calls the adapter's hardest stop;
+* with no order to run, the vehicle is told to hold every cycle, so one left running is caught;
+* a vehicle a person drives by hand during an order stays stopped after they hand it back, until `resume`;
 * a pass is reported done (1.0) only when the vehicle has finished it and, on a
   simulated site, the world has applied it;
 * a vehicle that cannot work (link lost, its own e-stop, manual mode, a fatal
@@ -148,8 +150,15 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 bus.pub(ms.topic("state"), st, qos=1)
                 print(f"dirtlathe: {name}: order {ms.order['orderId']} failed: {failed}", file=sys.stderr, flush=True)
                 ms.order = None
+            # A person took the machine (drove it by hand) during an order: once they hand it back it stays stopped
+            # until a deliberate resume, as after an e-stop, so it never drives off by itself.
+            if adapter.fault == "vehicleManualMode" and ms.order is not None and not ms.stopped:
+                ms.stopped = True
+                print(f"dirtlathe: {name}: driven by hand, stopped until resumed", file=sys.stderr, flush=True)
             go = False
-            if ms.order is not None and not ms.waiting:
+            if ms.order is None or ms.waiting:
+                adapter.pause(True)              # no order of ours: keep it held, whatever it was left doing
+            else:
                 # The vehicle may move only while everything is in order: no stop, hold or e-stop, a fresh safety
                 # heartbeat, a good position, and no fault of its own.
                 go = ms.safety_state()[0] == "ok" and adapter.fault is None and adapter.pose is not None

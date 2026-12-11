@@ -38,6 +38,18 @@ def free_port() -> int:
 
 
 # -- e-stop latch ---------------------------------------------------------------------------------------
+def until(cond, timeout: float = 5.0, poll=None) -> bool:
+    """Wait for `cond()` to hold, calling `poll()` (a vehicle's) between looks; True if it did in time."""
+    end = time.time() + timeout
+    while not cond():
+        if time.time() > end:
+            return False
+        if poll is not None:
+            poll()
+        time.sleep(0.02)
+    return True
+
+
 def machine() -> MachineSim:
     """The example's first machine, not connected to any broker: only its safety logic is used."""
     m = load(EXAMPLE)
@@ -140,13 +152,19 @@ class FakeRover(threading.Thread):
         self.commands, self.modes, self.running, self.beating = [], [], True, True
         self.reject = False                       # refuse the next mission upload (MAV_MISSION_ERROR)
         # Rover 4.8's defaults for the parameters the bridge sets up, and what has been uploaded as fences.
+        # MOT_SAFE_DISARM is set to 1 here (Rover's default is 0), so that the bridge has to write it.
         self.params = {"FENCE_ENABLE": 0.0, "FENCE_TYPE": 6.0, "FENCE_ACTION": 1.0, "OA_TYPE": 0.0,
-                       "FS_GCS_ENABLE": 0.0, "FS_ACTION": 2.0, "FS_GCS_TIMEOUT": 5.0, "MAV_GCS_SYSID": 255.0}
+                       "FS_GCS_ENABLE": 0.0, "FS_ACTION": 2.0, "FS_GCS_TIMEOUT": 5.0, "MAV_GCS_SYSID": 255.0,
+                       "MOT_SAFE_DISARM": 1.0}
         self.fence, self.incoming, self.sets = [], {}, []
         self.gcs_beats, self.breach = [], False   # times of heartbeats from the bridge; "outside the fence"
         self.alt_mm = 0                           # the altitude it reports, millimetres
         self.gps2 = None                          # its second GPS, if it has one: (altitude mm, fix type)
         self.dwell, self.arrived = 0.0, 0.0       # seconds it stays at each waypoint; when it reached the last one
+        self.gps_on = True                        # stream GPS_RAW_INT (False: the GPS is unplugged)
+        self.drop_disarm = 0                      # forced disarms to lose on the way, as a radio link can
+        self.dropped = 0                          # how many it lost
+        self.relays, self.relay_result = {}, 0    # relay number -> on; the MAV_RESULT it answers relay commands with
 
     def send_state(self):
         """Send what a vehicle streams: heartbeat, position and GPS status (RTK fixed)."""
@@ -155,7 +173,8 @@ class FakeRover(threading.Thread):
             mav.heartbeat_send(10, 3, (128 if self.armed else 0) | 1, self.mode, 4)
         lat, lon = (self.lat, self.lon) if self.origin else (0.0, 0.0)
         mav.global_position_int_send(0, round(lat * 1e7), round(lon * 1e7), self.alt_mm, 0, 0, 0, 0, 9000)
-        mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20)
+        if self.gps_on:
+            mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20)
         mav.fence_status_send(int(self.breach), int(self.breach), 0, 0)
         if self.gps2 is not None:
             mav.gps2_raw_send(0, self.gps2[1], round(self.lat * 1e7), round(self.lon * 1e7), self.gps2[0], 50, 50,
@@ -217,9 +236,17 @@ class FakeRover(threading.Thread):
         elif t == "HEARTBEAT" and msg.type == 6:
             self.gcs_beats.append((msg.get_srcSystem(), time.time()))
         elif t == "COMMAND_LONG":
+            if msg.command == 400 and msg.param2 == 21196 and self.drop_disarm > 0:
+                self.drop_disarm -= 1                                 # lost on the radio link: never arrives
+                self.dropped += 1
+                return
             self.commands.append((msg.command, msg.param1, msg.param2))
             if msg.command == 400:
                 self.armed = msg.param1 == 1
+            elif msg.command == 181:                                  # MAV_CMD_DO_SET_RELAY, acknowledged
+                if self.relay_result == 0:
+                    self.relays[int(msg.param1)] = msg.param2 == 1
+                self.m.mav.command_ack_send(181, self.relay_result)
         elif t == "SET_MODE":
             self.mode = msg.custom_mode
             self.modes.append(msg.custom_mode)
@@ -266,6 +293,9 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         assert (400, 1.0, 0.0) in rover.commands and 10 in rover.modes          # armed, AUTO
         time.sleep(0.3)
         assert rover.mode == 4                                                   # HOLD when done
+        rover.mode = 10                                  # left in AUTO with no order of ours: held again at once
+        time.sleep(1.5)
+        assert rover.mode == 4
         # a refused mission upload: the order is never reported done on the back of the last mission,
         # the vehicle is never put in AUTO to re-run it, and the next order works again
         rover.reject, n_modes = True, len(rover.modes)
@@ -286,7 +316,23 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         assert again["safetyState"] == "ok" and abs(again["pose"]["x"] - 160) < 0.1
         ctl.send("order", wire.order("yard", "dz1", 4, "m3", 0, "cut", "cut", [[160, -5], [60, -5], [60, 5], [160, 5]],
                                      {}, {}))
-        ctl.wait(lambda s: s["orderId"] == "m3", timeout=10)
+        rover.dwell = 5.0                                                        # slow enough to take over
+        ctl.wait(lambda s: s["orderId"] == "m3" and s["driving"], timeout=10)
+        # a person takes the machine on the RC transmitter: reported, and the bridge sends it nothing
+        n_modes, n_cmds = len(rover.modes), len(rover.commands)
+        rover.mode = 0                                                           # MANUAL, armed
+        manual = ctl.wait(lambda s: any(e["code"] == "vehicleManualMode" for e in s["errors"]), timeout=10)
+        assert manual["safetyState"] == "stopped" and not manual["driving"]
+        time.sleep(1.5)
+        assert rover.mode == 0 and rover.modes[n_modes:] == [] and rover.commands[n_cmds:] == []
+        rover.mode = 4                                       # handed back in HOLD: it stays stopped, not in AUTO
+        held = ctl.wait(lambda s: not any(e["code"] == "vehicleManualMode" for e in s["errors"]), timeout=10)
+        assert held["safetyState"] == "stopped" and wire.error("stop") in held["errors"]
+        time.sleep(1.5)
+        assert 10 not in rover.modes[n_modes:]
+        ctl.send("instantAction", wire.instant_action("yard", "dz1", 5, "resume", "handed back"))
+        ctl.wait(lambda s: s["orderId"] == "m3" and s["driving"], timeout=10)       # a deliberate resume
+        assert until(lambda: rover.mode == 10)
         ctl.bus.pub(wire.topic("yard", None, "estop"), {"pressed": True}, qos=1)
         ctl.wait(lambda s: s["safetyState"] == "stopped", timeout=10)
         time.sleep(0.5)
@@ -412,6 +458,126 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
     finally:
         rover.running = False
         rover.join(5)
+
+
+def _vehicle(**kw):
+    """A fake rover and a Vehicle connected to it (no fences, no parameters written). The caller stops both."""
+    from dirtlathe.runtime.mavlink import Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.start()
+    try:
+        return rover, Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), **kw)
+    except BaseException:
+        rover.running = False
+        rover.join(5)
+        raise
+
+
+def _done(rover, v) -> None:
+    """Close the vehicle link and stop the fake rover."""
+    v.close()
+    rover.running = False
+    rover.join(5)
+
+
+def test_mavlink_estop_is_repeated_until_the_vehicle_disarms():
+    """An e-stop's forced disarm lost on the link is sent again until the vehicle's heartbeat shows it disarmed, and
+    no more after that. With a kill relay, the relay is switched on at connection and off by the e-stop.
+    """
+    pytest.importorskip("pymavlink")
+    rover, v = _vehicle(kill_relay=0)
+    try:
+        assert rover.relays == {0: True}                                 # the engine may run
+        rover.armed = True
+        assert until(lambda: v.armed, poll=v.poll)
+        rover.drop_disarm = 2                                            # the first two are lost
+        v.estop()
+        assert until(lambda: not rover.armed and not v.disarming, timeout=5, poll=v.poll)
+        assert rover.dropped == 2 and rover.relays == {0: False}
+        disarms = [c for c in rover.commands if c == (400, 0.0, 21196.0)]
+        assert len(disarms) == 1                                         # the third got through
+        n = len(rover.commands)
+        until(lambda: False, timeout=1.5, poll=v.poll)
+        assert len(rover.commands) == n                                  # confirmed: nothing more is sent
+        v.n_wp = 3                                                       # as if a mission of ours were on board
+        until(lambda: False, timeout=1.5, poll=lambda: (v.poll(), v.pause(False)))
+        assert not rover.armed and rover.relays == {0: False}            # never re-armed or restarted from here
+    finally:
+        _done(rover, v)
+
+
+def test_mavlink_kill_relay_must_be_acknowledged():
+    """A vehicle that refuses the kill relay is not driven: the bridge will not start with a run circuit it cannot
+    open.
+    """
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.relay_result = 4                                               # MAV_RESULT_FAILED
+    rover.start()
+    try:
+        with pytest.raises(ValueError, match="refused relay 2"):
+            Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=2)
+    finally:
+        rover.running = False
+        rover.join(5)
+
+
+def test_mavlink_fix_goes_stale_and_streams_come_back():
+    """A fix type that stops being reported is no fix ("no-report"), however good it was. When the vehicle's
+    heartbeat comes back after a gap (it restarted), its message rates are asked for again.
+    """
+    pytest.importorskip("pymavlink")
+    rover, v = _vehicle()
+    try:
+        assert until(lambda: v.fix_ok, poll=v.poll) and v.fix_name == "rtk-fixed"
+        rover.gps_on = False                                             # the GPS stops talking
+        assert until(lambda: not v.fix_ok, timeout=4, poll=v.poll)
+        assert v.fix_name == "no-report"
+        rover.gps_on = True
+        assert until(lambda: v.fix_ok, poll=v.poll)
+        asked = sum(1 for c in rover.commands if c[0] == 511)
+        rover.beating = False                                            # the autopilot restarts
+        assert until(lambda: v.fault == "vehicleLinkLost", timeout=5, poll=v.poll)
+        rover.beating = True
+        assert until(lambda: v.fault is None, poll=v.poll)
+        assert until(lambda: sum(1 for c in rover.commands if c[0] == 511) > asked, poll=v.poll)
+    finally:
+        _done(rover, v)
+
+
+def test_mavlink_keeps_its_hands_off_a_person_driving():
+    """Armed in MANUAL, a person is driving: the vehicle reports it as a fault and the bridge sends no mode or arming
+    command, whatever it is told. Disarmed in MANUAL (as ArduPilot starts up) it is not pestered with holds, and to
+    run a mission it is put in HOLD before it is armed, so that it never reads as someone driving it.
+    """
+    pytest.importorskip("pymavlink")
+    rover, v = _vehicle()
+    try:
+        rover.mode = 0                                                   # MANUAL, disarmed: as it starts up
+        assert until(lambda: v.mode == 0, poll=v.poll)
+        n = len(rover.modes)
+        v.pause(True)
+        until(lambda: False, timeout=1.5, poll=lambda: (v.poll(), v.pause(True)))
+        assert rover.modes[n:] == [] and v.fault is None
+        rover.armed = True                                               # someone arms it on the transmitter
+        assert until(lambda: v.fault == "vehicleManualMode", poll=v.poll)
+        n_modes, n_cmds = len(rover.modes), len(rover.commands)
+        v.n_wp = 3                                                       # as if a mission of ours were on board
+        until(lambda: False, timeout=1.5, poll=lambda: (v.poll(), v.pause(False)))
+        until(lambda: False, timeout=0.5, poll=lambda: (v.poll(), v.pause(True)))
+        assert rover.modes[n_modes:] == [] and rover.commands[n_cmds:] == [] and rover.mode == 0
+        rover.armed = False                                              # handed back, disarmed in MANUAL
+        assert until(lambda: not v.armed, poll=v.poll)
+        v.paused = True
+        assert until(lambda: rover.armed and rover.mode == 10, timeout=5, poll=lambda: (v.poll(), v.pause(False)))
+        assert rover.modes[n_modes] == 4                                 # HOLD first, then armed, then AUTO
+    finally:
+        _done(rover, v)
 
 
 def test_mavlink_no_vehicle_closes_the_link():

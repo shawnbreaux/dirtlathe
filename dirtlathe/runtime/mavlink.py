@@ -14,9 +14,15 @@ is done when the last waypoint is reached.
 Safety mapping:
 
 * `stop`, site stop, or no safety heartbeat for 3 s → HOLD; `resume` → AUTO;
-* e-stop → forced disarm (the vehicle needs re-arming by a person);
-* GNSS fix below `min_fix` (6 = RTK fixed) → HOLD, `safetyState` degraded;
-* no vehicle heartbeat for 3 s → `safetyState` stopped (vehicleLinkLost).
+* e-stop → HOLD and a forced disarm, repeated until the vehicle's heartbeat shows it disarmed (one MAVLink
+  command can be lost on a radio link), and the engine's kill relay dropped if there is one (`--kill-relay`);
+  the vehicle needs re-arming by a person;
+* GNSS fix below `min_fix` (6 = RTK fixed), or no fix report for 2 s → HOLD, `safetyState` degraded;
+* no vehicle heartbeat for 3 s → `safetyState` stopped (vehicleLinkLost);
+* a person driving it (armed in MANUAL, ACRO, STEERING or SIMPLE, from the RC transmitter or a ground
+  station) → `safetyState` stopped (vehicleManualMode), and the bridge sends it no mode or arming commands, so
+  it never fights the person for the machine. Handing it back (switching to HOLD) leaves the machine stopped
+  until a deliberate `dirtlathe resume`.
 
 By default the bridge steers only, and blade height stays with the machine's
 own grade control, which takes the surfaces from `dirtlathe export`. A vehicle with
@@ -48,11 +54,16 @@ from .machine import HEARTBEAT_TIMEOUT_S
 # Numbers from the MAVLink common message set and ArduPilot Rover: GPS_FIX_TYPE names, command ids, the coordinate
 # frame for waypoints, Rover's mode numbers, and the magic value that forces a disarm.
 FIX_NAMES = {0: "no-gps", 1: "no-fix", 2: "2d", 3: "3d", 4: "dgps", 5: "rtk-float", 6: "rtk-fixed"}
-CMD_WAYPOINT, CMD_CHANGE_SPEED, CMD_SET_SERVO, CMD_ARM = 16, 178, 183, 400
+CMD_WAYPOINT, CMD_CHANGE_SPEED, CMD_SET_RELAY, CMD_SET_SERVO, CMD_ARM = 16, 178, 181, 183, 400
 FRAME_REL_ALT = 3                     # MAV_FRAME_GLOBAL_RELATIVE_ALT (the INT variant takes the same id)
 MODE_HOLD, MODE_AUTO = 4, 10          # ArduPilot Rover custom modes
+# Rover's modes in which a person steers (MANUAL, ACRO, STEERING, SIMPLE). Armed in one of these, the vehicle is
+# being driven by someone, and the bridge keeps its hands off it.
+PILOT_MODES = frozenset({0, 1, 3, 7})
 FORCE_DISARM = 21196
 HEIGHT_FRESH_S = 1.0                  # a height older than this is not graded by
+FIX_FRESH_S = 2.0                     # a fix type not reported again within this is no fix (GPS_RAW_INT comes at 5 Hz)
+RESEND_S = 0.5                        # how often an unconfirmed e-stop is sent again
 
 
 # Fences travel by the same upload protocol as missions, told apart by the mission type.
@@ -70,6 +81,10 @@ VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
     (("FS_ACTION",), 2, "hold on failsafe"),
     (("FS_GCS_TIMEOUT", "FS_TIMEOUT"), 3, "seconds without this bridge's heartbeat before the failsafe"),
     (("MAV_GCS_SYSID", "SYSID_MYGCS"), GCS_SYSTEM, "the failsafe watches this bridge, not an operator's laptop"),
+    # Disarmed, the drive outputs keep sending their trim (neutral) pulse. With 1 they would go silent, and a
+    # servo controller that loses its pulse (a Pololu Jrk, say) stops its actuator wherever it is: the drive
+    # levers would stay pushed and the machine would keep going. Neutral pulses bring the levers back.
+    (("MOT_SAFE_DISARM",), 0, "neutral, not silence, on the drive outputs while disarmed"),
 ]
 
 
@@ -130,7 +145,8 @@ class Vehicle:
     """A MAVLink ground vehicle as a bridge adapter: telemetry, missions, HOLD/AUTO, arming."""
 
     def __init__(self, url: str, frame: Frame, min_fix: int = 6, timeout: float = 30.0,
-                 fences: list[tuple] | None = None, blade_servo: int | None = None, blade_gps2: bool = False):
+                 fences: list[tuple] | None = None, blade_servo: int | None = None, blade_gps2: bool = False,
+                 kill_relay: int | None = None):
         """Connect and wait up to `timeout` seconds for the vehicle's heartbeat.
 
         `url` is a pymavlink connection string (for example `udpin:0.0.0.0:14550` or `/dev/ttyUSB0`). `frame`
@@ -139,7 +155,10 @@ class Vehicle:
         protect itself: see `setup`. With None its parameters and fences are left alone. `blade_servo` is the
         number of the autopilot's servo output that moves the blade, if the bridge is to hold it; with
         `blade_gps2` the blade's height is read from the autopilot's second GPS (its antenna on the blade)
-        and not from the vehicle's own position.
+        and not from the vehicle's own position. `kill_relay` is the autopilot relay (MAVLink's numbering: 0 for
+        ArduPilot's RELAY1) that holds the engine's run circuit closed: it is switched on here, once the vehicle
+        is set up, and off by an e-stop. Wired so that the engine dies when the relay lets go, the engine also
+        dies when the autopilot loses power or restarts (see docs/FIELD.md).
         """
         try:
             from pymavlink import mavutil
@@ -160,21 +179,34 @@ class Vehicle:
         self.height_at = 0.0
         self.blade_servo, self.blade_gps2 = blade_servo, blade_gps2
         self.fix, self.armed, self.mode, self.reached = 0, False, -1, -1
+        self.fix_at = 0.0                       # when the fix type was last reported
         self.n_wp, self.paused, self.stopped_hard = 0, True, False
+        self.disarming = False                  # an e-stop's disarm not yet confirmed by the vehicle's heartbeat
+        self.stop_sent_at = 0.0
         self.sent_at = 0.0
         self.failed: str | None = None          # why the current order cannot run, until the next order
         self.last_hb = time.time()
         self.beat_at = 0.0                      # when this bridge last sent its own heartbeat
         self.breached = False                   # the vehicle reports it is outside its fences
-        # GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, and GPS2_RAW when the blade's antenna is the second GPS
-        for msg_id, hz in ((33, 10), (24, 5), (162, 2), *(((124, 10),) if blade_gps2 else ())):
-            self.command(511, msg_id, 1e6 / hz)                # MAV_CMD_SET_MESSAGE_INTERVAL
-        if fences is not None:
-            try:
+        self.kill_relay = kill_relay
+        self._streams()
+        try:
+            if fences is not None:
                 self.setup(fences)
-            except ValueError:
-                self.m.close()
-                raise
+            if kill_relay is not None:
+                self.relay(True)                  # the engine may run from now until an e-stop
+        except ValueError:
+            self.m.close()
+            raise
+
+    def _streams(self) -> None:
+        """Ask the vehicle for the messages the bridge reads, and how often. An autopilot forgets this when it
+        restarts, so it is asked again whenever its heartbeat comes back after a gap (see `poll`).
+
+        GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, and GPS2_RAW when the blade's antenna is the second GPS.
+        """
+        for msg_id, hz in ((33, 10), (24, 5), (162, 2), *(((124, 10),) if self.blade_gps2 else ())):
+            self.command(511, msg_id, 1e6 / hz)                # MAV_CMD_SET_MESSAGE_INTERVAL
 
     # -- adapter -------------------------------------------------------------------------
     @property
@@ -189,21 +221,33 @@ class Vehicle:
 
     @property
     def fix_ok(self) -> bool:
-        """Is the GNSS fix good enough to grade by?"""
-        return self.fix >= self.min_fix
+        """Is the GNSS fix good enough to grade by, and was it reported within the last 2 s? A fix type that has
+        stopped coming (the GPS unplugged, the stream lost when the autopilot restarted) is no fix.
+        """
+        return self.fix >= self.min_fix and time.time() - self.fix_at <= FIX_FRESH_S
 
     @property
     def fix_name(self) -> str:
         """The fix type in words, for the state message."""
+        if time.time() - self.fix_at > FIX_FRESH_S:
+            return "no-report"
         return FIX_NAMES.get(self.fix, str(self.fix))
 
     @property
+    def person_driving(self) -> bool:
+        """Is a person driving the vehicle: armed, in a mode where someone steers it?"""
+        return self.armed and self.mode in PILOT_MODES
+
+    @property
     def fault(self) -> str | None:
-        """`vehicleLinkLost` when the vehicle's own heartbeat has not been heard for 3 s; `vehicleFenceBreach`
-        while it reports being outside its fences (it holds there until a person drives it back); else None.
+        """`vehicleLinkLost` when the vehicle's own heartbeat has not been heard for 3 s; `vehicleManualMode` while
+        a person drives it; `vehicleFenceBreach` while it reports being outside its fences (it holds there until a
+        person drives it back); else None.
         """
         if time.time() - self.last_hb >= HEARTBEAT_TIMEOUT_S:
             return "vehicleLinkLost"
+        if self.person_driving:
+            return "vehicleManualMode"
         return "vehicleFenceBreach" if self.breached else None
 
     @property
@@ -218,7 +262,8 @@ class Vehicle:
 
     def poll(self) -> None:
         """Read every MAVLink message that has arrived: heartbeat (armed, mode), position, fix type, waypoint reached,
-        fence status. Also send this bridge's own heartbeat when one is due.
+        fence status. Also send this bridge's own heartbeat when one is due, and an e-stop again until the vehicle
+        shows it took effect.
         """
         self._beat()
         while (msg := self.m.recv_match(blocking=False)) is not None:
@@ -226,9 +271,13 @@ class Vehicle:
             # Only the vehicle's own heartbeat counts. Type 6 is a ground station, such as an operator's laptop on the
             # same link.
             if t == "HEARTBEAT" and msg.get_srcSystem() == self.m.target_system and msg.type != 6:
+                if time.time() - self.last_hb >= HEARTBEAT_TIMEOUT_S:
+                    self._streams()             # back after a gap: it may have restarted and forgotten the rates
                 self.last_hb = time.time()
                 self.armed = bool(msg.base_mode & 128)
                 self.mode = msg.custom_mode
+                if not self.armed:
+                    self.disarming = False      # the e-stop has taken effect
             elif t == "GLOBAL_POSITION_INT":
                 if msg.lat == 0 and msg.lon == 0:      # ArduPilot sends zeros until the EKF has an origin
                     continue
@@ -241,18 +290,21 @@ class Vehicle:
             elif t == "GPS2_RAW" and self.blade_gps2 and msg.fix_type >= self.min_fix:
                 self._height(msg.alt)                  # the antenna on the blade, and only on a fix good enough
             elif t == "GPS_RAW_INT":
-                self.fix = msg.fix_type
+                self.fix, self.fix_at = msg.fix_type, time.time()
             elif t == "MISSION_ITEM_REACHED":
                 self.reached = msg.seq
             elif t == "FENCE_STATUS":
                 self.breached = bool(msg.breach_status)
+        if self.disarming and time.time() - self.stop_sent_at >= RESEND_S:
+            self._hard_stop()                   # the vehicle still reports armed: the command may have been lost
 
     def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
         """Upload the order as a mission. The vehicle is in HOLD for the upload (which blocks for up to
         10 s). If it refuses or does not answer, the last mission is still on board: nothing of it may
         count toward this order, and the vehicle must not be put in AUTO to run it again."""
         self.n_wp, self.reached, self.paused, self.failed = 0, -1, True, None
-        self.set_mode(MODE_HOLD)
+        if not self.person_driving:             # never take the machine from someone driving it
+            self.set_mode(MODE_HOLD)
         try:
             items = mission_items(path, self.frame, max_speed_ms)
             self.upload(items)
@@ -261,7 +313,8 @@ class Vehicle:
             print(f"dirtlathe: {order.get('orderId')}: {e}", file=sys.stderr, flush=True)
             return
         self.n_wp = len(items) - 1
-        if not self.armed and not self.stopped_hard:
+        # Armed only out of the modes a person steers in: armed there, it would read as someone driving it.
+        if not self.armed and not self.stopped_hard and self.mode not in PILOT_MODES:
             self.arm(True)
 
     def pause(self, on: bool) -> None:
@@ -270,23 +323,44 @@ class Vehicle:
         The command is repeated once a second until the vehicle's heartbeat shows the mode, because a single
         MAVLink command can be lost. AUTO needs the vehicle armed, so a resume arms first and sets the mode on a
         later call. A vehicle stopped by an e-stop is never re-armed from here.
+
+        The bridge calls this every cycle, also with no order, so a vehicle left running a mission is held. It
+        sends nothing while a person drives the vehicle, and a hold is not repeated to a vehicle sitting
+        disarmed in a mode a person steers in (as ArduPilot starts up): it cannot move by itself there, and
+        someone may be about to drive it.
         """
+        if self.person_driving:
+            return
         on = on or self.n_wp == 0               # no mission of ours on board: HOLD is the only mode
         want = MODE_HOLD if on else MODE_AUTO
-        if on != self.paused or (self.mode != want and time.time() - self.sent_at > 1.0):
+        settled = on and self.mode in PILOT_MODES
+        if on != self.paused or (self.mode != want and not settled and time.time() - self.sent_at > 1.0):
             self.sent_at = time.time()          # resend until the vehicle's heartbeat shows the mode
             if on or self.armed:
                 self.set_mode(MODE_HOLD if on else MODE_AUTO)
+            elif self.mode in PILOT_MODES:
+                self.set_mode(MODE_HOLD)          # out of a mode a person steers in before it is armed
+                return
             elif not self.stopped_hard:
                 self.arm(True)                    # AUTO needs arming; the next poll sets the mode
                 return
             self.paused = on
 
     def estop(self) -> None:
-        """Emergency stop: HOLD and a forced disarm. From then on only a person at the vehicle can arm it."""
-        self.stopped_hard = True
+        """Emergency stop: HOLD, a forced disarm, and the engine's kill relay off. It is sent again every half second
+        (by `poll`) until the vehicle's heartbeat shows it disarmed. From then on only a person at the vehicle can
+        arm it, and the kill relay stays off until this bridge is started again.
+        """
+        self.stopped_hard = self.disarming = True
+        self._hard_stop()
+
+    def _hard_stop(self) -> None:
+        """Send the e-stop's commands once: HOLD, forced disarm, kill relay off."""
+        self.stop_sent_at = time.time()
         self.set_mode(MODE_HOLD)
         self.arm(False, force=True)
+        if self.kill_relay is not None:
+            self.command(CMD_SET_RELAY, self.kill_relay, 0)
 
     def fraction(self) -> float:
         """How far through the mission, 0 to 1, by waypoints reached."""
@@ -394,6 +468,29 @@ class Vehicle:
                 n, i = n + 1, i + int(fences[i][3])
             print(f"dirtlathe: uploaded {n} fence polygon(s), {len(fences)} corners", file=sys.stderr, flush=True)
 
+    def relay(self, on: bool, timeout: float = 3.0) -> None:
+        """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again each second).
+
+        Raises ValueError if the vehicle refuses or does not answer: a run circuit nobody controls is not started.
+        """
+        assert self.kill_relay is not None
+        m = self.m
+        end, sent = time.time() + timeout, 0.0
+        while time.time() < end:
+            self._beat()
+            if time.time() - sent >= 1.0:
+                sent = time.time()
+                self.command(CMD_SET_RELAY, self.kill_relay, 1 if on else 0)
+            msg = m.recv_match(type="COMMAND_ACK", blocking=True, timeout=0.2)
+            if msg is not None and msg.command == CMD_SET_RELAY:
+                if msg.result != 0:                       # MAV_RESULT_ACCEPTED
+                    raise ValueError(f"the vehicle refused relay {self.kill_relay} (MAV_RESULT {msg.result}): "
+                                     "check RELAYn_PIN and RELAYn_FUNCTION")
+                print(f"dirtlathe: kill relay {self.kill_relay} {'on' if on else 'off'}", file=sys.stderr,
+                      flush=True)
+                return
+        raise ValueError(f"the vehicle did not acknowledge relay {self.kill_relay}")
+
     def set_mode(self, mode: int) -> None:
         """Ask for an ArduPilot custom mode (the 1 says the number is a custom mode)."""
         self.m.mav.set_mode_send(self.m.target_system, 1, mode)
@@ -405,17 +502,19 @@ class Vehicle:
 
 def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, min_fix: int = 6,
                 sim_world: bool = False, max_wall_s: float | None = None, setup: bool = True,
-                blade: Blade | None = None, blade_servo: int | None = None, blade_gps2: bool = False):
+                blade: Blade | None = None, blade_servo: int | None = None, blade_gps2: bool = False,
+                kill_relay: int | None = None):
     """Bridge one MAVLink vehicle as dirtlathe machine `name` (see `bridge.run_bridge`).
 
     With `setup` (the default) the vehicle is first given the site's fences and its failsafe is switched on; see
     `Vehicle.setup`. Without, its own configuration is trusted as it is. With `blade` and `blade_servo` the
     bridge also holds the vehicle's blade to the next-pass surface through that servo output, by the height of
-    the vehicle or, with `blade_gps2`, of the second GPS antenna on the blade.
+    the vehicle or, with `blade_gps2`, of the second GPS antenna on the blade. With `kill_relay` the engine's
+    run circuit is held through that autopilot relay and dropped by an e-stop (see `Vehicle`).
     """
     fences = fence_items(model, frame) if setup else None
     vehicle = Vehicle(url, frame, min_fix, fences=fences, blade_servo=blade_servo if blade else None,
-                      blade_gps2=bool(blade) and blade_gps2)
+                      blade_gps2=bool(blade) and blade_gps2, kill_relay=kill_relay)
     return run_bridge(model, name, broker, vehicle, sim_world, max_wall_s, blade=(blade, vehicle) if blade else None)
 
 
