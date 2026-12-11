@@ -156,7 +156,7 @@ dirtlathe Wire is the JSON-over-MQTT layer that carries orders to machines and s
 | `dirtlathe/v0/<site>/<machine>/state` | machine → controller | Pose, tool pose, progress, `safetyState` (`ok`, `degraded`, `stopped`), errors, at 1 Hz or faster. May carry `stopLatencyS`, the slowest stop so far in seconds |
 | `dirtlathe/v0/<site>/<machine>/connection` | machine → controller | `online`, `offline`, `connectionBroken`, retained and set as the MQTT last will. `online` is published again after every reconnect |
 | `dirtlathe/v0/<site>/terrain` | probe → controller | Measured surface tiles: origin, cell size, shape, σ, encoded heights |
-| `dirtlathe/v0/<site>/safety` | controller → all | Site-wide stop or hold, plus a 1 Hz heartbeat |
+| `dirtlathe/v0/<site>/safety` | controller → all | Site-wide stop or hold, plus a heartbeat at least twice a second |
 | `dirtlathe/v0/<site>/estop` | e-stop radio → all | `pressed` true/false, retained so that a machine connecting later still gets it. Machines stop at once without waiting for the controller. Releasing it restarts nothing: machines stay stopped (`estopReset`) until a `resume` (ISO 13850) |
 | `dirtlathe/v0/<site>/detection` | site sensors → controller | A person or vehicle seen at (x, y), per `sensor`. With `radius`, anywhere in that circle: distances are measured from its edge. `kind: "unknown"` means the sensor cannot see its area and counts as a person; `kind: "clear"` ends a sensor's detection. A sensor repeats what it sees at least every 5 s; one silent for 15 s counts as a person everywhere. Feeds `proximity()` |
 | `dirtlathe/v0/<site>/weather` | site sensors → controller | Rain rate (m/s). Feeds `weather(rain)` |
@@ -178,7 +178,7 @@ Conventions:
 - **Protective stops.** A machine halted by its own protective device reports `safetyState: stopped` with a warning-level error (`vehicleObstacle`), keeps its order, and carries on when the device releases it.
 - **Done means done.** A machine reports `progress: 1.0` for an order only once the work has really been done, and stamps that state with the time it finished. The controller matches each survey's timestamp against these, so a survey taken before a pass finished never counts that pass twice.
 - Timestamps are ISO 8601 UTC with optional milliseconds (`2026-12-01T07:00:00.250Z`).
-- **Fail-safe heartbeat:** a machine that hears no `safety` heartbeat for 3 s stops on its own and reports `safetyState: "stopped"`.
+- **Fail-safe heartbeat:** a machine that hears no `safety` heartbeat for 2 s stops on its own and reports `safetyState: "stopped"`.
 - Every message carries `version`, `headerId` (increasing per sender) and a UTC `timestamp`.
 
 Example order:
@@ -204,7 +204,7 @@ dirtlathe is a planning and coordination layer. It adds site-level holds on top 
 | --- | --- | --- |
 | Hardware e-stop, all-stop and remote stop | Machine and site hardware | Never |
 | Machine perception and obstacle stop | Autonomy kit or OEM | Never |
-| Fail-safe heartbeat (stop after 3 s of silence) | dirtlathe Wire adapter on the machine | Never |
+| Fail-safe heartbeat (stop after 2 s of silence) | dirtlathe Wire adapter on the machine | Never |
 | Built-in runtime holds (stale probe data) | dirtlathe runtime | Never; programs cannot remove them |
 | Program `rule` blocks | Site program author | They only add restrictions |
 

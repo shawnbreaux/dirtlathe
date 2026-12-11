@@ -61,7 +61,7 @@ dirtlathe conform site.dirt --machine dz1 --window 20,-5,60,5 --broker mqtts://c
 
 `dirtlathe conform` plays the controller for that one machine and checks eight promises: it announces itself, reports
 well-formed state at least once a second, reports itself ready, works an order and reports it done once, never
-runs an order twice, stops within 2 s of a stop and goes on after a resume, stops by itself within 5 s when the
+runs an order twice, stops within 2 s of a stop and goes on after a resume, stops by itself within 4 s when the
 controller falls silent, and stops on the e-stop without restarting when it is released. **The machine drives
 short passes across the window, so clear the area**, and run it with no other controller on the broker. Any
 maker can run it against their own machine; passing it is what "works with dirtlathe" means.

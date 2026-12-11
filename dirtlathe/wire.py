@@ -138,7 +138,8 @@ def error(code: str, text: str = "", level: str = "fatal") -> dict:
 
 
 def safety(site: str, seq: int, command: str = "heartbeat", reason: str = "", ts: float = 0) -> dict:
-    """Site-wide message on dirtlathe/v0/<site>/safety. Machines stop if no message arrives for 3 s."""
+    """Site-wide message on dirtlathe/v0/<site>/safety. Machines stop if no message arrives for 2 s; the controller
+    sends one at least twice a second."""
     assert command in ("heartbeat", "stop", "hold", "resume")
     msg = header(seq, ts)
     msg.update({"site": site, "command": command, "reason": reason})

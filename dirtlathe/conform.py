@@ -36,7 +36,7 @@ from .runtime.bus import Bus
 
 STATE_GAP_S = 1.5            # the longest a machine may go without sending its state
 STOP_S = 2.0                 # how soon after a stop or an e-stop it must report itself stopped
-HEARTBEAT_S = 5.0            # how soon after the controller falls silent (machines allow 3 s, plus reporting)
+HEARTBEAT_S = 4.0            # how soon after the controller falls silent (machines allow 2 s, plus reporting)
 HOLD_S = 1.5                 # how long it is watched to see that it stays stopped
 STATE_KEYS: dict[str, type | tuple[type, ...]] = {
     "site": str, "machine": str, "pose": dict, "driving": bool, "progress": (int, float), "safetyState": str,

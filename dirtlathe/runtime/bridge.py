@@ -5,7 +5,7 @@ loop owns the Wire side and the safety rules, so they are the same for every
 protocol and the same as the simulated machines:
 
 * an order becomes the same path the simulated machine drives (`MachineSim.take`);
-* `stop`, site stop, no safety heartbeat for 3 s, or a bad GNSS fix pause the
+* `stop`, site stop, no safety heartbeat for 2 s, or a bad GNSS fix pause the
   vehicle; `resume` lets it go on; e-stop calls the adapter's hardest stop;
 * with no order to run, the vehicle is told to hold every cycle, so one left running is caught;
 * a vehicle a person drives by hand during an order stays stopped after they hand it back, until `resume`;

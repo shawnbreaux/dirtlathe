@@ -471,7 +471,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
             hb = watch.recv_match(type="HEARTBEAT", blocking=True, timeout=2)
             mode = hb.custom_mode if hb is not None and hb.get_srcSystem() == watch.target_system else mode
         assert mode == 4, "the rover did not go to HOLD by itself"
-        assert time.time() - killed < 8                                     # 3 s timeout, plus the 1 Hz heartbeat
+        assert time.time() - killed < 8                                     # 2 s timeout, plus the heartbeat
         time.sleep(3)                                                       # let it come to rest
 
         def position():

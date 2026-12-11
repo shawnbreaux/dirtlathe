@@ -6,6 +6,10 @@ before 1.0 any minor release may change the language.
 ## [Unreleased]
 
 Safety, for a machine with nobody aboard (`dirtlathe mavlink`)
+- **Wire change:** a machine now stops after 2 s without the controller's safety heartbeat (was 3 s), and the
+  controller sends it twice a second (was once), so one lost heartbeat stops nothing. `dirtlathe conform` expects
+  a machine stopped within 4 s of the controller falling silent (was 5 s). A vehicle's own heartbeat to its
+  bridge (ArduPilot's, once a second) still counts as lost after 3 s.
 - The e-stop's HOLD and forced disarm are sent again every half second until the vehicle's heartbeat shows it
   disarmed. Before, they were sent once, and one lost radio packet left the vehicle armed.
 - `--kill-relay N`: an autopilot relay holds the engine's run circuit. It is switched on at start (the bridge does

@@ -13,7 +13,7 @@ is done when the last waypoint is reached.
 
 Safety mapping:
 
-* `stop`, site stop, or no safety heartbeat for 3 s → HOLD; `resume` → AUTO;
+* `stop`, site stop, or no safety heartbeat for 2 s → HOLD; `resume` → AUTO;
 * e-stop → HOLD and a forced disarm, repeated until the vehicle's heartbeat shows it disarmed (one MAVLink
   command can be lost on a radio link), and the engine's kill relay dropped if there is one (`--kill-relay`);
   the vehicle needs re-arming by a person;
@@ -49,7 +49,6 @@ from ..geo import Frame, convex_hull, offset_polygon
 from ..units import length_unit_si
 from .blade import Blade
 from .bridge import run_bridge
-from .machine import HEARTBEAT_TIMEOUT_S
 
 # Numbers from the MAVLink common message set and ArduPilot Rover: GPS_FIX_TYPE names, command ids, the coordinate
 # frame for waypoints, Rover's mode numbers, and the magic value that forces a disarm.
@@ -62,6 +61,8 @@ MODE_HOLD, MODE_AUTO = 4, 10          # ArduPilot Rover custom modes
 PILOT_MODES = frozenset({0, 1, 3, 7})
 FORCE_DISARM = 21196
 HEIGHT_FRESH_S = 1.0                  # a height older than this is not graded by
+# The vehicle's own heartbeat comes once a second (ArduPilot's rate), so its link counts as lost after three missed.
+VEHICLE_LINK_TIMEOUT_S = 3.0
 FIX_FRESH_S = 2.0                     # a fix type not reported again within this is no fix (GPS_RAW_INT comes at 5 Hz)
 RESEND_S = 0.5                        # how often an unconfirmed e-stop is sent again
 
@@ -244,7 +245,7 @@ class Vehicle:
         a person drives it; `vehicleFenceBreach` while it reports being outside its fences (it holds there until a
         person drives it back); else None.
         """
-        if time.time() - self.last_hb >= HEARTBEAT_TIMEOUT_S:
+        if time.time() - self.last_hb >= VEHICLE_LINK_TIMEOUT_S:
             return "vehicleLinkLost"
         if self.person_driving:
             return "vehicleManualMode"
@@ -271,7 +272,7 @@ class Vehicle:
             # Only the vehicle's own heartbeat counts. Type 6 is a ground station, such as an operator's laptop on the
             # same link.
             if t == "HEARTBEAT" and msg.get_srcSystem() == self.m.target_system and msg.type != 6:
-                if time.time() - self.last_hb >= HEARTBEAT_TIMEOUT_S:
+                if time.time() - self.last_hb >= VEHICLE_LINK_TIMEOUT_S:
                     self._streams()             # back after a gap: it may have restarted and forgotten the rates
                 self.last_hb = time.time()
                 self.armed = bool(msg.base_mode & 128)

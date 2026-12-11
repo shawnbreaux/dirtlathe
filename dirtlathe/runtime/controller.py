@@ -46,6 +46,7 @@ HELD_PASS_MIN = 30.0      # a pass whose machine has not been in a safe, working
 # How far a machine's or probe's clock may differ from the controller's. Surveys and finished passes are put in
 # order by their timestamps, so a clock that is off makes the plan count a pass twice or not at all.
 MAX_CLOCK_SKEW_S = 2.0
+HEARTBEAT_EVERY_S = 0.5    # machines stop after 2 s without it: three beats may be lost before they do
 # A people sensor repeats what it sees every 5 s (`dirtlathe sensors`). One silent for three repeats may be hung
 # while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
 # taken to see a person everywhere until it speaks again.
@@ -640,10 +641,10 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
                    program: str | None = None) -> dict:
     """Run a site from its dirtlathe program until every task is done or `max_minutes` pass, and return the report.
 
-    Each loop: take in the messages that have arrived, do one planning step, send the 1 Hz safety heartbeat that
-    machines must keep hearing, and publish the site status. `wait_for_clock=False` is for a real site, where site
-    time is simply the time of day. With `status_dir` (and the `program` path) the schedule files are kept current
-    there (see `StatusFiles`).
+    Each loop: take in the messages that have arrived, do one planning step, send the safety heartbeat that
+    machines must keep hearing (twice a second), and publish the site status. `wait_for_clock=False` is for a real
+    site, where site time is simply the time of day. With `status_dir` (and the `program` path) the schedule files
+    are kept current there (see `StatusFiles`).
     """
     site = model.site["name"]
     bus = Bus(broker, f"dirtlathe-controller-{site}").start([f"dirtlathe/v0/{site}/#", f"sim/{site}/clock"])
@@ -675,7 +676,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             ctl.t = clock.minutes()
             done = ctl.step()
             now = time.time()
-            if now - last_hb >= 1.0:                 # spec: 1 Hz safety heartbeat
+            if now - last_hb >= HEARTBEAT_EVERY_S:   # spec: a safety heartbeat at least twice a second
                 last_hb, hb_seq = now, hb_seq + 1
                 bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts()))
             if now - last_status >= 1.0 or done:

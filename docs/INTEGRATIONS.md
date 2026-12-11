@@ -51,7 +51,7 @@ All three vehicle bridges (MAVLink, VDA 5050, OPERA) share one loop (`dirtlathe/
 heartbeat and GNSS rules are therefore the same as for the simulated machines.
 
 - **Orders.** An order becomes the path the simulated machine drives: through the work window, then the haul.
-- **Stopping.** `stop`, a site stop, 3 s without a safety heartbeat, or a poor fix pause the vehicle.
+- **Stopping.** `stop`, a site stop, 2 s without a safety heartbeat, or a poor fix pause the vehicle.
 - **E-stop.** The site e-stop triggers the vehicle's hardest stop. Releasing it restarts nothing: the
   machine stays stopped (`estopReset`) until `dirtlathe resume`.
 - **Process stop.** On SIGTERM (systemd, Docker) or Ctrl-C the bridge holds the vehicle, cancels its

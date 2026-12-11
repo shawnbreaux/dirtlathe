@@ -145,7 +145,7 @@ dirtlathe run job.dirt
 The launcher starts the world, one probe and one process per machine. Each machine:
 
 - takes one order at a time and drives the work window and the haul;
-- stops at once on `stop`, a site e-stop, a missing safety heartbeat (3 s) or a GNSS solution that is
+- stops at once on `stop`, a site e-stop, a missing safety heartbeat (2 s) or a GNSS solution that is
   not RTK fixed;
 - stays stopped when the e-stop is released (`estopReset`): resetting an e-stop must not restart a
   machine (ISO 13850). A person restarts the site with `dirtlathe resume job.dirt`, or one machine with

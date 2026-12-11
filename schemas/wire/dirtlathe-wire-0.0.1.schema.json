@@ -564,7 +564,7 @@
     },
     "safety": {
       "type": "object",
-      "description": "dirtlathe/v0/<site>/safety: site-wide stop/hold/resume and a 1 Hz heartbeat. A machine that receives nothing on this topic for 3 s stops on its own.",
+      "description": "dirtlathe/v0/<site>/safety: site-wide stop/hold/resume and a heartbeat at least twice a second. A machine that receives nothing on this topic for 2 s stops on its own.",
       "properties": {
         "version": {
           "type": "string",

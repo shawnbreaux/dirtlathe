@@ -5,7 +5,7 @@ It behaves like a machine with a dirtlathe Wire adapter and grade control:
 * takes one order at a time, drives the work window (and the haul to the
   deposit or from the source), reports state four times a second (wall);
 * `stop` / site e-stop freeze it at once; `hold` lets the current pass finish;
-* it stops on its own when it hears no safety heartbeat for 3 s (spec), or when
+* it stops on its own when it hears no safety heartbeat for 2 s (spec), or when
   its GNSS solution is not RTK fixed (grade control cannot work), and says so
   in `safetyState`;
 * its connection status is retained, with `connectionBroken` as the last will.
@@ -28,8 +28,9 @@ from ..units import Quantity
 from .bus import Bus, Clock, tolerant, wait_clock
 
 # A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule), and
-# reports its state this often.
-HEARTBEAT_TIMEOUT_S = 3.0
+# reports its state this often. The controller beats twice a second, so one lost heartbeat never stops a machine and
+# a dead controller stops every machine within 2 s.
+HEARTBEAT_TIMEOUT_S = 2.0
 STATE_EVERY_S = 0.25
 
 
@@ -198,7 +199,7 @@ class MachineSim:
         """The machine's safety state and the reasons for it: ("ok" | "degraded" | "stopped", errors).
 
         Stopped beats degraded. Reasons, in order: it has tipped over; an e-stop is pressed; an e-stop was released
-        but nobody has resumed; a stop was ordered; the controller's heartbeat has not been heard for 3 s. Degraded
+        but nobody has resumed; a stop was ordered; the controller's heartbeat has not been heard for 2 s. Degraded
         means the GNSS position is not good enough to grade by.
         """
         if self.rolled:
