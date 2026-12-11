@@ -70,21 +70,66 @@ maker can run it against their own machine; passing it is what "works with dirtl
 
 An autopilot's disarm stops its outputs, not the engine, and an actuator that holds a drive lever can hold it
 pushed whatever the autopilot does. The last word should be the engine. Wire it so that **anything that fails
-stops the engine**:
+stops the engine**: the engine runs only while every link in the chain is holding it on.
 
-- A relay module (with its own driver input, powered from the machine's 12 V) on an autopilot output, set up in
-  ArduPilot as a relay (`RELAYn_FUNCTION` 1, `RELAYn_PIN` that output, `RELAYn_DEFAULT` 0: off at power-up).
-- The relay's contact in the engine's run circuit, so the engine runs **only while the relay is energized**. On an
-  engine that stops when its kill wire is grounded (most small petrol engines), the kill wire goes to ground
-  through the relay's normally-closed contact. On one that needs power to run (a run solenoid, a powered
-  ignition), the power goes through the normally-open contact.
-- The handheld RC kill relay in series with it, so either one stops the engine.
+**The parts.** A relay module with its own driver input and a 12 V coil (for example Pololu's Basic SPDT Relay
+Carrier, #2482), a handheld RC kill (for example Pololu's RC Switch with Relay, #2804, on a receiver channel), a
+latching normally-closed stop button on the machine (push to stop, pull or twist to release), a 1 A fuse, and a
+10 kΩ resistor.
 
-Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) switches the relay on when it connects and off on an
-e-stop, and the engine also dies when the autopilot loses power, restarts or its relay output fails. After an
-e-stop the relay stays off until the bridge is started again. **Check on the bench, engine off, with a meter**:
-the run circuit opens when the bridge stops, when the site e-stop is pressed, when the autopilot is unplugged, and
-when the RC kill is thrown. Then once more with the engine running, everyone clear.
+- **Never use an "active-low" relay board** (the common blue boards that switch on when the input is pulled to
+  ground). An unplugged or broken signal wire switches those *on*. The relay input here must switch on only when
+  the autopilot drives it high, so a broken wire stops the engine. Put the 10 kΩ resistor from the relay's input
+  to ground, so a loose wire reads as off.
+- The relay's coil runs from the machine's 12 V through the fuse and the stop button's NC contact. Pressing the
+  button drops the relay whatever the autopilot is doing.
+- In ArduPilot the output is a relay: `RELAYn_FUNCTION` 1, `RELAYn_PIN` that output, `RELAYn_DEFAULT` 0 (off at
+  power-up).
+
+**Which contact.** Find out first how the engine stops; check it with a meter, engine off.
+
+- **Ground to kill** (most small petrol engines, Briggs & Stratton included: the engine stops when its kill wire
+  is grounded). The kill wire goes to engine ground through the relay's **normally-closed** contact, and the RC
+  kill's normally-closed contact goes **in parallel** with it, from the same kill wire to ground. Either relay
+  dropping grounds the wire and stops the engine. (In series, both would have to drop.)
+- **Power to run** (a run solenoid, a powered ignition). The run power goes through the relay's **normally-open**
+  contact and the RC kill's normally-open contact **in series**. Either relay dropping opens the circuit.
+
+Give the RC kill a receiver of its own (an ExpressLRS PWM receiver, for example RadioMaster's ER4, powered from a
+5 V supply off the machine's 12 V), so it shares nothing with the autopilot. Set the kill channel's failsafe value
+to the switch's **off** position, so losing the transmitter throws the kill (ExpressLRS goes to failsafe within
+1 s). The receiver sends no pulses until the transmitter connects, the RC switch counts no pulses as off after
+about 130 ms, and it stays off at power-up until the kill switch is moved to off and back on.
+
+**The watchdog on the autopilot.** The bridge switches the relay on and off, but a bridge that crashes, or a
+companion computer that loses power, cannot switch anything off. So the autopilot runs a short script that drops
+the relay when the bridge falls silent:
+
+1. Copy `kill_watchdog.lua` from the installed package (the bridge prints its path if it is missing; it is also
+   in the repository, `dirtlathe/kill_watchdog.lua`) to `APM/scripts/` on the autopilot's SD card.
+2. Set `SCR_ENABLE` to 1 and restart the autopilot.
+
+The bridge checks for it: with `--kill-relay` it refuses to start unless the script is running, and it tells the
+script which relay to watch (the script's `DLK_RELAY` parameter). The script drops the relay once the bridge has
+been silent for longer than `FS_GCS_TIMEOUT` (or `FS_TIMEOUT` on older firmware; 3 s if neither is set). It never
+switches the relay on.
+
+Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, and the engine dies:
+
+- on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it);
+- when the bridge stops, on Ctrl-C or a normal exit;
+- when the bridge crashes, hangs or loses its radio link (the watchdog, after `FS_GCS_TIMEOUT`);
+- when the autopilot loses power, restarts or its output wire breaks;
+- when the stop button is pressed or the RC kill is thrown.
+
+**Starting order.** Power the autopilot, start the bridge (the relay clicks on at its first cycle), then start
+the engine. After an e-stop or a watchdog trip the relay stays off: start the bridge again, then the engine.
+
+**Check on the bench, engine off, with a meter** across the kill wire and ground (or across the run circuit):
+the engine would stop with the relay's signal wire unplugged, when the bridge stops, when the bridge is killed
+outright (`kill -9`; within `FS_GCS_TIMEOUT`), when the site e-stop is pressed, when the autopilot is unplugged,
+when the stop button is pressed, when the RC kill is thrown, and when the transmitter is switched off. Then once
+more with the engine running, everyone clear.
 
 ### A blade with nobody aboard
 

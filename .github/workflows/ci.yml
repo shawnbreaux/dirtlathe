@@ -29,9 +29,10 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - name: Mosquitto (the end-to-end, bridge and broker-security tests run a real MQTT broker)
+      - name: Mosquitto (the end-to-end, bridge and broker-security tests run a real MQTT broker), and Lua 5.4 (the
+          autopilot's engine kill watchdog script is run against stand-ins for ArduPilot)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q mosquitto
+          sudo apt-get update -q && sudo apt-get install -y -q mosquitto lua5.4
           # The package confines Mosquitto to /etc/mosquitto (AppArmor); these tests give it a configuration,
           # certificates and access rules in a temporary folder. The `broker` job tests it confined.
           for profile in /etc/apparmor.d/mosquitto /etc/apparmor.d/usr.sbin.mosquitto; do

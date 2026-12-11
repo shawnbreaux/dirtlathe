@@ -438,7 +438,8 @@ def add_field_commands(sub) -> None:
                    help="leave the vehicle's own parameters and fences alone (default: upload the site boundary and "
                         "exclusion zones as fences and switch on its ground-station failsafe)")
     p.add_argument("--kill-relay", type=int, metavar="N", help="the autopilot relay (0 for RELAY1) wired so the "
-                   "engine runs only while it is on: switched on at start, off by an e-stop (see docs/FIELD.md)")
+                   "engine runs only while it is on: switched on at start, off by an e-stop or on exit, and off by "
+                   "the autopilot's kill_watchdog.lua when the bridge falls silent (see docs/FIELD.md)")
     g = p.add_argument_group("a blade held by the bridge (for a machine with nobody aboard)")
     g.add_argument("--blade-servo", type=int, metavar="N", help="the autopilot servo output that moves the blade; "
                    "switches blade control on")

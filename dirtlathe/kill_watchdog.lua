@@ -1,0 +1,96 @@
+--[[
+dirtlathe engine kill watchdog, for ArduPilot Rover 4.5 or later.
+
+The engine runs only while the kill relay is on, and the dirtlathe bridge on the companion computer switches it
+on. If the bridge then falls silent (it crashed or was killed, the companion computer lost power, its cable came
+out), nothing on the companion computer is left to switch the relay off. This script runs on the autopilot itself:
+when no heartbeat has come from the bridge for FS_GCS_TIMEOUT seconds, it switches the kill relay off, and the
+engine stops. The autopilot's own ground-station failsafe holds the machine at the same moment.
+
+It never switches the relay on. Once it has let go, the engine stays stopped until a person restarts the bridge
+and the engine.
+
+Install, once per autopilot:
+  1. Copy this file to APM/scripts/ on the autopilot's SD card.
+  2. Set SCR_ENABLE to 1 and restart the autopilot.
+`dirtlathe mavlink --kill-relay N` checks that this script is running (it reads DLK_RELAY) and sets DLK_RELAY to N.
+It will not start without it.
+
+Parameters it adds:
+  DLK_RELAY  the relay to watch (0 is RELAY1); -1, the default, watches none. Set by the bridge.
+
+The silence is measured from the last message of the system named by MAV_GCS_SYSID, which the bridge sets to its
+own id (254), the same clock the ground-station failsafe uses.
+]]
+
+local PARAM_KEY = 74            -- this script's parameter table: any number from 0 to 200 no other script uses
+local PERIOD_MS = 100           -- how often it looks: ten times a second
+local RETRY_MS = 1000           -- after an error, the next look
+local DEFAULT_TIMEOUT_S = 3     -- if neither failsafe timeout parameter is found (dirtlathe sets 3)
+local MIN_TIMEOUT_S = 1         -- a timeout of 0 would cut the engine between two heartbeats
+local CRITICAL, WARNING, INFO = 2, 4, 6   -- MAV_SEVERITY
+
+assert(param:add_table(PARAM_KEY, "DLK_", 1), "dirtlathe kill: could not add the DLK_ parameters")
+assert(param:add_param(PARAM_KEY, 1, "RELAY", -1), "dirtlathe kill: could not add DLK_RELAY")
+
+local warned = nil              -- the relay last warned about as not set up, so the warning is sent once
+
+-- The relay to watch, as an integer, or nil for none.
+local function watched()
+  local r = param:get("DLK_RELAY")
+  if r == nil or r < 0 then
+    return nil
+  end
+  return math.floor(r)
+end
+
+-- How long the bridge may be silent, in milliseconds: the ground-station failsafe's timeout (its name before
+-- Rover 4.4 was FS_TIMEOUT), and never less than a second.
+local function timeout_ms()
+  local s = param:get("FS_GCS_TIMEOUT") or param:get("FS_TIMEOUT") or DEFAULT_TIMEOUT_S
+  return math.max(s, MIN_TIMEOUT_S) * 1000
+end
+
+-- One look: if the watched relay is on and the bridge has been silent too long, switch it off.
+local function check()
+  local r = watched()
+  if r == nil then
+    return
+  end
+  if not relay:enabled(r) then
+    if warned ~= r then         -- RELAYn_FUNCTION or RELAYn_PIN not set: nothing to switch, say so once
+      warned = r
+      gcs:send_text(WARNING, string.format("dirtlathe kill: relay %d is not set up", r))
+    end
+    return
+  end
+  warned = nil
+  if relay:get(r) == 0 then
+    return                      -- already off: nothing to do
+  end
+  -- Both are milliseconds since boot as unsigned 32-bit numbers, so the difference stays right when they wrap
+  -- (after 49 days). Never seen at all, last_seen is 0 and the silence is the whole uptime.
+  local silent = (millis() - gcs:last_seen()):toint()
+  if silent > timeout_ms() then
+    relay:off(r)
+    gcs:send_text(CRITICAL, string.format("dirtlathe kill: bridge silent %.1f s, relay %d off", silent / 1000, r))
+  end
+end
+
+-- The loop ArduPilot calls. An error is caught, so the script keeps watching, and it switches the relay off first:
+-- a watchdog that has failed must not leave the engine running.
+local function loop()
+  local ok, err = pcall(check)
+  if not ok then
+    local found, r = pcall(watched)
+    if found and r ~= nil then
+      pcall(relay.off, relay, r)
+    end
+    gcs:send_text(CRITICAL, "dirtlathe kill: error, relay off: " .. tostring(err))
+    return loop, RETRY_MS
+  end
+  return loop, PERIOD_MS
+end
+
+gcs:send_text(INFO, "dirtlathe kill watchdog running")
+return loop, PERIOD_MS

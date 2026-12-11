@@ -15,8 +15,11 @@ Safety mapping:
 
 * `stop`, site stop, or no safety heartbeat for 2 s → HOLD; `resume` → AUTO;
 * e-stop → HOLD and a forced disarm, repeated until the vehicle's heartbeat shows it disarmed (one MAVLink
-  command can be lost on a radio link), and the engine's kill relay dropped if there is one (`--kill-relay`);
-  the vehicle needs re-arming by a person;
+  command can be lost on a radio link), and the engine's kill relay dropped if there is one (`--kill-relay`),
+  repeated until the vehicle acknowledges it; the vehicle needs re-arming by a person;
+* with a kill relay, the engine also stops when this bridge stops (the relay is dropped on the way out) and when
+  it falls silent without stopping (crashed, killed, the companion computer off): the autopilot's own watchdog
+  script, `kill_watchdog.lua`, drops the relay after FS_GCS_TIMEOUT seconds without the bridge's heartbeat;
 * GNSS fix below `min_fix` (6 = RTK fixed), or no fix report for 2 s → HOLD, `safetyState` degraded;
 * no vehicle heartbeat for 3 s → `safetyState` stopped (vehicleLinkLost);
 * a person driving it (armed in MANUAL, ACRO, STEERING or SIMPLE, from the RC transmitter or a ground
@@ -39,6 +42,7 @@ import math
 import os
 import sys
 import time
+from importlib import resources
 from typing import Any
 
 # pymavlink chooses its protocol version when it is first imported: ask for MAVLink 2 before that can happen.
@@ -65,6 +69,15 @@ HEIGHT_FRESH_S = 1.0                  # a height older than this is not graded b
 VEHICLE_LINK_TIMEOUT_S = 3.0
 FIX_FRESH_S = 2.0                     # a fix type not reported again within this is no fix (GPS_RAW_INT comes at 5 Hz)
 RESEND_S = 0.5                        # how often an unconfirmed e-stop is sent again
+# The engine kill watchdog that runs on the autopilot (see `kill_watchdog.lua`), and the parameter it adds. The
+# bridge reads the parameter to know the script is running, and sets it to the relay to watch.
+WATCHDOG_SCRIPT = "kill_watchdog.lua"
+WATCHDOG_PARAM = "DLK_RELAY"
+
+
+def watchdog_script() -> str:
+    """Where the installed copy of the autopilot's engine kill watchdog script is, to copy to its SD card."""
+    return str(resources.files("dirtlathe") / WATCHDOG_SCRIPT)
 
 
 # Fences travel by the same upload protocol as missions, told apart by the mission type.
@@ -157,9 +170,12 @@ class Vehicle:
         number of the autopilot's servo output that moves the blade, if the bridge is to hold it; with
         `blade_gps2` the blade's height is read from the autopilot's second GPS (its antenna on the blade)
         and not from the vehicle's own position. `kill_relay` is the autopilot relay (MAVLink's numbering: 0 for
-        ArduPilot's RELAY1) that holds the engine's run circuit closed: it is switched on here, once the vehicle
-        is set up, and off by an e-stop. Wired so that the engine dies when the relay lets go, the engine also
-        dies when the autopilot loses power or restarts (see docs/FIELD.md).
+        ArduPilot's RELAY1) that holds the engine's run circuit closed. The autopilot must be running the engine
+        kill watchdog (`kill_watchdog.lua`), which is pointed at that relay here. The relay is switched off here
+        (so the vehicle has to answer for it), on at the first `poll` (the bridge is then running and sending its
+        heartbeat, which the watchdog needs), and off again by an e-stop and by `close`. Wired so that the engine
+        dies when the relay lets go, the engine also dies when the autopilot loses power or restarts, and when
+        this bridge falls silent (see docs/FIELD.md).
         """
         try:
             from pymavlink import mavutil
@@ -190,14 +206,18 @@ class Vehicle:
         self.beat_at = 0.0                      # when this bridge last sent its own heartbeat
         self.breached = False                   # the vehicle reports it is outside its fences
         self.kill_relay = kill_relay
+        self.relay_wanted = False               # the kill relay is to be switched on at the next poll
+        self.relay_unconfirmed = False          # an e-stop's relay-off not yet acknowledged by the vehicle
         self._streams()
         try:
             if fences is not None:
                 self.setup(fences)
             if kill_relay is not None:
-                self.relay(True)                  # the engine may run from now until an e-stop
+                self.watchdog(kill_relay)         # the autopilot cuts the engine by itself if this bridge goes silent
+                self.relay(False)                 # answered for, and off until the bridge is running
+                self.relay_wanted = True
         except ValueError:
-            self.m.close()
+            self.close()
             raise
 
     def _streams(self) -> None:
@@ -265,8 +285,16 @@ class Vehicle:
         """Read every MAVLink message that has arrived: heartbeat (armed, mode), position, fix type, waypoint reached,
         fence status. Also send this bridge's own heartbeat when one is due, and an e-stop again until the vehicle
         shows it took effect.
+
+        The first poll after connecting switches the kill relay on, if there is one: by then the bridge is running
+        and its heartbeat flows, so the autopilot's watchdog lets it stay on. Raises ValueError if the vehicle
+        refuses it or does not answer.
         """
         self._beat()
+        if self.relay_wanted:
+            self.relay_wanted = False
+            if not self.stopped_hard:
+                self.relay(True)                # the engine may run from now until an e-stop or the bridge stops
         while (msg := self.m.recv_match(blocking=False)) is not None:
             t = msg.get_type()
             # Only the vehicle's own heartbeat counts. Type 6 is a ground station, such as an operator's laptop on the
@@ -296,8 +324,10 @@ class Vehicle:
                 self.reached = msg.seq
             elif t == "FENCE_STATUS":
                 self.breached = bool(msg.breach_status)
-        if self.disarming and time.time() - self.stop_sent_at >= RESEND_S:
-            self._hard_stop()                   # the vehicle still reports armed: the command may have been lost
+            elif t == "COMMAND_ACK" and msg.command == CMD_SET_RELAY and self.relay_unconfirmed and msg.result == 0:
+                self.relay_unconfirmed = False  # the e-stop's relay-off has taken effect (only offs are sent now)
+        if (self.disarming or self.relay_unconfirmed) and time.time() - self.stop_sent_at >= RESEND_S:
+            self._hard_stop()                   # not yet confirmed: the command may have been lost
 
     def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
         """Upload the order as a mission. The vehicle is in HOLD for the upload (which blocks for up to
@@ -348,19 +378,23 @@ class Vehicle:
             self.paused = on
 
     def estop(self) -> None:
-        """Emergency stop: HOLD, a forced disarm, and the engine's kill relay off. It is sent again every half second
-        (by `poll`) until the vehicle's heartbeat shows it disarmed. From then on only a person at the vehicle can
-        arm it, and the kill relay stays off until this bridge is started again.
+        """Emergency stop: HOLD, a forced disarm, and the engine's kill relay off. Each is sent again every half
+        second (by `poll`) until it is confirmed: the disarm by the vehicle's heartbeat, the relay by the vehicle's
+        acknowledgement. From then on only a person at the vehicle can arm it, and the kill relay stays off until
+        this bridge is started again.
         """
         self.stopped_hard = self.disarming = True
+        self.relay_wanted = False
+        self.relay_unconfirmed = self.kill_relay is not None
         self._hard_stop()
 
     def _hard_stop(self) -> None:
-        """Send the e-stop's commands once: HOLD, forced disarm, kill relay off."""
+        """Send what of the e-stop is not yet confirmed, once: HOLD and a forced disarm, and the kill relay off."""
         self.stop_sent_at = time.time()
-        self.set_mode(MODE_HOLD)
-        self.arm(False, force=True)
-        if self.kill_relay is not None:
+        if self.disarming:
+            self.set_mode(MODE_HOLD)
+            self.arm(False, force=True)
+        if self.relay_unconfirmed and self.kill_relay is not None:
             self.command(CMD_SET_RELAY, self.kill_relay, 0)
 
     def fraction(self) -> float:
@@ -372,8 +406,22 @@ class Vehicle:
         return self.n_wp > 0 and self.reached >= self.n_wp
 
     def close(self) -> None:
-        """Close the MAVLink connection."""
-        self.m.close()
+        """Drop the engine's kill relay, if there is one, and close the MAVLink connection.
+
+        Every way the bridge stops goes through here (`run_bridge` closes its adapter in a `finally`, and the
+        command line turns a service manager's SIGTERM into a normal exit), so stopping the bridge stops the
+        engine. If the vehicle does not confirm it, the autopilot's watchdog drops the relay once this bridge's
+        heartbeat stops.
+        """
+        try:
+            if self.kill_relay is not None:
+                try:
+                    self.relay(False, timeout=2.0)
+                except ValueError as e:
+                    print(f"dirtlathe: {e}; the autopilot's watchdog drops it once this bridge is silent",
+                          file=sys.stderr, flush=True)
+        finally:
+            self.m.close()                      # the link is closed whatever happened to the relay
 
     def implement(self, pwm: int) -> None:
         """Move the blade's actuator: set the blade servo output to a pulse width in microseconds."""
@@ -469,6 +517,27 @@ class Vehicle:
                 n, i = n + 1, i + int(fences[i][3])
             print(f"dirtlathe: uploaded {n} fence polygon(s), {len(fences)} corners", file=sys.stderr, flush=True)
 
+    def watchdog(self, relay: int) -> None:
+        """Check that the autopilot runs the engine kill watchdog script, and point it at `relay`.
+
+        The script adds the parameter DLK_RELAY when it starts, so a vehicle that does not answer for it is not
+        running the script. Raises ValueError then (saying where the script is and how to install it), and if
+        the vehicle will not take the relay number: without the watchdog a crashed bridge would leave the engine
+        running.
+        """
+        try:
+            name, have = self.param((WATCHDOG_PARAM,))
+        except ValueError:
+            raise ValueError(f"the autopilot is not running the engine kill watchdog, so a crashed bridge would leave "
+                             f"the engine running: copy {watchdog_script()} to APM/scripts/ on its SD card, set "
+                             f"SCR_ENABLE to 1 and restart it (docs/FIELD.md, \"The engine kill\")") from None
+        if abs(have - relay) > 1e-6:
+            name, now = self.param((name,), relay)
+            if abs(now - relay) > 1e-6:
+                raise ValueError(f"the vehicle did not accept {name} = {relay} (it reports {now:g})")
+            print(f"dirtlathe: vehicle parameter {name}: {have:g} -> {relay} (the engine kill watchdog watches this "
+                  "relay)", file=sys.stderr, flush=True)
+
     def relay(self, on: bool, timeout: float = 3.0) -> None:
         """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again each second).
 
@@ -511,7 +580,8 @@ def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, mi
     `Vehicle.setup`. Without, its own configuration is trusted as it is. With `blade` and `blade_servo` the
     bridge also holds the vehicle's blade to the next-pass surface through that servo output, by the height of
     the vehicle or, with `blade_gps2`, of the second GPS antenna on the blade. With `kill_relay` the engine's
-    run circuit is held through that autopilot relay and dropped by an e-stop (see `Vehicle`).
+    run circuit is held through that autopilot relay, and dropped by an e-stop, when the bridge stops, and by the
+    autopilot's watchdog when the bridge falls silent (see `Vehicle`).
     """
     fences = fence_items(model, frame) if setup else None
     vehicle = Vehicle(url, frame, min_fix, fences=fences, blade_servo=blade_servo if blade else None,

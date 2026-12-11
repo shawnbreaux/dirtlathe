@@ -163,7 +163,8 @@ class FakeRover(threading.Thread):
         self.dwell, self.arrived = 0.0, 0.0       # seconds it stays at each waypoint; when it reached the last one
         self.gps_on = True                        # stream GPS_RAW_INT (False: the GPS is unplugged)
         self.drop_disarm = 0                      # forced disarms to lose on the way, as a radio link can
-        self.dropped = 0                          # how many it lost
+        self.drop_relay_off = 0                   # relay-off commands to lose on the way
+        self.dropped = 0                          # how many it lost (disarms and relay-offs)
         self.relays, self.relay_result = {}, 0    # relay number -> on; the MAV_RESULT it answers relay commands with
 
     def send_state(self):
@@ -238,6 +239,10 @@ class FakeRover(threading.Thread):
         elif t == "COMMAND_LONG":
             if msg.command == 400 and msg.param2 == 21196 and self.drop_disarm > 0:
                 self.drop_disarm -= 1                                 # lost on the radio link: never arrives
+                self.dropped += 1
+                return
+            if msg.command == 181 and msg.param2 == 0 and self.drop_relay_off > 0:
+                self.drop_relay_off -= 1                              # lost too: no acknowledgement either
                 self.dropped += 1
                 return
             self.commands.append((msg.command, msg.param1, msg.param2))
@@ -460,12 +465,17 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
         rover.join(5)
 
 
-def _vehicle(**kw):
-    """A fake rover and a Vehicle connected to it (no fences, no parameters written). The caller stops both."""
+def _vehicle(watchdog: bool = False, **kw):
+    """A fake rover and a Vehicle connected to it (no fences, no parameters written). The caller stops both.
+
+    With `watchdog` the rover runs the engine kill watchdog script: it answers for DLK_RELAY, watching nothing yet.
+    """
     from dirtlathe.runtime.mavlink import Vehicle
     lat0, lon0 = 34.4459, -85.7197
     port = free_port()
     rover = FakeRover(port, lat0, lon0)
+    if watchdog:
+        rover.params["DLK_RELAY"] = -1.0
     rover.start()
     try:
         return rover, Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), **kw)
@@ -484,20 +494,25 @@ def _done(rover, v) -> None:
 
 def test_mavlink_estop_is_repeated_until_the_vehicle_disarms():
     """An e-stop's forced disarm lost on the link is sent again until the vehicle's heartbeat shows it disarmed, and
-    no more after that. With a kill relay, the relay is switched on at connection and off by the e-stop.
+    its kill relay-off until the vehicle acknowledges it, and no more after that. The relay is answered for (and
+    off) at connection, on from the first poll, and never back on after an e-stop.
     """
     pytest.importorskip("pymavlink")
-    rover, v = _vehicle(kill_relay=0)
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
     try:
-        assert rover.relays == {0: True}                                 # the engine may run
+        assert rover.relays == {0: False} and rover.params["DLK_RELAY"] == 0   # the watchdog watches relay 0
+        v.poll()
+        assert rover.relays == {0: True}                                 # the bridge runs: the engine may run
         rover.armed = True
         assert until(lambda: v.armed, poll=v.poll)
-        rover.drop_disarm = 2                                            # the first two are lost
+        rover.drop_disarm, rover.drop_relay_off = 2, 3                   # the first ones are lost
         v.estop()
-        assert until(lambda: not rover.armed and not v.disarming, timeout=5, poll=v.poll)
-        assert rover.dropped == 2 and rover.relays == {0: False}
+        assert until(lambda: not rover.armed and not v.disarming and not v.relay_unconfirmed, timeout=5,
+                     poll=v.poll)
+        assert rover.dropped == 5 and rover.relays == {0: False}
         disarms = [c for c in rover.commands if c == (400, 0.0, 21196.0)]
         assert len(disarms) == 1                                         # the third got through
+        assert [c for c in rover.commands if c[0] == 181] == [(181, 0.0, 0.0), (181, 0.0, 1.0), (181, 0.0, 0.0)]
         n = len(rover.commands)
         until(lambda: False, timeout=1.5, poll=v.poll)
         assert len(rover.commands) == n                                  # confirmed: nothing more is sent
@@ -517,6 +532,7 @@ def test_mavlink_kill_relay_must_be_acknowledged():
     lat0, lon0 = 34.4459, -85.7197
     port = free_port()
     rover = FakeRover(port, lat0, lon0)
+    rover.params["DLK_RELAY"] = 2.0
     rover.relay_result = 4                                               # MAV_RESULT_FAILED
     rover.start()
     try:
@@ -525,6 +541,79 @@ def test_mavlink_kill_relay_must_be_acknowledged():
     finally:
         rover.running = False
         rover.join(5)
+
+
+def test_mavlink_kill_relay_needs_the_autopilots_watchdog():
+    """Without the engine kill watchdog script on the autopilot, a crashed bridge would leave the engine running: the
+    bridge will not start, says where the script is, and switches nothing on. The script ships with the package.
+    """
+    pytest.importorskip("pymavlink")
+    import os
+
+    from dirtlathe.runtime.mavlink import Vehicle, watchdog_script
+    assert os.path.isfile(watchdog_script()) and watchdog_script().endswith("kill_watchdog.lua")
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)                                  # no DLK_RELAY: no script running
+    rover.start()
+    try:
+        with pytest.raises(ValueError, match="not running the engine kill watchdog") as e:
+            Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0)
+        assert watchdog_script() in str(e.value) and "SCR_ENABLE" in str(e.value)
+        assert rover.relays.get(0) is not True                           # never switched on
+    finally:
+        rover.running = False
+        rover.join(5)
+
+
+def test_mavlink_kill_relay_drops_when_the_bridge_stops(mqtt_broker):
+    """Stopping the bridge stops the engine: the relay is on while the bridge runs, and off once it has stopped,
+    whichever way it stops. It is not switched on until the bridge is running, so a slow broker connection does not
+    leave it on with no heartbeat going to the autopilot.
+    """
+    pytest.importorskip("pymavlink")
+    from test_bridges import SRC
+
+    from dirtlathe.runtime.mavlink import run_mavlink
+    model, _ = check(parse(SRC))
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.params["DLK_RELAY"] = -1.0
+    rover.start()
+    bridge = threading.Thread(target=run_mavlink, args=(model, "dz1", mqtt_broker, f"udpin:127.0.0.1:{port}",
+                                                       Frame(0.3048, 0.0, lat0, lon0), 6, False, 4.0),
+                              kwargs={"setup": False, "kill_relay": 0}, daemon=True)
+    try:
+        bridge.start()
+        assert until(lambda: rover.relays.get(0) is True, timeout=10)     # on once the bridge is running
+        assert rover.params["DLK_RELAY"] == 0
+        bridge.join(15)
+        assert not bridge.is_alive() and rover.relays == {0: False}     # the bridge stopped: off
+    finally:
+        rover.running = False
+        rover.join(5)
+        bridge.join(5)
+
+
+def test_kill_watchdog_script_on_the_autopilot():
+    """The autopilot's watchdog script, run by a real Lua 5.4 against stand-ins for ArduPilot's bindings: it switches
+    the watched relay off once the bridge has been silent for FS_GCS_TIMEOUT, never switches it on, survives the
+    clock wrapping, warns once about a relay that is not set up, and on an error of its own lets go of the relay.
+    The cases are in tests/lua/kill_watchdog_harness.lua.
+    """
+    import os
+    import shutil
+    import subprocess
+
+    from dirtlathe.runtime.mavlink import watchdog_script
+    lua = shutil.which("lua5.4") or shutil.which("lua")
+    if lua is None:
+        pytest.skip("needs Lua 5.4")
+    harness = os.path.join(os.path.dirname(__file__), "lua", "kill_watchdog_harness.lua")
+    run = subprocess.run([lua, harness, watchdog_script()], capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "all ok"
 
 
 def test_mavlink_fix_goes_stale_and_streams_come_back():

@@ -83,8 +83,10 @@ ground station), the vehicle is reported `vehicleManualMode` and the bridge send
 If that happens during an order, the machine stays stopped after it is handed back, until `dirtlathe resume`.
 
 **`--kill-relay N`** makes the engine part of the e-stop. The autopilot relay N (0 is ArduPilot's RELAY1) is
-switched on at start, and must be acknowledged or the bridge does not start; an e-stop switches it off. Wiring
-is in docs/FIELD.md, "The engine kill".
+switched on at the first cycle and must be acknowledged; an e-stop switches it off, sent again until
+acknowledged, and so does a normal exit. The bridge does not start unless the autopilot runs
+`kill_watchdog.lua`, which drops the relay when the bridge falls silent for `FS_GCS_TIMEOUT`. Wiring and setup
+are in docs/FIELD.md, "The engine kill".
 
 Measured on ArduPilot Rover SITL (skid steer), in
 `tests/test_bridges.py::test_ardupilot_rover_sitl`:

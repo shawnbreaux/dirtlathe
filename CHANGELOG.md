@@ -12,9 +12,16 @@ Safety, for a machine with nobody aboard (`dirtlathe mavlink`)
   bridge (ArduPilot's, once a second) still counts as lost after 3 s.
 - The e-stop's HOLD and forced disarm are sent again every half second until the vehicle's heartbeat shows it
   disarmed. Before, they were sent once, and one lost radio packet left the vehicle armed.
-- `--kill-relay N`: an autopilot relay holds the engine's run circuit. It is switched on at start (the bridge does
-  not start unless the vehicle acknowledges it) and off by the e-stop. docs/FIELD.md shows the wiring, so that
-  the engine also dies when the autopilot loses power.
+- `--kill-relay N`: an autopilot relay holds the engine's run circuit. It is switched on at the first cycle (the
+  bridge stops unless the vehicle acknowledges it) and off by the e-stop, sent again every half second until
+  acknowledged, and off when the bridge exits. docs/FIELD.md shows the wiring, so that the engine also dies when
+  the autopilot loses power.
+- `kill_watchdog.lua`, shipped in the package, runs on the autopilot and drops the kill relay when the bridge has
+  been silent for `FS_GCS_TIMEOUT`, so a crashed bridge or a dead companion computer also stops the engine. With
+  `--kill-relay` the bridge does not start unless the script is running (`DLK_RELAY` parameter).
+- docs/FIELD.md, "The engine kill": for a ground-to-kill engine the RC kill's normally-closed contact goes in
+  parallel with the relay's (it said in series, which needs both to drop); warns against active-low relay boards;
+  adds the stop button, the receiver's no-pulses failsafe and the starting order.
 - The vehicle setup adds `MOT_SAFE_DISARM` 0, so the drive outputs send neutral while disarmed. With silent
   outputs, actuator controllers such as the Pololu Jrk freeze the levers where they are.
 - A GNSS fix type not reported for 2 s counts as no fix (`no-report`), and message rates are asked for again when
