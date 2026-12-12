@@ -1,4 +1,9 @@
-# dirtlathe
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/shawnbreaux/dirtlathe/main/docs/logo/dirtlathe-wordmark-light.svg">
+    <img alt="dirtlathe" src="https://raw.githubusercontent.com/shawnbreaux/dirtlathe/main/docs/logo/dirtlathe-wordmark.svg" width="420">
+  </picture>
+</h1>
 
 **An open language for programmable, closed-loop earthmoving.**
 

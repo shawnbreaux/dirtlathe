@@ -42,6 +42,8 @@ Added
   controller. Frames now carry each machine's GNSS fix and when it was heard (`fix`, `seen`) and the monitor's
   clock (`now`).
 - docs/FIELD.md: "A rented Cat machine", how to set it up and what to ask the rental yard for.
+- The dirtlathe logo, in docs/logo: the wordmark, whose t ends in a dozer blade, and a square icon, as SVG and PNG
+  for light and dark backgrounds. The README opens with the wordmark.
 - docs/MACHINES.md: which machines are sold without a cab, and how to make an old machine's controls open
   (mechanical, pilot and electro-hydraulic controls compared).
 
