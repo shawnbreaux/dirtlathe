@@ -1,3 +1,11 @@
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=iqg8xaqbWOk">
+    <img alt="dirtlathe film preview: drone survey, re-plan, and a full jobsite of machines working one plan" src="https://raw.githubusercontent.com/shawnbreaux/dirtlathe/main/docs/media/dirtlathe-preview.gif" width="560">
+  </a>
+  <br>
+  <b><a href="https://www.youtube.com/watch?v=iqg8xaqbWOk">Watch how dirtlathe works (6:51 film on YouTube)</a></b>
+</p>
+
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/shawnbreaux/dirtlathe/main/docs/logo/dirtlathe-wordmark-light.svg">
