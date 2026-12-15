@@ -150,6 +150,8 @@ The launcher starts the world, one probe and one process per machine. Each machi
 - stays stopped when the e-stop is released (`estopReset`): resetting an e-stop must not restart a
   machine (ISO 13850). A person restarts the site with `dirtlathe resume job.dirt`, or one machine with
   `--machine`, which sends `resume` on the safety topic or as an instant action;
+- (simulated machines go on by themselves when a fault or a rule clears, so that a job can run to its end; a real
+  one waits for `dirtlathe resume`, also when its bridge starts: see [SAFETY.md](SAFETY.md));
 - on SIGTERM (systemd, Docker), as on Ctrl-C, holds its vehicle and reports itself offline before it exits;
 - reports state four times a second;
 - has a retained connection status with `connectionBroken` as its last will;

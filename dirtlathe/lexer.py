@@ -86,20 +86,20 @@ def tokenize(text: str, src: str = "<input>") -> list[Token]:
             continue
         # A number: digits with at most one decimal point. A dot is part of the number only when a digit follows, so
         # the `.` in `residual(pad).high` stays a symbol.
-        if ch.isdigit() or (ch == "." and i + 1 < n and text[i + 1].isdigit()):
+        if ch.isdecimal() or (ch == "." and i + 1 < n and text[i + 1].isdecimal()):
             j = i
             seen_dot = False
-            while j < n and (text[j].isdigit() or (text[j] == "." and not seen_dot
-                                                     and j + 1 < n and text[j + 1].isdigit())):
+            while j < n and (text[j].isdecimal() or (text[j] == "." and not seen_dot
+                                                     and j + 1 < n and text[j + 1].isdecimal())):
                 if text[j] == ".":
                     seen_dot = True
                 j += 1
             # scientific notation
-            exp_digit = j + 1 < n and (text[j + 1].isdigit()
-                                       or (text[j + 1] in "+-" and j + 2 < n and text[j + 2].isdigit()))
+            exp_digit = j + 1 < n and (text[j + 1].isdecimal()
+                                       or (text[j + 1] in "+-" and j + 2 < n and text[j + 2].isdecimal()))
             if j < n and text[j] in "eE" and exp_digit:
                 j += 2
-                while j < n and text[j].isdigit():
+                while j < n and text[j].isdecimal():
                     j += 1
             add("NUM", text[i:j], line, col)
             col += j - i

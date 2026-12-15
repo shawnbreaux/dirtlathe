@@ -172,6 +172,7 @@ class FakeRover(threading.Thread):
         self.params.update(FS_TIMEOUT=1.5, FS_EKF_ACTION=1.0)
         self.speed = 3.0                          # m/s: it drives from waypoint to waypoint
         self.stuck = False                        # a drive lever held over: it moves whatever mode it is in
+        self.mute_missions = False                # answer no mission upload
         self.deaf = 0                             # mode changes to lose on the way
         self.shift = (0.0, 0.0)                   # degrees its autopilot's estimate is off by; the receiver's is not
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
@@ -231,6 +232,8 @@ class FakeRover(threading.Thread):
         """
         t = msg.get_type()
         kind = getattr(msg, "mission_type", 0)                        # 0: mission, 1: fence
+        if t == "MISSION_COUNT" and self.mute_missions and kind == 0:
+            return                                                    # it has hung, as far as missions go
         if t == "MISSION_COUNT" and self.reject:
             self.m.mav.mission_ack_send(255, 0, 1, kind)              # the old mission stays on board
         elif t == "MISSION_COUNT":
@@ -452,7 +455,8 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
         v = Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=fences)
         try:
             want = {names[0]: value for names, value, _ in VEHICLE_SETUP}
-            assert rover.params == want and sorted(rover.sets) == sorted(n for n in want if n not in ("FS_ACTION", "FS_EKF_ACTION"))
+            already = ("FS_ACTION", "FS_EKF_ACTION")
+            assert rover.params == want and sorted(rover.sets) == sorted(n for n in want if n not in already)
             assert [(f.command, f.param1, f.x, f.y, f.mission_type) for f in rover.fence] == \
                 [(i[2], i[3], i[7], i[8], 1) for i in fences]
             err = capsys.readouterr().err

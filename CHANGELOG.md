@@ -5,6 +5,25 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Safety review before the first field test (docs/SAFETY.md has every failure, before and after)
+- **Only a person starts a real machine again.** After any fault, lost link or rule, and when the bridge starts, it
+  stays stopped (`restartNeeded`) until `dirtlathe resume`. **This changes how a run begins**: start the bridge, the
+  controller, then resume.
+- A rule that clears no longer lifts an e-stop's latch or a person's stop.
+- `dirtlathe run --real-time` slept 15 s between heartbeats and looks at its rules; now a quarter of a second at most.
+- A crashed bridge's vehicle holds after 1.5 s, engine kill included. It took 4.5 s: Rover adds `FS_TIMEOUT` to
+  `FS_GCS_TIMEOUT`. **Copy `kill_watchdog.lua` to the autopilot again.**
+- New checks in the bridge (`runtime/guard.py`): the work area and exclusion zones, in orders and all the time;
+  order numbers, age and speed; positions that jump, stop or disagree; a machine that does not move, leaves its path,
+  or does not stop when told, which cuts the engine.
+- The bridge no longer arms and restarts a vehicle that went to HOLD by its own failsafe, or was held and disarmed by
+  someone.
+- Stops are acted on during a mission upload; a lost HOLD is sent again after 0.2 s; the blade no longer rises by
+  itself when the machine stops; timeouts no longer depend on the time of day.
+- `dirtlathe estop` works on a program that no longer checks, and fails loudly when the broker did not get it.
+- A site with a rule about people and no people sensor is stopped, and says so.
+- Senseless numbers in a program (`max_speed -3 mph`) are errors. `--fence-margin` sets the turning room.
+
 Safety, for a machine with nobody aboard (`dirtlathe mavlink`)
 - **Wire change:** a machine now stops after 2 s without the controller's safety heartbeat (was 3 s), and the
   controller sends it twice a second (was once), so one lost heartbeat stops nothing. `dirtlathe conform` expects

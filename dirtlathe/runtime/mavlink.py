@@ -211,9 +211,8 @@ class Vehicle:
         self.plans_around = fences is not None      # it has the exclusion zones and OA_TYPE 2
         self.pose: tuple[float, float, float] | None = None
         self.pose_at = 0.0
-        self.raw: tuple[float, float] | None = None   # the receiver's own position, and how often in a row it has
-        self.disagree = 0                             # been far from the autopilot's estimate
-        self.h_acc = 0.0                              # the receiver's own estimate of its error, m (0: not given)
+        self.disagree = 0                       # how often in a row the receiver was far from the autopilot's estimate
+        self.h_acc = 0.0                        # the receiver's own estimate of its error, m (0: not given)
         self.height: float | None = None        # the height to grade by, in site units, and when it was reported
         self.height_at = 0.0
         self.blade_servo, self.blade_gps2 = blade_servo, blade_gps2

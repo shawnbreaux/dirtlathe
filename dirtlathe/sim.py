@@ -486,10 +486,7 @@ class Sim(Context):
                 self.log(f"rule {name}: {'ACTIVE -> ' + act['verb'] if on else 'cleared'}")
                 if act["verb"] in ("stop", "hold"):
                     for mn in self.targets(act.get("target")):
-                        self.emit(wire.topic(self.site_name, mn, "instantAction"),
-                                  wire.instant_action(self.site_name, mn, self.seq(),
-                                                      act["verb"] if on else "resume", name, ts=self.ts(),
-                                                      auto=True))
+                        self.rule_action(mn, act["verb"] if on else "resume", name)
             if not on:
                 continue
             tgt = act.get("target") or {}
@@ -505,6 +502,11 @@ class Sim(Context):
                     eff["slow"] is None or act["speed"].si < eff["slow"].si):
                 eff["slow"] = act["speed"]
         return eff
+
+    def rule_action(self, machine: str, verb: str, rule: str) -> None:
+        """Send a machine what a rule asks of it: a stop or a hold, and a resume when the rule clears."""
+        self.emit(wire.topic(self.site_name, machine, "instantAction"),
+                  wire.instant_action(self.site_name, machine, self.seq(), verb, rule, ts=self.ts(), auto=True))
 
     def targets(self, tgt: dict | None) -> list[str]:
         """The machine names an action's target stands for: all of them, one class, or those listed."""

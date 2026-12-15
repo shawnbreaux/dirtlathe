@@ -1,0 +1,88 @@
+# Pre-field-test checklist
+
+Print it. One person reads, one does. **Any box that cannot be ticked ends the test for the day.**
+
+Date ____________  Place ____________________________  Machine ____________________
+
+Holds the RC kill, and does nothing else ____________________  At the computer ____________________
+
+## A. At home, before anything is loaded
+
+- [ ] The two ArduPilot simulator tests pass with this version: `pytest tests/test_bridges.py -k sitl`
+- [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
+- [ ] Boundary and exclusion zones drawn on the map match the real field
+- [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card (the older one waits longer), autopilot restarted
+- [ ] The broker is the secured one (`dirtlathe broker`), not an open one
+- [ ] Clocks of the site computer and the machine's computer are within 2 s
+
+## B. Wiring, engine off, with a meter
+
+For each line: do it, and see that the circuit goes to "engine stops".
+
+- [ ] Stop button on the machine pressed
+- [ ] RC kill thrown
+- [ ] RC transmitter switched off
+- [ ] Relay's signal wire pulled off
+- [ ] Autopilot unplugged
+- [ ] Machine computer unplugged: within 2 s. Measured ______ s
+- [ ] Bridge killed with `kill -9`: within 2 s. Measured ______ s
+- [ ] `dirtlathe estop` pressed. Measured ______ s
+- [ ] Ground-to-kill engines: the kill wire itself checked from end to end (broken, it stops **nothing**)
+- [ ] The stop button works with the autopilot's relay held closed by hand (a welded contact)
+- [ ] The relay is not an "active-low" board
+
+## C. Tracks off the ground on rated stands, engine running, nobody within 10 m but at the button
+
+- [ ] Every row of B that stops the engine does so with it running: button, RC kill, transmitter off, `estop`
+- [ ] Levers go to neutral and the tracks stand still when the autopilot is in HOLD, and when it is disarmed
+- [ ] Left is left, right is right, forward is forward
+- [ ] GPS antenna unplugged while the tracks run on an order: they stop within 2 s. Measured ______ s
+- [ ] An actuator unplugged with its lever pushed: the **button** stops the tracks
+- [ ] The operator-presence switch and the parking brake still work, or it is written down here why not: ______________
+
+## D. At the field, engine off
+
+- [ ] Nobody within 15 m (50 ft) of where the machine can go, fence margin included; ways in closed or watched
+- [ ] No children or animals. Everyone has been told what the kill is and who holds it
+- [ ] Buried lines marked (in the US: call 811 days before). Overhead lines, slopes and drop-offs inside the fence: none
+- [ ] GPS antenna on a known mark: reads within 5 cm. Off by ______
+- [ ] The same mark again after 10 minutes: within 5 cm. Off by ______
+- [ ] The bridge printed the fences it uploaded, and says `restartNeeded`, not `ok`
+- [ ] `--fence-margin` is as small as the machine can turn in: ______ m
+- [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
+- [ ] Bucket or blade empty, and just off the ground
+
+## E. First movement: open ground, 1 mph, 10 m straight, no digging
+
+**Nobody walks up to it while it moves**: every stop here is given from a distance (the button was tried in C). Mark
+where the track is when the stop is given, and measure to where it ends once the engine is off.
+
+| Stop | Time, s (2 at most) | Distance | OK |
+|---|---|---|---|
+| RC kill | | | [ ] |
+| `dirtlathe estop` | | | [ ] |
+| `dirtlathe delay safety` | | | [ ] |
+| Broker stopped | | | [ ] |
+| Bridge killed with `kill -9` | | | [ ] |
+| RTK corrections switched off at the base | | | [ ] |
+| Transmitter switched to MANUAL | | | [ ] |
+
+- [ ] After **every** one of these, put right what was wrong and wait a minute: the machine does **not** move
+- [ ] It moves again only after `dirtlathe resume` (after an e-stop: bridge, engine, then resume)
+- [ ] Driven by hand toward the fence, then given an order outside it: the order is refused
+- [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on
+
+Longest time ______ s. Longest distance ______. **Keep people at least five times that distance away.**
+
+## F. While it works
+
+- [ ] The kill holder sees the whole machine all the time, and throws the kill when anything looks odd. Asking comes after
+- [ ] Nobody walks up to the machine until the **engine** is off and the button is pressed
+- [ ] The kill is tried again after every break, every battery change and every change of software
+
+## G. Afterwards
+
+- [ ] Engine off, button pressed, autopilot unplugged, bucket on the ground
+- [ ] Logs saved: the bridge's and controller's output, the `--record` file, the autopilot's SD card
+
+Signed ____________________  ____________________

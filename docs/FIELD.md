@@ -61,7 +61,7 @@ dirtlathe conform site.dirt --machine dz1 --window 20,-5,60,5 --broker mqtts://c
 
 `dirtlathe conform` plays the controller for that one machine and checks eight promises: it announces itself, reports
 well-formed state at least once a second, reports itself ready, works an order and reports it done once, never
-runs an order twice, stops within 2 s of a stop and goes on after a resume, stops by itself within 4 s when the
+runs an order twice, stops within 2 s of a stop and goes on after a resume, stops by itself within 2 s when the
 controller falls silent, and stops on the e-stop without restarting when it is released. **The machine drives
 short passes across the window, so clear the area**, and run it with no other controller on the broker. Any
 maker can run it against their own machine; passing it is what "works with dirtlathe" means.
@@ -70,7 +70,9 @@ maker can run it against their own machine; passing it is what "works with dirtl
 
 An autopilot's disarm stops its outputs, not the engine, and an actuator that holds a drive lever can hold it
 pushed whatever the autopilot does. The last word should be the engine. Wire it so that **anything that fails
-stops the engine**: the engine runs only while every link in the chain is holding it on.
+stops the engine**: the engine runs only while every link in the chain is holding it on. What the software does about
+each failure, and what it cannot do, is in [SAFETY.md](SAFETY.md); the checks to make at the machine are in
+[FIELD_CHECKLIST.md](FIELD_CHECKLIST.md).
 
 **The parts.** A relay module with its own driver input and a 12 V coil (for example Pololu's Basic SPDT Relay
 Carrier, #2482), a handheld RC kill (for example Pololu's RC Switch with Relay, #2804, on a receiver channel), a
@@ -83,6 +85,12 @@ latching normally-closed stop button on the machine (push to stop, pull or twist
   to ground, so a loose wire reads as off.
 - The relay's coil runs from the machine's 12 V through the fuse and the stop button's NC contact. Pressing the
   button drops the relay whatever the autopilot is doing.
+- **Give the button a second contact that stops the engine directly**, not through the relay: a relay whose contact
+  has welded shut no longer drops, and then a button that only works the relay stops nothing. For ground to kill, a
+  normally-open contact from the kill wire to ground; for power to run, a normally-closed contact in series with the
+  run power.
+- Put a diode across the relay's coil if the module has none, and check that the contacts are rated for what they
+  switch: a kill wire carries pulses of some hundred volts, a run solenoid some ten amps at the start.
 - In ArduPilot the output is a relay: `RELAYn_FUNCTION` 1, `RELAYn_PIN` that output, `RELAYn_DEFAULT` 0 (off at
   power-up).
 
@@ -91,9 +99,16 @@ latching normally-closed stop button on the machine (push to stop, pull or twist
 - **Ground to kill** (most small petrol engines, Briggs & Stratton included: the engine stops when its kill wire
   is grounded). The kill wire goes to engine ground through the relay's **normally-closed** contact, and the RC
   kill's normally-closed contact goes **in parallel** with it, from the same kill wire to ground. Either relay
-  dropping grounds the wire and stops the engine. (In series, both would have to drop.)
+  dropping grounds the wire and stops the engine. (In series, both would have to drop.) **This one is not fail-safe
+  against a broken kill wire or a bad ground**: the engine then runs on whatever the relays do. Take the RC kill's
+  wire and the relay's to the engine separately, each with its own ground, and try both before every session.
 - **Power to run** (a run solenoid, a powered ignition). The run power goes through the relay's **normally-open**
   contact and the RC kill's normally-open contact **in series**. Either relay dropping opens the circuit.
+- **A diesel** runs without any electricity once it is going. It needs a fuel shut-off solenoid that must be powered to
+  run, wired as above. One that is powered to *stop* will not do.
+
+Stopping the engine stops a hydrostatic drive, but it is not a parking brake: on a slope the machine may creep, and
+raised arms may come down.
 
 Give the RC kill a receiver of its own (an ExpressLRS PWM receiver, for example RadioMaster's ER4, powered from a
 5 V supply off the machine's 12 V), so it shares nothing with the autopilot. Set the kill channel's failsafe value
@@ -111,23 +126,26 @@ the relay when the bridge falls silent:
 
 The bridge checks for it: with `--kill-relay` it refuses to start unless the script is running, and it tells the
 script which relay to watch (the script's `DLK_RELAY` parameter). The script drops the relay once the bridge has
-been silent for longer than `FS_GCS_TIMEOUT` (or `FS_TIMEOUT` on older firmware; 3 s if neither is set). It never
-switches the relay on.
+been silent for `FS_GCS_TIMEOUT` and `FS_TIMEOUT` together (dirtlathe sets 1 and 0.5 s), and never later than 1.5 s
+whatever they are. It never switches the relay on. **Copy the script again after updating dirtlathe**: an older copy
+waits longer.
 
 Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, and the engine dies:
 
 - on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it);
 - when the bridge stops, on Ctrl-C or a normal exit;
-- when the bridge crashes, hangs or loses its radio link (the watchdog, after `FS_GCS_TIMEOUT`);
+- when the bridge crashes, hangs or loses its radio link (the watchdog, after 1.5 s);
+- when the machine is still moving 1.5 s after it was told to stop (a stuck actuator);
 - when the autopilot loses power, restarts or its output wire breaks;
 - when the stop button is pressed or the RC kill is thrown.
 
 **Starting order.** Power the autopilot, start the bridge (the relay clicks on at its first cycle), then start
-the engine. After an e-stop or a watchdog trip the relay stays off: start the bridge again, then the engine.
+the engine, then `dirtlathe resume`: the machine drives only after that. After an e-stop or a watchdog trip the relay
+stays off: start the bridge again, then the engine, then resume.
 
 **Check on the bench, engine off, with a meter** across the kill wire and ground (or across the run circuit):
 the engine would stop with the relay's signal wire unplugged, when the bridge stops, when the bridge is killed
-outright (`kill -9`; within `FS_GCS_TIMEOUT`), when the site e-stop is pressed, when the autopilot is unplugged,
+outright (`kill -9`; within 2 s), when the site e-stop is pressed, when the autopilot is unplugged,
 when the stop button is pressed, when the RC kill is thrown, and when the transmitter is switched off. Then once
 more with the engine running, everyone clear.
 

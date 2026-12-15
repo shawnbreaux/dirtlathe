@@ -53,6 +53,29 @@ def load(path: str):
     return model
 
 
+def _for_estop(path: str):
+    """The program, for `dirtlathe estop`, which needs nothing of it but the site's name. A program that was changed
+    during the run and no longer checks must not take the e-stop away, so then the name is read from the text.
+    """
+    import re
+    from types import SimpleNamespace
+    try:
+        return load(path)
+    except (SystemExit, ValueError, RecursionError):
+        with contextlib.suppress(OSError), open(path, encoding="utf-8", errors="replace") as f:
+            if m := re.search(r"^\s*site\s+(\w+)", f.read(), re.MULTILINE):
+                print(f"dirtlathe: the program does not check; e-stop for site '{m.group(1)}' all the same",
+                      file=sys.stderr)
+                return SimpleNamespace(site={"name": m.group(1)})
+        raise
+
+
+def _delivered(ok: bool, what: str) -> None:
+    """End the program, loudly, if the broker did not confirm a message that people rely on."""
+    if not ok:
+        sys.exit(f"dirtlathe: {what} WAS NOT DELIVERED: the broker did not confirm it. Use the stop on the machine")
+
+
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
@@ -105,7 +128,7 @@ def main(argv=None) -> None:
             print(f"dirtlathe {a.cmd}: {e}", file=sys.stderr)
             sys.exit(1)
         return
-    model = load(a.file)
+    model = _for_estop(a.file) if a.cmd == "estop" else load(a.file)
     if a.cmd in LONG_RUNNING:
         _stop_cleanly_on_sigterm()
     if a.cmd in FIELD_COMMANDS:
@@ -992,11 +1015,13 @@ def cmd_delay(model, a) -> None:
     try:
         seq, now = int(time.time()), time.time()
         reason = f"{CAUSES[cause]}" + (f": {a.note}" if a.note else "")
-        bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "stop", reason, ts=now), qos=1)
+        sent = bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "stop", reason, ts=now), qos=1,
+                       wait=5.0)
         bus.pub(wire.topic(site, None, "delay"), wire.delay(site, seq, cause, a.note, True, ts=now), qos=1,
                 retain=True, wait=5.0)
     finally:
         bus.stop()
+    _delivered(sent, "the stop")
     _show({"stopped": CAUSES[cause], "note": a.note, "resume with": f"dirtlathe resume {a.file}"}, a.json)
 
 
@@ -1187,15 +1212,17 @@ def cmd_resume(model, a) -> None:
     try:
         seq = int(time.time())
         if a.machine:
-            bus.pub(wire.topic(site, a.machine, "instantAction"),
-                    wire.instant_action(site, a.machine, seq, "resume", a.reason, ts=time.time()), qos=1)
+            sent = bus.pub(wire.topic(site, a.machine, "instantAction"),
+                           wire.instant_action(site, a.machine, seq, "resume", a.reason, ts=time.time()), qos=1,
+                           wait=5.0)
         else:
-            bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "resume", a.reason, ts=time.time()),
-                    qos=1)
+            sent = bus.pub(wire.topic(site, None, "safety"),
+                           wire.safety(site, seq, "resume", a.reason, ts=time.time()), qos=1, wait=5.0)
             bus.clear(wire.topic(site, None, "delay"))   # a work stoppage, if there was one, is over
         time.sleep(0.3)                                  # let the QoS 1 publish complete
     finally:
         bus.stop()
+    _delivered(sent, "the resume")
     _show({"resumed": a.machine or "site", "reason": a.reason}, a.json)
 
 
@@ -1261,11 +1288,12 @@ def cmd_estop(model, a) -> None:
     reason = a.reason or ("released by operator" if a.release else "pressed by operator")
     bus = Bus(a.broker, f"dirtlathe-estop-{os.getpid()}").start([])
     try:
-        bus.pub(wire.topic(site, None, "estop"),
-                wire.estop(site, int(time.time()), not a.release, reason, ts=time.time()), qos=1, retain=True,
-                wait=5.0)
+        sent = bus.pub(wire.topic(site, None, "estop"),
+                       wire.estop(site, int(time.time()), not a.release, reason, ts=time.time()), qos=1, retain=True,
+                       wait=5.0)
     finally:
         bus.stop()
+    _delivered(sent, "the e-stop")
     _show({"estop": "released" if a.release else "pressed", "reason": reason}, a.json)
 
 

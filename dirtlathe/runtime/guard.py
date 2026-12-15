@@ -128,8 +128,10 @@ class Guard:
             stamp = wire.parse_ts(order["timestamp"]) if order.get("timestamp") else 0.0
         except (ValueError, TypeError, AttributeError) as e:
             return f"orderInvalid: {e}"
-        if beat_stamp is not None and stamp > wire.UNSTAMPED and beat_stamp - stamp > ORDER_STALE_S:
-            return f"orderStale: sent {beat_stamp - stamp:.0f} s before the controller's latest heartbeat"
+        # Before the first heartbeat there is only this computer's own clock to go by, which may be off a little more.
+        now, late = (beat_stamp, ORDER_STALE_S) if beat_stamp is not None else (time.time(), 2 * ORDER_STALE_S)
+        if stamp > wire.UNSTAMPED and now - stamp > late:
+            return f"orderStale: sent {now - stamp:.0f} s ago"
         return None
 
     def speed(self, order: dict) -> float:

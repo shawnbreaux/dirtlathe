@@ -182,7 +182,7 @@ class Controller:
         """Send the safety heartbeat every half second, as the real controller must, until closed."""
         while not self.stop_hb.is_set():
             self.seq += 1
-            self.bus.pub(wire.topic(self.site, None, "safety"), wire.safety(self.site, self.seq))
+            self.bus.pub(wire.topic(self.site, None, "safety"), wire.safety(self.site, self.seq, ts=time.time()))
             self.stop_hb.wait(0.5)
 
     def resume(self):

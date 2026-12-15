@@ -85,6 +85,7 @@ class MachineSim:
         self.beat = Beat()
         self.order_held = False             # the current order arrived during a hold: it waits for the resume
         self.rule_stops: set[str] = set()   # rules of the program holding this machine stopped, by name
+        self.rule_holds: set[str] = set()   # and those only keeping it from new orders
         self.gnss_bad = False
         self.seq = 0
         self.stop_latency_s: float | None = None   # the worst e-stop latency seen (simulated sites stamp presses)
@@ -136,7 +137,7 @@ class MachineSim:
         returns; a fill runs from the source stockpile to the placement and back.
         """
         self.taken.append(order["orderId"])
-        self.order_held = self.held
+        self.order_held = self.held or bool(self.rule_holds)
         win, dep = order.get("window"), order.get("deposit") or {}
         op = order["op"]
         pts: list[tuple[float, float]] = [(float(p[0]), float(p[1])) for p in order.get("path") or []]
@@ -194,10 +195,15 @@ class MachineSim:
         `pressed: false` is a press, and an unknown command is a stop (and is then reported as malformed)."""
         if kind == "instantAction":
             a = msg.get("action")
-            if msg.get("auto") and a in ("stop", "resume"):
+            if msg.get("auto") and a in ("stop", "hold", "resume"):
                 # From a rule, not a person. Its resume ends its own stop and nothing else: people walking away from
                 # a machine must not undo an e-stop, or a stop someone ordered.
-                (self.rule_stops.add if a == "stop" else self.rule_stops.discard)(str(msg.get("reason"))[:100])
+                rule = str(msg.get("reason"))[:100]
+                if a == "resume":
+                    self.rule_stops.discard(rule)
+                    self.rule_holds.discard(rule)
+                else:
+                    (self.rule_stops if a == "stop" else self.rule_holds).add(rule)
             elif a == "resume":
                 self._resume(msg)
             elif a == "hold":
@@ -241,9 +247,10 @@ class MachineSim:
             stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
             if stamp > wire.UNSTAMPED and abs(time.time() - stamp) > RESUME_MAX_AGE_S:
                 raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
-            self.beat = Beat()                            # the controller's clock may have been set since
+            self.beat.best = None                         # the controller's clock may have been set since
         self.stopped = self.held = self.latched = self.order_held = False
         self.rule_stops.clear()
+        self.rule_holds.clear()
         self.trip = None
 
     def stop_reason(self) -> str | None:
@@ -261,7 +268,7 @@ class MachineSim:
     def watch(self, fault: str | None) -> bool:
         """Called every cycle on a real machine: remember whatever stops it, so that it stays stopped once the cause
         has gone. `fault` is what the vehicle or the guard reports. Returns whether this is a new cause."""
-        now = self.stop_reason() or fault or ("gnssQuality" if self.gnss_bad else None)
+        now = fault or self.stop_reason() or ("gnssQuality" if self.gnss_bad else None)
         if not self.human_restart or now is None or now == self.trip:
             return False
         self.trip = now
@@ -278,7 +285,9 @@ class MachineSim:
             return "stopped", [wire.error("rollover", f"tilt {math.degrees(self.max_tilt or 0):.0f} deg")]
         reason = self.stop_reason()
         if reason is not None:
-            return "stopped", [wire.error(reason)]
+            # Something worse may have happened since (still moving after the stop, say): that is never hidden.
+            more = [wire.error("restartNeeded", self.trip)] if self.trip not in (None, reason, "startup") else []
+            return "stopped", [wire.error(reason), *more]
         if self.gnss_bad:
             return "degraded", [wire.error("gnssQuality", "rtk-float", "warning")]
         if self.trip is not None:

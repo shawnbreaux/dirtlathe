@@ -54,6 +54,7 @@ HEARTBEAT_EVERY_S = 0.5    # machines stop after 2 s without it: three beats may
 # while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
 # taken to see a person everywhere until it speaks again.
 SENSOR_SILENT_S = 15.0
+STOP_REPEAT_S = 1.0        # a rule's stop is sent again this often while the rule holds (real sites)
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 
 
@@ -84,13 +85,17 @@ class Controller(Sim):
         skew          seconds its clock differs from the controller's (real sites only)
     """
     def __init__(self, model: Model, base_dir: str, bus: Bus, clock: Clock, record: str | None = None,
-                 log=print, max_minutes: float = 48 * 60, dt: float = 0.25):
+                 log=print, max_minutes: float = 48 * 60, dt: float = 0.25, live: bool = False):
         """`bus` and `clock` are already connected. `record`, if given, is a file that receives every message sent,
-        one JSON object per line.
+        one JSON object per line. `live` is for a site of real machines: a rule that clears does not restart
+        them (a person does, with `dirtlathe resume`), a rule's stop is repeated while it holds, and a rule about
+        people stops the site until some people sensor has reported.
         """
         super().__init__(model, base_dir, events=Events.none(), log=log, max_minutes=max_minutes, dt=dt,
                          start_epoch=clock.epoch)
-        self.bus, self.clock = bus, clock
+        self.bus, self.clock, self.live = bus, clock, live
+        self.stops_sent = -1.0e9                  # when a live site's rule stops were last sent (monotonic)
+        self.blind = False                        # it has been said that no people sensor reports
         self.record = open(record, "w", encoding="utf-8") if record else None  # noqa: SIM115
         self.mstate: dict[str, dict[str, Any]] = {n: {"conn": "unknown", "safety": "unknown", "seen": 0.0,
                                                       "x": None, "y": None, "order": None, "progress": 0.0,
@@ -149,7 +154,7 @@ class Controller(Sim):
         """
         kind = topic.rsplit("/", 1)[-1]
         if kind == "terrain":
-            self.terrain, self.terrain_since = msg, time.time()
+            self.terrain, self.terrain_since = msg, time.monotonic()
         elif kind == "state" and msg.get("machine") in self.mstate:
             n = msg["machine"]
             s = self.mstate[n]
@@ -168,7 +173,7 @@ class Controller(Sim):
                          if abs(skew) > MAX_CLOCK_SKEW_S else f"{n}: clock synchronised")
             s["skew"] = skew
             s["errors"] = [e.get("code") for e in msg.get("errors", [])]
-            s.update(seen=time.time(), safety=msg["safetyState"], x=msg["pose"]["x"], y=msg["pose"]["y"],
+            s.update(seen=time.monotonic(), safety=msg["safetyState"], x=msg["pose"]["x"], y=msg["pose"]["y"],
                      order=msg.get("orderId"), progress=msg.get("progress", 0.0), ts=max(s["ts"], ts))
             if s["conn"] == "unknown":
                 s["conn"] = "online"
@@ -192,7 +197,7 @@ class Controller(Sim):
                 self.log(f"{n}: online")
         elif kind == "detection":
             sensor = msg["sensor"]
-            self.sensor_seen[sensor] = time.time()
+            self.sensor_seen[sensor] = time.monotonic()
             if sensor in self.silent:
                 self.silent.discard(sensor)
                 self.log(f"people sensor {sensor}: reporting again")
@@ -420,7 +425,7 @@ class Controller(Sim):
         # Wait until every machine with a pass in flight has reported a state at or after the scan,
         # so we know which passes the scan saw. A silent machine is not waited for long.
         waiting = [n for n in self.inflight if self.mstate[n]["ts"] < scan_t]
-        if waiting and time.time() - self.terrain_since < 2.0:
+        if waiting and time.monotonic() - self.terrain_since < 2.0:
             return
         self.terrain = None
         late = [r for r in self.recent if r[0] > scan_t]          # in the plan, not yet in the scan
@@ -452,7 +457,16 @@ class Controller(Sim):
 
         A people sensor silent for 15 s counts as seeing a person everywhere (distance 0) until it reports again.
         """
-        now = time.time()
+        now = time.monotonic()
+        if self.live and not self.sensor_seen:
+            # The program has a rule about people and nothing on this site looks for them. Going on would look like
+            # protection and be none.
+            if not self.blind:
+                self.blind = True
+                self.log("NO PEOPLE SENSOR has reported, and the program has a rule about people: the site is stopped. "
+                         "Start `dirtlathe sense`, or take the rule out of the program if people are kept away "
+                         "otherwise")
+            return 0.0
         silent = {n for n, seen in self.sensor_seen.items() if now - seen > SENSOR_SILENT_S}
         for sensor in silent - self.silent:
             self.log(f"people sensor {sensor}: silent for {SENSOR_SILENT_S:.0f} s, treated as seeing a person "
@@ -471,16 +485,32 @@ class Controller(Sim):
     def apply_rules(self) -> dict[str, Any]:
         """The program's rules, plus the site e-stop, which stops everything whatever the program says."""
         eff = super().apply_rules()
+        if self.live and time.monotonic() - self.stops_sent >= STOP_REPEAT_S:
+            # A machine whose link was down when the rule came on never got its stop, and one that was resumed while
+            # the rule still holds has to stop again.
+            self.stops_sent = time.monotonic()
+            for name, r in self.m.rules.items():
+                if self.active_rules[name] and r["do"]["verb"] == "stop":
+                    for mn in self.targets(r["do"].get("target")):
+                        self.rule_action(mn, "stop", name)
         if self.estop or "delay" in self.open_stop:
             eff["stop"] = True
         return eff
+
+    def rule_action(self, machine: str, verb: str, rule: str) -> None:
+        """As the simulator's, except that on a live site a stop rule that clears restarts nothing. (A hold lets
+        the pass in hand finish and only keeps new orders back, so its end stops and starts nothing by itself.)"""
+        if self.live and verb == "resume" and self.m.rules[rule]["do"]["verb"] == "stop":
+            self.log(f"{machine}: rule {rule} has cleared; it stays stopped until a person sends `dirtlathe resume`")
+            return
+        super().rule_action(machine, verb, rule)
 
     def working(self) -> set[str]:
         """The machines on site that could move something now: online, heard from within 3 s, and either "ok" or
         stopped only by the site (a stop, an e-stop, the heartbeat). One stopped for its own reason (rolled over, a
         fault) or degraded (no RTK fix: it is given no orders) is not counted."""
-        now = time.time()
-        site_stop = {"stop", "estop", "estopReset", "heartbeatLost"}
+        now = time.monotonic()
+        site_stop = {"stop", "estop", "estopReset", "heartbeatLost", "restartNeeded"}
         return {n for n, s in self.mstate.items()
                 if s["conn"] == "online" and now - s["seen"] < STATE_TIMEOUT_S
                 and (s["safety"] == "ok" or (s["safety"] == "stopped" and set(s.get("errors", [])) <= site_stop))}
@@ -490,7 +520,7 @@ class Controller(Sim):
         an e-stop, past any retry delay, and its clock must agree with the controller's.
         """
         s = self.mstate[name]
-        fresh = time.time() - s["seen"] < STATE_TIMEOUT_S
+        fresh = time.monotonic() - s["seen"] < STATE_TIMEOUT_S
         return s["conn"] == "online" and fresh and s["safety"] == "ok" and not self.estop \
             and self.t >= s.get("retry_at", 0.0) and abs(s.get("skew", 0.0)) <= MAX_CLOCK_SKEW_S
 
@@ -664,9 +694,9 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         print(s, flush=True)
         logs.append(s)
         printed += 1
-    ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes)
+    ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes, live=not wait_for_clock)
     files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
-    last_hb = last_status = 0.0
+    last_hb = last_status = -1.0e9
     hb_seq = 0
     try:
         while True:
@@ -678,7 +708,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
                         ctl.handle(topic, msg)
             ctl.t = clock.minutes()
             done = ctl.step()
-            now = time.time()
+            now = time.monotonic()                   # not the time of day, which can be set back
             if now - last_hb >= HEARTBEAT_EVERY_S:   # spec: a safety heartbeat at least twice a second
                 last_hb, hb_seq = now, hb_seq + 1
                 bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts()))
@@ -692,7 +722,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
                 ctl.log("all tasks done" if done else "time limit reached")
                 break
             # Sleep for what is left of one planning step (`dt` site minutes of wall time), but never for long.
-            time.sleep(max(0.002, min(clock.wall(ctl.dt), MAX_SLEEP_S) - (time.time() - now)))
+            time.sleep(max(0.002, min(clock.wall(ctl.dt), MAX_SLEEP_S) - (time.monotonic() - now)))
         rep = ctl.report()
         rep["log"] = list(logs)
         rep["log_lines"] = printed                   # how many were printed; the report has the last 1000
