@@ -31,6 +31,8 @@ if TYPE_CHECKING:                  # numpy is loaded only by the two functions t
 
 # Version of the message format, carried in every message. It changes separately from the language and the package.
 WIRE_VERSION = "0.0.1"
+# A timestamp before this (September 2001) was never set: simple senders, such as an e-stop button, have no clock.
+UNSTAMPED = 1.0e9
 
 
 def topic(site: str, machine: str | None, kind: str) -> str:

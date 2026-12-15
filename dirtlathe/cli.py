@@ -440,6 +440,8 @@ def add_field_commands(sub) -> None:
     p.add_argument("--kill-relay", type=int, metavar="N", help="the autopilot relay (0 for RELAY1) wired so the "
                    "engine runs only while it is on: switched on at start, off by an e-stop or on exit, and off by "
                    "the autopilot's kill_watchdog.lua when the bridge falls silent (see docs/FIELD.md)")
+    p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="turning room around the work area, "
+                   "metres (default 10). Make it as small as the machine can turn in")
     g = p.add_argument_group("a blade held by the bridge (for a machine with nobody aboard)")
     g.add_argument("--blade-servo", type=int, metavar="N", help="the autopilot servo output that moves the blade; "
                    "switches blade control on")
@@ -1083,6 +1085,8 @@ def cmd_mavlink(model, a) -> None:
     grid = _grid(model, a)
     frame = _frame(grid, a)
     pwm = (round(a.blade_pwm[0]), round(a.blade_pwm[1]))
+    if not 0 <= a.fence_margin <= 50:
+        raise ValueError("--fence-margin is 0 to 50 metres")
     if a.blade_zero is not None:
         if a.blade_servo is None:
             raise ValueError("--blade-zero needs --blade-servo")
@@ -1099,7 +1103,7 @@ def cmd_mavlink(model, a) -> None:
                       width=edge.to(grid.unit) if edge else 0.0)
     run_mavlink(model, a.machine, a.broker, a.vehicle, frame, a.min_fix, a.sim_world,
                 setup=not a.no_vehicle_setup, blade=blade, blade_servo=a.blade_servo, blade_gps2=a.blade_gps2,
-                kill_relay=a.kill_relay)
+                kill_relay=a.kill_relay, margin_m=a.fence_margin)
 
 
 def cmd_conform(model, a) -> None:

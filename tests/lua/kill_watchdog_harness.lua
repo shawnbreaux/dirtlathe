@@ -65,46 +65,49 @@ step(60000, 0)
 assert(relays[0] == 1 and #texts == 0, "DLK_RELAY -1 watches nothing")
 
 -- Heard within the timeout: the relay stays on. Silent for longer: off, said once.
-reset(3)
+reset(1)
+params.FS_TIMEOUT = 0.5
 assert(step(10000, 9000) == 100 and relays[0] == 1, "heard 1 s ago: still on")
-step(12000, 9000)
-assert(relays[0] == 1, "silent exactly 3 s: still on")
-step(12001, 9000)
-assert(relays[0] == 0, "silent over 3 s: off")
+step(10500, 9000)
+assert(relays[0] == 1, "silent exactly 1.5 s: still on")
+step(10501, 9000)
+assert(relays[0] == 0, "silent over 1.5 s: off")
 assert(#texts == 1 and texts[1][1] == 2 and texts[1][2]:find("relay 0 off"), "one critical message")
-step(12500, 12400)
+step(10600, 10590)
 assert(relays[0] == 0 and #texts == 1, "never switched back on; nothing more said")
 
 -- Never heard at all (last_seen 0): the silence is the uptime.
-reset(3)
-step(2000, 0)
-assert(relays[0] == 1, "2 s after boot: not yet")
+reset(1)
+step(900, 0)
+assert(relays[0] == 1, "0.9 s after boot: not yet")
 step(3500, 0)
 assert(relays[0] == 0, "never heard, 3.5 s after boot: off")
 
 -- A relay already off is left alone and nothing is said.
-reset(3)
+reset(1)
 relays[0] = 0
 step(60000, 0)
 assert(relays[0] == 0 and #texts == 0, "already off: nothing said")
 
--- The timeout follows FS_GCS_TIMEOUT, then the older FS_TIMEOUT, then 3 s; never under 1 s.
+-- The timeout is the two failsafe parameters added up, but never over 1.5 s (a vehicle that was not set up, or whose
+-- parameters were changed, must not let the engine run on) and never under 1 s.
 reset(5)
-step(14000, 10000)
-assert(relays[0] == 1, "FS_GCS_TIMEOUT 5: 4 s silent is fine")
-step(15001, 10000)
-assert(relays[0] == 0, "FS_GCS_TIMEOUT 5: over 5 s, off")
+params.FS_TIMEOUT = 1.5
+step(11500, 10000)
+assert(relays[0] == 1, "at most 1.5 s: not yet")
+step(11501, 10000)
+assert(relays[0] == 0, "FS_GCS_TIMEOUT 5 and FS_TIMEOUT 1.5 still count as 1.5 s")
+reset(1)
+params.FS_TIMEOUT = 0.2
+step(11201, 10000)
+assert(relays[0] == 0, "1 s and 0.2 s: off after 1.2 s")
 reset(nil)
-params.FS_TIMEOUT = 2
-step(12001, 10000)
-assert(relays[0] == 0, "FS_TIMEOUT 2 is used on older firmware")
-reset(nil)
-step(12900, 10000)
-assert(relays[0] == 1, "no timeout parameter at all: 3 s")
-step(13001, 10000)
-assert(relays[0] == 0, "no timeout parameter at all: off after 3 s")
+step(11500, 10000)
+assert(relays[0] == 1, "no timeout parameter at all: 1.5 s")
+step(11501, 10000)
+assert(relays[0] == 0, "no timeout parameter at all: off after 1.5 s")
 reset(0)
-step(10500, 10000)
+step(10900, 10000)
 assert(relays[0] == 1, "FS_GCS_TIMEOUT 0 counts as 1 s")
 
 -- The clock wraps after 49 days: heard just before, looked at just after, 1 s apart.

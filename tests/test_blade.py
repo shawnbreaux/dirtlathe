@@ -214,7 +214,7 @@ def test_the_bridge_holds_the_blade_of_a_vehicle(tmp_path, mqtt_broker, capsys):
                                   kwargs={"blade": blade, "blade_servo": 9}, daemon=True)
         try:
             bridge.start()
-            ctl.wait(lambda s: s["safetyState"] == "ok", timeout=15)
+            ctl.ready()
 
             def pulses():
                 """The blade servo's pulse widths, in the order the vehicle was sent them."""

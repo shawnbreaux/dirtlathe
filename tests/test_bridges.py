@@ -6,6 +6,7 @@ bridge sends it is checked against the official VDA 5050 3.0 JSON schemas
 runs real ArduPilot Rover SITL and is skipped when no `ardurover` binary is
 found (set ARDUROVER=/path/to/ardurover).
 """
+import contextlib
 import json
 import math
 import os
@@ -184,6 +185,20 @@ class Controller:
             self.bus.pub(wire.topic(self.site, None, "safety"), wire.safety(self.site, self.seq))
             self.stop_hb.wait(0.5)
 
+    def resume(self):
+        """A person's resume, for this machine."""
+        self.send("instantAction", wire.instant_action(self.site, self.machine, 99, "resume", "test", ts=time.time()))
+
+    def ready(self, timeout=15.0):
+        """Resume the machine, as a person must after it starts, until it says ok; returns that state. One given while
+        something is still wrong does not count, so it is given again."""
+        end = time.time() + timeout
+        while time.time() < end:
+            self.resume()
+            with contextlib.suppress(AssertionError):
+                return self.wait(lambda s: s["safetyState"] == "ok", timeout=1.0)
+        raise AssertionError(f"not ready: {self.states[-1] if self.states else None}")
+
     def close(self, *bridges):
         """End the bridges (the site `end` message), wait for them, and leave no client behind."""
         self.stop_hb.set()
@@ -261,7 +276,7 @@ def test_vda5050_robot_runs_dirtlathe_orders(model, mqtt_broker, monkeypatch):
         model, "dz1", mqtt_broker, "acme", "R1", max_wall_s=120)), daemon=True)
     bridge.start()
     try:
-        ctl.wait(lambda m: m["pose"]["x"] == 0 and m["safetyState"] == "ok")
+        ctl.ready()
         # 1: a pass from the robot's spot through a 40 ft window, at 1.5 m/s
         ctl.send("order", dirtlathe_order("yard", "dz1", "o1", [(20, 40), (60, 40), (60, 50), (20, 50)], 1.5))
         mid = ctl.wait(lambda m: m["orderId"] == "o1" and 0 < m["progress"] < 1 and m["driving"])
@@ -297,7 +312,9 @@ def test_vda5050_robot_runs_dirtlathe_orders(model, mqtt_broker, monkeypatch):
         st = ctl.wait(lambda m: m["safetyState"] == "stopped")
         assert wire.error("vehicleEstop") in st["errors"]
         robot.hw_estop = False
-        ctl.wait(lambda m: m["safetyState"] == "ok")
+        st = ctl.wait(lambda m: any(e["code"] == "restartNeeded" for e in m["errors"]))
+        assert st["safetyState"] == "stopped" and robot.paused              # released on the robot: waits for a person
+        ctl.ready()
         # 3: the site e-stop cancels the order on the robot
         ctl.bus.pub(wire.topic("yard", None, "estop"), {"pressed": True, "wall": time.time()}, qos=1)
         ctl.wait(lambda m: m["safetyState"] == "stopped" and "stopLatencyS" in m)
@@ -370,7 +387,7 @@ def test_ardupilot_rover_sitl(model, mqtt_broker, tmp_path):
                                                            frame, 3, False, 150), daemon=True)
         bridge.start()
         bridges.append(bridge)
-        first = ctl.wait(lambda m: m["safetyState"] == "ok", timeout=90)       # EKF settled, 3D fix
+        first = ctl.ready(timeout=90)                                          # EKF settled, 3D fix
         assert math.hypot(first["pose"]["x"], first["pose"]["y"]) < 5          # within 5 ft of home
         ctl.send("order", dirtlathe_order("yard", "dz1", "r1", [(20, -5), (60, -5), (60, 5), (20, 5)], 2.0))
         ctl.wait(lambda m: m["orderId"] == "r1" and m["driving"], timeout=30)
@@ -437,7 +454,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
                                        "--machine", "dz1", "--vehicle", "tcp:127.0.0.1:5800",
                                        "--origin", f"{lat0},{lon0}", "--min-fix", "3", "--broker", mqtt_broker],
                                       stdout=log, stderr=log)
-        first = ctl.wait(lambda m: m["safetyState"] == "ok", timeout=120)
+        first = ctl.ready(timeout=120)
         assert math.hypot(first["pose"]["x"] - 20, first["pose"]["y"] - 50) < 5
         setup = (tmp_path / "bridge.log").read_text()
         assert "uploaded 2 fence polygon(s), 8 corners" in setup and "FS_GCS_ENABLE: 0 -> 1" in setup
@@ -471,7 +488,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
             hb = watch.recv_match(type="HEARTBEAT", blocking=True, timeout=2)
             mode = hb.custom_mode if hb is not None and hb.get_srcSystem() == watch.target_system else mode
         assert mode == 4, "the rover did not go to HOLD by itself"
-        assert time.time() - killed < 8                                     # 2 s timeout, plus the heartbeat
+        assert time.time() - killed < 3                                     # 1.5 s, plus the heartbeat that shows it
         time.sleep(3)                                                       # let it come to rest
 
         def position():
