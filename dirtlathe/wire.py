@@ -95,13 +95,17 @@ def order(site: str, machine: str, seq: int, order_id: str, update_id: int, task
     return msg
 
 
-def instant_action(site: str, machine: str, seq: int, action: str, reason: str, ts: float = 0) -> dict:
+def instant_action(site: str, machine: str, seq: int, action: str, reason: str, ts: float = 0,
+                   auto: bool = False) -> dict:
     """An order to one machine that takes effect at once: `stop`, `hold`, `resume` or `slow`, with the reason for the
-    log.
+    log. `auto` marks one sent by a program's rule and not by a person: an automatic `resume` ends only that rule's
+    own stop, never an e-stop or a stop a person ordered.
     """
     assert action in ("stop", "hold", "resume", "slow")
     msg = header(seq, ts)
     msg.update({"site": site, "machine": machine, "action": action, "reason": reason})
+    if auto:
+        msg["auto"] = True
     return msg
 
 

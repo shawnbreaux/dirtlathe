@@ -46,6 +46,9 @@ HELD_PASS_MIN = 30.0      # a pass whose machine has not been in a safe, working
 # How far a machine's or probe's clock may differ from the controller's. Surveys and finished passes are put in
 # order by their timestamps, so a clock that is off makes the plan count a pass twice or not at all.
 MAX_CLOCK_SKEW_S = 2.0
+# The longest the controller sleeps between looks. One planning step (`dt`, 15 s of real time) is far too long on a
+# real site: heartbeats, the people rules and the stops all wait for it.
+MAX_SLEEP_S = 0.25
 HEARTBEAT_EVERY_S = 0.5    # machines stop after 2 s without it: three beats may be lost before they do
 # A people sensor repeats what it sees every 5 s (`dirtlathe sensors`). One silent for three repeats may be hung
 # while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
@@ -688,8 +691,8 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             if done or ctl.t >= max_minutes:
                 ctl.log("all tasks done" if done else "time limit reached")
                 break
-            # Sleep for what is left of one planning step (`dt` site minutes of wall time).
-            time.sleep(max(0.002, clock.wall(ctl.dt) - (time.time() - now)))
+            # Sleep for what is left of one planning step (`dt` site minutes of wall time), but never for long.
+            time.sleep(max(0.002, min(clock.wall(ctl.dt), MAX_SLEEP_S) - (time.time() - now)))
         rep = ctl.report()
         rep["log"] = list(logs)
         rep["log_lines"] = printed                   # how many were printed; the report has the last 1000

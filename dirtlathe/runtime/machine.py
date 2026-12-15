@@ -65,7 +65,10 @@ class MachineSim:
         self.waiting = False
         self.stopped = self.held = self.estop = False
         self.latched = False                 # e-stop released but not yet resumed (ISO 13850: no auto-restart)
-        self.last_hb = time.time()
+        # Monotonic, not the time of day: a clock set back (a companion computer getting its first network time)
+        # must not make an old heartbeat look fresh and keep a machine running with no controller.
+        self.last_hb = time.monotonic()
+        self.rule_stops: set[str] = set()   # rules of the program holding this machine stopped, by name
         self.gnss_bad = False
         self.seq = 0
         self.stop_latency_s: float | None = None   # the worst e-stop latency seen (simulated sites stamp presses)
@@ -101,7 +104,7 @@ class MachineSim:
         bus.start([self.topic("order"), self.topic("instantAction"), wire.topic(self.site, None, "safety"),
                    wire.topic(self.site, None, "estop"), f"sim/{self.site}/clock", f"sim/{self.site}/faults",
                    f"sim/{self.site}/world/applied/{self.name}", f"sim/{self.site}/end", *also])
-        self.last_hb = time.time()
+        self.last_hb = time.monotonic()
         return bus
 
     # -- orders ----------------------------------------------------------------
@@ -171,18 +174,24 @@ class MachineSim:
         deliberate `resume`, site-wide on the safety topic or for this machine as an instant action."""
         if kind == "instantAction":
             a = msg["action"]
-            if a == "resume":
+            if msg.get("auto") and a in ("stop", "resume"):
+                # From a rule, not a person. Its resume ends its own stop and nothing else: people walking away from
+                # a machine must not undo an e-stop, or a stop someone ordered.
+                (self.rule_stops.add if a == "stop" else self.rule_stops.discard)(str(msg.get("reason")))
+            elif a == "resume":
                 self.stopped = self.held = self.latched = False
+                self.rule_stops.clear()
             elif a == "stop":
                 self.stopped = True
             elif a == "hold":
                 self.held = True
         elif kind == "safety":
-            self.last_hb = time.time()
+            self.last_hb = time.monotonic()
             if msg["command"] == "stop":
                 self.stopped = True
             elif msg["command"] == "resume":
                 self.stopped = self.latched = False
+                self.rule_stops.clear()
         elif kind == "estop":
             pressed, was = bool(msg["pressed"]), self.estop
             self.estop = pressed
@@ -204,9 +213,10 @@ class MachineSim:
         """
         if self.rolled:
             return "stopped", [wire.error("rollover", f"tilt {math.degrees(self.max_tilt or 0):.0f} deg")]
-        if self.estop or self.latched or self.stopped or time.time() - self.last_hb > HEARTBEAT_TIMEOUT_S:
+        stopped = self.stopped or bool(self.rule_stops)
+        if self.estop or self.latched or stopped or time.monotonic() - self.last_hb > HEARTBEAT_TIMEOUT_S:
             reason = "estop" if self.estop else "estopReset" if self.latched else \
-                "stop" if self.stopped else "heartbeatLost"
+                "stop" if stopped else "heartbeatLost"
             return "stopped", [wire.error(reason)]
         if self.gnss_bad:
             return "degraded", [wire.error("gnssQuality", "rtk-float", "warning")]

@@ -488,7 +488,8 @@ class Sim(Context):
                     for mn in self.targets(act.get("target")):
                         self.emit(wire.topic(self.site_name, mn, "instantAction"),
                                   wire.instant_action(self.site_name, mn, self.seq(),
-                                                      act["verb"] if on else "resume", name, ts=self.ts()))
+                                                      act["verb"] if on else "resume", name, ts=self.ts(),
+                                                      auto=True))
             if not on:
                 continue
             tgt = act.get("target") or {}

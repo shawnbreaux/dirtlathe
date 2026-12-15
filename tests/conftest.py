@@ -81,9 +81,13 @@ def wire_valid(kind: str, payload: dict) -> None:
 
 @pytest.fixture
 def mqtt_broker():
-    """A private Mosquitto broker on a free port; yields 'host:port'. Skips when Mosquitto is absent."""
+    """A private MQTT broker on a free port; yields 'host:port'. Mosquitto where it is installed; otherwise the
+    stand-in (`minibroker.py`), so that a safety test never skips for want of a broker."""
     if MOSQUITTO is None:
-        pytest.skip("needs the mosquitto broker")
+        from minibroker import MiniBroker
+        with MiniBroker() as mini:
+            yield mini.address
+        return
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

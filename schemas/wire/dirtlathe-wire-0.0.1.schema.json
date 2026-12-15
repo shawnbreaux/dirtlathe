@@ -283,6 +283,10 @@
         "reason": {
           "type": "string"
         },
+        "auto": {
+          "type": "boolean",
+          "description": "Sent by a rule, not a person: an automatic resume ends only that rule's own stop"
+        },
         "maxSpeed": {
           "type": "number"
         }
