@@ -92,17 +92,20 @@ def test_estop_release_does_not_restart():
 
 
 def test_malformed_messages_are_skipped(capsys):
-    """A message with missing or wrong fields is reported and skipped; the machine carries on. Errors that are not
-    about a message are not hidden.
+    """A message with missing or wrong fields is reported and skipped, and crashes nothing. On the topics that stop
+    machines, though, what cannot be understood is a stop. Errors that are not about a message are not hidden.
     """
-    ms = machine()
     for kind, msg in (("estop", {}), ("instantAction", {"act": "stop"}), ("safety", {"command": None})):
+        ms = machine()
         with tolerant(f"dirtlathe/v0/s/{kind}"):
             ms.control(kind, msg)
+        assert ms.safety_state()[0] == "stopped"
+    with tolerant("dirtlathe/v0/s/estop"):
+        raise ValueError("bad")
     with tolerant("dirtlathe/v0/s/x"):
         {}["orderId"]
     err = capsys.readouterr().err
-    assert err.count("ignored a malformed message") == 3 and "dirtlathe/v0/s/estop" in err
+    assert err.count("ignored a malformed message") == 4 and "dirtlathe/v0/s/estop" in err
     with pytest.raises(RuntimeError), tolerant("t"):        # only message errors are swallowed
         raise RuntimeError("not a message error")
 
@@ -139,7 +142,7 @@ def test_bus_order_and_failed_connection(mqtt_broker):
 # -- MAVLink against a fake ArduPilot -----------------------------------------------------------------------
 class FakeRover(threading.Thread):
     """Enough of ArduPilot Rover's MAVLink behaviour: heartbeats, positions (zeros until its EKF has an
-    origin), GPS, the mission and fence handshakes, parameters, modes, arming; in AUTO it reaches each waypoint
+    origin), GPS, the mission and fence handshakes, parameters, modes, arming; in AUTO it drives to each waypoint
     in turn."""
 
     def __init__(self, port: int, lat0: float, lon0: float):
@@ -166,6 +169,15 @@ class FakeRover(threading.Thread):
         self.drop_relay_off = 0                   # relay-off commands to lose on the way
         self.dropped = 0                          # how many it lost (disarms and relay-offs)
         self.relays, self.relay_result = {}, 0    # relay number -> on; the MAV_RESULT it answers relay commands with
+        self.params.update(FS_TIMEOUT=1.5, FS_EKF_ACTION=1.0, WP_SPEED=5.0)
+        self.speed = 2.0                          # m/s: it drives from waypoint to waypoint
+        self.stuck = False                        # a drive lever held over: it moves whatever mode it is in
+        self.mute_missions = False                # answer no mission upload
+        self.deaf = 0                             # mode changes to lose on the way
+        self.shift = (0.0, 0.0)                   # degrees its autopilot's estimate is off by; the receiver's is not
+        self.ekf = 831                            # EKF_STATUS_REPORT flags: all is well
+        self.pos_on = True                        # stream GLOBAL_POSITION_INT
+        self.h_acc = 0                            # the receiver's own error estimate, mm
 
     def send_state(self):
         """Send what a vehicle streams: heartbeat, position and GPS status (RTK fixed)."""
@@ -173,19 +185,23 @@ class FakeRover(threading.Thread):
         if self.beating:
             mav.heartbeat_send(10, 3, (128 if self.armed else 0) | 1, self.mode, 4)
         lat, lon = (self.lat, self.lon) if self.origin else (0.0, 0.0)
-        mav.global_position_int_send(0, round(lat * 1e7), round(lon * 1e7), self.alt_mm, 0, 0, 0, 0, 9000)
+        if self.pos_on:
+            at = (lat + self.shift[0], lon + self.shift[1]) if self.origin else (0.0, 0.0)
+            mav.global_position_int_send(0, round(at[0] * 1e7), round(at[1] * 1e7), self.alt_mm, 0, 0, 0, 0, 9000)
         if self.gps_on:
-            mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20)
+            mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
+                                 h_acc=self.h_acc)
+        mav.ekf_status_report_send(self.ekf, 0.1, 0.1, 0.1, 0.1, 0.0)
         mav.fence_status_send(int(self.breach), int(self.breach), 0, 0)
         if self.gps2 is not None:
             mav.gps2_raw_send(0, self.gps2[1], round(self.lat * 1e7), round(self.lon * 1e7), self.gps2[0], 50, 50,
                               0, 0, 20, 0, 0)
 
     def run(self):
-        """The vehicle's loop: stream state ten times a second, answer messages, and in AUTO (mode 10) and armed, jump
-        to each waypoint in turn.
+        """The vehicle's loop: stream state ten times a second, answer messages, and in AUTO (mode 10) and armed, drive
+        to each waypoint in turn. With `stuck` it goes on driving east whatever it is told, until its engine stops.
         """
-        last = 0.0
+        last = moved = 0.0
         while self.running:
             if time.time() - last > 0.1:
                 self.send_state()
@@ -193,12 +209,19 @@ class FakeRover(threading.Thread):
             msg = self.m.recv_match(blocking=True, timeout=0.05)
             if msg is not None:
                 self.handle(msg)
-            if self.mode == 10 and self.armed and self.items:
+            dt, moved = min(time.time() - moved, 0.2), time.time()
+            if self.stuck and self.relays.get(0) is not False:
+                self.lon += self.speed * dt / 91_800               # metres to degrees at this latitude
+            elif self.mode == 10 and self.armed and self.items:
                 wps = [i for i in self.items if i.command == 16 and i.seq > 0]
-                if (self.reached < len(wps) and time.time() - last > 0.05
-                        and time.time() - self.arrived >= self.dwell):
+                if self.reached < len(wps) and time.time() - self.arrived >= self.dwell:
                     w = wps[self.reached]
-                    self.lat, self.lon = w.x / 1e7, w.y / 1e7
+                    n, e = (w.x / 1e7 - self.lat) * 110_900, (w.y / 1e7 - self.lon) * 91_800
+                    part = min(1.0, self.speed * dt / max(math.hypot(n, e), 1e-9))
+                    self.lat += (w.x / 1e7 - self.lat) * part
+                    self.lon += (w.y / 1e7 - self.lon) * part
+                    if part < 1.0:
+                        continue
                     self.reached += 1
                     self.arrived = time.time()
                     self.send_state()                       # a vehicle is at the waypoint before it says so
@@ -211,6 +234,8 @@ class FakeRover(threading.Thread):
         """
         t = msg.get_type()
         kind = getattr(msg, "mission_type", 0)                        # 0: mission, 1: fence
+        if t == "MISSION_COUNT" and self.mute_missions and kind == 0:
+            return                                                    # it has hung, as far as missions go
         if t == "MISSION_COUNT" and self.reject:
             self.m.mav.mission_ack_send(255, 0, 1, kind)              # the old mission stays on board
         elif t == "MISSION_COUNT":
@@ -252,6 +277,8 @@ class FakeRover(threading.Thread):
                 if self.relay_result == 0:
                     self.relays[int(msg.param1)] = msg.param2 == 1
                 self.m.mav.command_ack_send(181, self.relay_result)
+        elif t == "SET_MODE" and self.deaf > 0:
+            self.deaf -= 1                                            # lost on the radio link
         elif t == "SET_MODE":
             self.mode = msg.custom_mode
             self.modes.append(msg.custom_mode)
@@ -286,7 +313,9 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         time.sleep(0.5)
         assert ctl.latest()["safetyState"] == "stopped"                     # still none while it sends zeros
         rover.origin = True                                                  # the autopilot's EKF has an origin
-        ok = ctl.wait(lambda s: s["safetyState"] == "ok", timeout=15)
+        held = ctl.wait(lambda s: "restartNeeded" in [e["code"] for e in s["errors"]], timeout=15)
+        assert held["safetyState"] == "stopped"                              # started: waits for a person
+        ok = ctl.ready()
         assert math.hypot(ok["pose"]["x"], ok["pose"]["y"]) < 0.5
         assert ok["pose"]["heading"] == pytest.approx(0.0, abs=1e-6)        # bearing 90 deg = site +x
         ctl.send("order", wire.order("yard", "dz1", 1, "m1", 0, "cut", "cut", [[20, -5], [60, -5], [60, 5], [20, 5]],
@@ -328,6 +357,10 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         rover.mode = 0                                                           # MANUAL, armed
         manual = ctl.wait(lambda s: any(e["code"] == "vehicleManualMode" for e in s["errors"]), timeout=10)
         assert manual["safetyState"] == "stopped" and not manual["driving"]
+        # A reminder of the speed limit may have crossed the takeover on the way (MANUAL takes no notice of it). No
+        # mode and no arming command may, and once the bridge knows, nothing at all.
+        assert [c for c in rover.commands[n_cmds:] if c[0] != 178] == []
+        n_cmds = len(rover.commands)
         time.sleep(1.5)
         assert rover.mode == 0 and rover.modes[n_modes:] == [] and rover.commands[n_cmds:] == []
         rover.mode = 4                                       # handed back in HOLD: it stays stopped, not in AUTO
@@ -335,7 +368,7 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         assert held["safetyState"] == "stopped" and wire.error("stop") in held["errors"]
         time.sleep(1.5)
         assert 10 not in rover.modes[n_modes:]
-        ctl.send("instantAction", wire.instant_action("yard", "dz1", 5, "resume", "handed back"))
+        ctl.resume()
         ctl.wait(lambda s: s["orderId"] == "m3" and s["driving"], timeout=10)       # a deliberate resume
         assert until(lambda: rover.mode == 10)
         ctl.bus.pub(wire.topic("yard", None, "estop"), {"pressed": True}, qos=1)
@@ -413,7 +446,7 @@ def test_site_limits_become_vehicle_fences():
 def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
     """Connecting sets the vehicle up: its failsafe watches the bridge's heartbeat, the fences are on board and
     switched on, and only parameters that differ are written (a second connection writes none). The bridge then
-    sends a heartbeat every second, and reports a fence breach as a fault. Older parameter names are found; a
+    sends a heartbeat five times a second, and reports a fence breach as a fault. An older parameter name is found; a
     vehicle that will not be set up is refused, with the link closed.
     """
     from dirtlathe.runtime.mavlink import VEHICLE_SETUP, Vehicle, fence_items
@@ -428,17 +461,20 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
         v = Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=fences)
         try:
             want = {names[0]: value for names, value, _ in VEHICLE_SETUP}
-            assert rover.params == want and sorted(rover.sets) == sorted(n for n in want if n != "FS_ACTION")
+            already = ("FS_ACTION", "FS_EKF_ACTION")
+            assert rover.params == pytest.approx({**want, "WP_SPEED": 5.0})           # no limit was given here
+            assert sorted(rover.sets) == sorted(n for n in want if n not in already)
             assert [(f.command, f.param1, f.x, f.y, f.mission_type) for f in rover.fence] == \
                 [(i[2], i[3], i[7], i[8], 1) for i in fences]
             err = capsys.readouterr().err
+            assert "OA_TYPE: 0 -> 2" in err and "RESTART THE AUTOPILOT" in err         # it will not arm before
             assert "FS_GCS_ENABLE: 0 -> 1" in err and "uploaded 2 fence polygon(s), 9 corners" in err
             end = time.time() + 3.2
             while time.time() < end:
                 v.poll()
                 time.sleep(0.05)
             beats = [t for sysid, t in rover.gcs_beats if sysid == 254]
-            assert len(beats) >= 4 and np.diff(beats).max() < 1.5
+            assert len(beats) >= 10 and np.diff(beats).max() < 0.8        # the failsafe allows 1 s of silence
             assert v.fault is None
             rover.breach = True
             end = time.time() + 2
@@ -453,10 +489,9 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
         assert rover.sets == []
         Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=[]).close()                      # a site without limits:
         assert rover.sets == []                                                           # failsafe only, no upload
-        rover.params["FS_TIMEOUT"] = rover.params.pop("FS_GCS_TIMEOUT") + 2               # firmware before 4.4
         rover.params["SYSID_MYGCS"] = rover.params.pop("MAV_GCS_SYSID") + 1
         Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=fences).close()
-        assert rover.params["FS_TIMEOUT"] == 3 and rover.params["SYSID_MYGCS"] == 254
+        assert rover.params["SYSID_MYGCS"] == 254
         del rover.params["FENCE_ACTION"]                                                  # not a Rover at all
         with pytest.raises(ValueError, match="FENCE_ACTION"):
             Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=fences)
@@ -608,9 +643,14 @@ def test_kill_watchdog_script_on_the_autopilot():
 
     from dirtlathe.runtime.mavlink import watchdog_script
     lua = shutil.which("lua5.4") or shutil.which("lua")
-    if lua is None:
-        pytest.skip("needs Lua 5.4")
     harness = os.path.join(os.path.dirname(__file__), "lua", "kill_watchdog_harness.lua")
+    if lua is None:                                    # no Lua program here: the same interpreter as a Python package
+        lua54 = pytest.importorskip("lupa.lua54", reason="needs Lua 5.4 (or: pip install lupa)")
+        vm = lua54.LuaRuntime()
+        vm.globals().arg = vm.table(watchdog_script())
+        with open(harness, encoding="utf-8") as f:
+            vm.execute(f.read())                       # an assert that fails raises here
+        return
     run = subprocess.run([lua, harness, watchdog_script()], capture_output=True, text=True, timeout=30)
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == "all ok"
@@ -861,10 +901,10 @@ def test_sigterm_still_holds_the_vehicle(mqtt_broker, tmp_path):
                              "--machine", "dz1", "--vehicle", f"udpin:127.0.0.1:{port}", "--broker", mqtt_broker,
                              "--min-fix", "3", "--origin", f"{lat0},{lon0}"], stderr=subprocess.PIPE, text=True)
     try:
-        ctl.wait(lambda s: s["safetyState"] == "ok", timeout=20)
+        ctl.ready(timeout=20)
         rover.items = []
         ctl.send("order", wire.order("yard", "dz1", 1, "t1", 0, "cut", "cut",
-                                     [[20, -5], [900, -5], [900, 5], [20, 5]], {}, {}))
+                                     [[20, -5], [190, -5], [190, 5], [20, 5]], {}, {}))
         deadline = time.time() + 10
         while rover.mode != 10 and time.time() < deadline:      # driving in AUTO
             time.sleep(0.05)

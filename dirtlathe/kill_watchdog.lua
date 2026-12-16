@@ -4,8 +4,9 @@ dirtlathe engine kill watchdog, for ArduPilot Rover 4.5 or later.
 The engine runs only while the kill relay is on, and the dirtlathe bridge on the companion computer switches it
 on. If the bridge then falls silent (it crashed or was killed, the companion computer lost power, its cable came
 out), nothing on the companion computer is left to switch the relay off. This script runs on the autopilot itself:
-when no heartbeat has come from the bridge for FS_GCS_TIMEOUT seconds, it switches the kill relay off, and the
-engine stops. The autopilot's own ground-station failsafe holds the machine at the same moment.
+when no heartbeat has come from the bridge for FS_GCS_TIMEOUT + FS_TIMEOUT seconds, and never more than 1 s, it
+switches the kill relay off, and the engine stops. The autopilot's own ground-station failsafe, which waits for the
+sum of the two, holds the machine at the same moment.
 
 It never switches the relay on. Once it has let go, the engine stays stopped until a person restarts the bridge
 and the engine.
@@ -26,8 +27,8 @@ own id (254), the same clock the ground-station failsafe uses.
 local PARAM_KEY = 74            -- this script's parameter table: any number from 0 to 200 no other script uses
 local PERIOD_MS = 100           -- how often it looks: ten times a second
 local RETRY_MS = 1000           -- after an error, the next look
-local DEFAULT_TIMEOUT_S = 3     -- if neither failsafe timeout parameter is found (dirtlathe sets 3)
-local MIN_TIMEOUT_S = 1         -- a timeout of 0 would cut the engine between two heartbeats
+local MAX_TIMEOUT_S = 1         -- whatever the parameters say: the machine must have stopped within 2 s
+local MIN_TIMEOUT_S = 0.5       -- a timeout of 0 would cut the engine between two heartbeats (they come 0.2 s apart)
 local CRITICAL, WARNING, INFO = 2, 4, 6   -- MAV_SEVERITY
 
 assert(param:add_table(PARAM_KEY, "DLK_", 1), "dirtlathe kill: could not add the DLK_ parameters")
@@ -44,11 +45,11 @@ local function watched()
   return math.floor(r)
 end
 
--- How long the bridge may be silent, in milliseconds: the ground-station failsafe's timeout (its name before
--- Rover 4.4 was FS_TIMEOUT), and never less than a second.
+-- How long the bridge may be silent, in milliseconds: as long as the ground-station failsafe allows, which is its two
+-- timeouts added up, but between 0.5 and 1 s.
 local function timeout_ms()
-  local s = param:get("FS_GCS_TIMEOUT") or param:get("FS_TIMEOUT") or DEFAULT_TIMEOUT_S
-  return math.max(s, MIN_TIMEOUT_S) * 1000
+  local s = (param:get("FS_GCS_TIMEOUT") or MAX_TIMEOUT_S) + (param:get("FS_TIMEOUT") or 0)
+  return math.min(math.max(s, MIN_TIMEOUT_S), MAX_TIMEOUT_S) * 1000
 end
 
 -- One look: if the watched relay is on and the bridge has been silent too long, switch it off.

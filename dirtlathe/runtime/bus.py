@@ -40,6 +40,8 @@ except ImportError as e:  # pragma: no cover
 
 
 MAX_QUEUED = 2000            # QoS 1 messages kept for sending while the broker is unreachable
+MAX_INBOX = 10_000           # messages kept for a program that is too busy to read them
+NEVER_DROPPED = ("/estop", "/safety", "/instantAction")     # however many are waiting, a stop is kept
 
 class Broker(NamedTuple):
     """Where the broker is and how to reach it: host, port, whether to use TLS, and the user name (or None)."""
@@ -109,6 +111,7 @@ class Bus:
         self.host, self.port, tls, user = parse_broker(broker)
         self.raw = raw
         self.birth = birth
+        self.lost = 0                                 # messages dropped because the inbox was full
         self.connects = 0                             # connects so far; more than one means the link dropped
         self.refused: str | None = None               # why the broker turned us away, if it did
         self.c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=True)
@@ -160,7 +163,12 @@ class Bus:
 
     def _on_message(self, client, userdata, msg) -> None:
         """Runs on paho's network thread: decode and queue the message for the owner's own thread."""
-        with contextlib.suppress(ValueError, UnicodeDecodeError):   # not ours: ignore malformed traffic
+        if self.inbox.qsize() >= MAX_INBOX and not msg.topic.endswith(NEVER_DROPPED):
+            self.lost += 1                            # bounded memory: the program is hung, or someone floods it
+            return
+        # Not ours: ignore malformed traffic. JSON nested thousands deep raises RecursionError; nothing a stranger
+        # sends may end this thread, because every later stop would go unheard.
+        with contextlib.suppress(ValueError, UnicodeDecodeError, RecursionError):
             try:
                 payload = json.loads(msg.payload)
             except ValueError:
@@ -199,8 +207,8 @@ class Bus:
             raise SystemExit(f"cannot reach the MQTT broker at {self.host}:{self.port}: no answer")
         return self
 
-    def pub(self, topic: str, payload: dict, retain: bool = False, qos: int = 0, wait: float = 0.0) -> None:
-        """Publish a message as compact JSON.
+    def pub(self, topic: str, payload: dict, retain: bool = False, qos: int = 0, wait: float = 0.0) -> bool:
+        """Publish a message as compact JSON. With `wait`, returns whether the broker has it (else always True).
 
         `qos=0` is fire-and-forget, right for state that is repeated anyway; `qos=1` is delivered at least once,
         for orders and one-off events. `retain` makes the broker keep the message for clients that subscribe later.
@@ -211,6 +219,8 @@ class Bus:
         if wait:
             with contextlib.suppress(RuntimeError, ValueError):     # not connected: there is nothing to wait for
                 info.wait_for_publish(wait)
+            return qos > 0 and info.is_published()
+        return True
 
     def poke(self, topic: str) -> None:
         """Publish an empty message: how some programs are asked to report."""
@@ -266,7 +276,7 @@ def tolerant(topic: str) -> Iterator[None]:
     nobody on the broker can crash a site process with a bad message."""
     try:
         yield
-    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError, ArithmeticError, RecursionError) as e:
         print(f"dirtlathe: ignored a malformed message on {topic}: {e!r}", file=sys.stderr, flush=True)
 
 

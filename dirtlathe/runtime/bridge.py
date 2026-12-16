@@ -7,6 +7,11 @@ protocol and the same as the simulated machines:
 * an order becomes the same path the simulated machine drives (`MachineSim.take`);
 * `stop`, site stop, no safety heartbeat for 2 s, or a bad GNSS fix pause the
   vehicle; `resume` lets it go on; e-stop calls the adapter's hardest stop;
+* on a real machine (not `sim_world`), whatever stopped it keeps it stopped until a person's `resume`: a fault
+  that has gone, a link that is back or this program starting again never moves it. After losing the controller
+  it also drops its order;
+* an order is refused, and a moving machine stopped, by the checks in `guard.py`: work area, exclusion zones, sane
+  numbers, a position that jumps, a machine that does not do what it is told;
 * with no order to run, the vehicle is told to hold every cycle, so one left running is caught;
 * a vehicle a person drives by hand during an order stays stopped after they hand it back, until `resume`;
 * a pass is reported done (1.0) only when the vehicle has finished it and, on a
@@ -29,12 +34,13 @@ from __future__ import annotations
 
 import sys
 import time
-from typing import Protocol
+from typing import Any, Protocol
 
 from .. import wire
 from ..checker import Model
 from .blade import Blade, Grader
 from .bus import Bus, Clock, tolerant, wait_clock
+from .guard import NOT_STOPPING, Guard
 from .machine import STATE_EVERY_S, MachineSim
 
 
@@ -104,43 +110,103 @@ class Adapter(Protocol):
 
 
 def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world: bool = False,
-               max_wall_s: float | None = None, blade: tuple[Blade, Grader] | None = None) -> MachineSim:
+               max_wall_s: float | None = None, blade: tuple[Blade, Grader] | None = None,
+               margin_m: float = 10.0) -> MachineSim:
     """Run until the simulated site ends, `max_wall_s` passes, or the process is stopped.
 
     `blade` is a blade to hold to the next-pass surface and the vehicle interface that moves it (normally the
-    adapter itself).
+    adapter itself). `margin_m` is the turning room around the work area, metres.
+
+    An adapter may also have: `urgent`, a function it calls while it waits for its vehicle, which handles stops that
+    arrive meanwhile and returns True when it should give up waiting; `measured_motion` (its position comes many
+    times a second, so the machine's movement is judged); `plans_around` (the vehicle finds its own way round
+    exclusion zones); `armed` (it can drive); `position_known` (its position is measured, not guessed).
     """
     if name not in model.machines:
         adapter.close()
         raise ValueError(f"no machine named {name!r}")
-    ms = MachineSim(model, name, broker, (0.0, 0.0))
+    real = not sim_world
+    ms = MachineSim(model, name, broker, (0.0, 0.0), human_restart=real)
+    guard = Guard(model, name, margin_m, strict=getattr(adapter, "measured_motion", False)) if real else None
+    if guard is not None and guard.inside is None:
+        adapter.close()
+        raise ValueError("the program names no area (site boundary, zone or stockpile), so nothing would keep the "
+                         "machine on the site: give the site a boundary")
     bus: Bus | None = None
     try:                                     # the vehicle is held and closed on every way out
         bus = ms.connect((wire.topic(ms.site, None, "terrain"),) if blade else ())
         clock = wait_clock(bus, ms.site) if sim_world else Clock(time.time())
-        started, last_state = time.time(), 0.0
-        while max_wall_s is None or time.time() - started < max_wall_s:
+        started, last_state = time.monotonic(), -1.0e9
+        later: list[tuple[str, Any]] = []        # messages that arrived while the adapter was busy with its vehicle
+        go = False                               # the vehicle was told to drive
+        escalated = False                        # it did not stop when told, and has been given the hardest stop
+
+        def check(driving: bool) -> None:
+            """Look at the machine, and remember anything that must stop it."""
+            nonlocal escalated
+            if guard is None:
+                return
+            fault = adapter.fault
+            seen = guard.look(adapter.pose, driving, fault == "vehicleManualMode", getattr(adapter, "armed", True),
+                              adapter.fix_ok, getattr(adapter, "position_known", True))
+            if seen == "vehicleNotMoving" and not getattr(adapter, "in_auto", True):
+                seen = "vehicleRefusesToStart"       # it was never under way: the autopilot's own words say why
+            if seen == NOT_STOPPING and not escalated:
+                escalated = True
+                print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,
+                      flush=True)
+                adapter.estop()
+            ms.gnss_bad = not adapter.fix_ok
+            if ms.watch(fault or seen or (blade[0].fault if blade is not None else None)):
+                print(f"dirtlathe: {name}: stopped ({ms.trip}); it needs `dirtlathe resume`", file=sys.stderr,
+                      flush=True)
+
+        def command(topic: str, msg: dict) -> bool:
+            """Act on a stop, resume, heartbeat or e-stop message; False if it is something else."""
+            kind = topic.rsplit("/", 1)[-1]
+            if kind not in ("instantAction", "safety", "estop"):
+                return False
+            with tolerant(topic):
+                ms.control(kind, msg, adapter.estop)
+            return True
+
+        def urgent() -> bool:
+            """For an adapter that is waiting for its vehicle (a mission upload takes seconds): act on stops at once,
+            keep everything else for later, and say whether the wait should end."""
+            assert bus is not None
+            later.extend(m for m in bus.drain() if not command(*m))
+            check(False)
+            return ms.stop_reason() is not None
+
+        if hasattr(adapter, "urgent"):
+            adapter.urgent = urgent
+        while max_wall_s is None or time.monotonic() - started < max_wall_s:
             adapter.poll()
             ms.gnss_bad = not adapter.fix_ok
             t = clock.minutes()
-            for topic, msg in bus.drain(0.02):
+            dropped: str | None = None               # why the current order is given up, apart from the vehicle
+            batch, later = later + bus.drain(0.0 if later else 0.02), []
+            # Stops first: an order takes time to pass to the vehicle, and a stop behind it must not wait for that.
+            batch = [m for m in batch if not command(*m)]
+            for topic, msg in batch:
                 with tolerant(topic):
                     kind = topic.rsplit("/", 1)[-1]
                     if topic == f"sim/{ms.site}/end":
                         return ms
                     if kind == "order" and ms.is_new(msg):
-                        ms.take(msg)
-                        adapter.start(ms.path, msg, (msg.get("limits") or {}).get("maxSpeed"))
-                    elif kind in ("instantAction", "safety", "estop"):
-                        ms.control(kind, msg, adapter.estop)
+                        go = False                   # nothing has been told to drive on this order yet
+                        dropped = _take(ms, guard, adapter, msg)
                     elif kind == "terrain" and blade is not None:
                         blade[0].survey(msg)
                     elif topic.startswith(f"sim/{ms.site}/world/applied/") and ms.waiting and ms.order \
                             and msg["orderId"] == ms.order["orderId"]:
                         _finish(ms, adapter, bus, clock, t)
+            check(go)
+            if real and ms.stop_reason() == "heartbeatLost":
+                dropped = dropped or "controllerLinkLost"    # what the controller wants now is not known any more
             # An order the vehicle cannot run is reported once, as `orderFailed`, and dropped, so the controller can
             # re-plan and this machine is free for its next order.
-            failed = adapter.order_error if ms.order is not None and not ms.waiting else None
+            failed = (dropped or adapter.order_error) if ms.order is not None and not ms.waiting else None
             if failed is not None and ms.order is not None:
                 adapter.pause(True)
                 ms.seq += 1
@@ -173,13 +239,16 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                         bus.pub(f"sim/{ms.site}/world/apply", {"machine": name, "order": ms.order}, qos=1)
                     else:
                         _finish(ms, adapter, bus, clock, t)
-            if blade is not None:
+            if blade is not None and real and ms.safety_state()[0] != "ok":
+                # Stopped means everything stands still: a blade that rises by itself is a moving machine too.
+                blade[0].freeze()
+            elif blade is not None:
                 # The blade is in the ground only while the machine may move on an order; otherwise it is carried.
-                pulse = blade[0].command(adapter.pose, blade[1].altitude, ms.order if go else None, time.time())
+                pulse = blade[0].command(adapter.pose, blade[1].altitude, ms.order if go else None, time.monotonic())
                 if pulse is not None:
                     blade[1].implement(pulse)
-            if time.time() - last_state >= STATE_EVERY_S:
-                last_state = time.time()
+            if time.monotonic() - last_state >= STATE_EVERY_S:
+                last_state = time.monotonic()
                 ms.seq += 1
                 bus.pub(ms.topic("state"), bridge_state(ms, adapter, clock, t))
             time.sleep(0.02)
@@ -196,6 +265,23 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                     bus.stop()
             finally:
                 adapter.close()
+
+
+def _take(ms: MachineSim, guard: Guard | None, adapter: Adapter, order: dict) -> str | None:
+    """Take a new order and pass it to the vehicle, or say why it is refused. A refused order replaces the current one
+    all the same: whatever the controller wants now, it is not what the machine was doing."""
+    why = guard.check_order(order, ms.beat.stamp) if guard is not None else None
+    if why is None:
+        ms.take(order)
+        around = bool(getattr(adapter, "plans_around", False))
+        why = guard.check_path(ms.path, around) if guard is not None else None
+    else:
+        ms.taken.append(str(order["orderId"]))
+        ms.order, ms.progress, ms.waiting = {"orderId": str(order["orderId"])}, 0.0, False
+    if why is None:
+        limit = (order.get("limits") or {}).get("maxSpeed")
+        adapter.start(ms.path, order, guard.speed(order) if guard is not None else limit)
+    return why
 
 
 def _finish(ms: MachineSim, adapter: Adapter, bus: Bus, clock: Clock, t: float) -> None:

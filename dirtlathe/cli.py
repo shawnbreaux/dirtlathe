@@ -53,6 +53,29 @@ def load(path: str):
     return model
 
 
+def _for_estop(path: str):
+    """The program, for `dirtlathe estop`, which needs nothing of it but the site's name. A program that was changed
+    during the run and no longer checks must not take the e-stop away, so then the name is read from the text.
+    """
+    import re
+    from types import SimpleNamespace
+    try:
+        return load(path)
+    except (SystemExit, ValueError, RecursionError):
+        with contextlib.suppress(OSError), open(path, encoding="utf-8", errors="replace") as f:
+            if m := re.search(r"^\s*site\s+(\w+)", f.read(), re.MULTILINE):
+                print(f"dirtlathe: the program does not check; e-stop for site '{m.group(1)}' all the same",
+                      file=sys.stderr)
+                return SimpleNamespace(site={"name": m.group(1)})
+        raise
+
+
+def _delivered(ok: bool, what: str) -> None:
+    """End the program, loudly, if the broker did not confirm a message that people rely on."""
+    if not ok:
+        sys.exit(f"dirtlathe: {what} WAS NOT DELIVERED: the broker did not confirm it. Use the stop on the machine")
+
+
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
@@ -105,7 +128,7 @@ def main(argv=None) -> None:
             print(f"dirtlathe {a.cmd}: {e}", file=sys.stderr)
             sys.exit(1)
         return
-    model = load(a.file)
+    model = _for_estop(a.file) if a.cmd == "estop" else load(a.file)
     if a.cmd in LONG_RUNNING:
         _stop_cleanly_on_sigterm()
     if a.cmd in FIELD_COMMANDS:
@@ -440,6 +463,8 @@ def add_field_commands(sub) -> None:
     p.add_argument("--kill-relay", type=int, metavar="N", help="the autopilot relay (0 for RELAY1) wired so the "
                    "engine runs only while it is on: switched on at start, off by an e-stop or on exit, and off by "
                    "the autopilot's kill_watchdog.lua when the bridge falls silent (see docs/FIELD.md)")
+    p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="turning room around the work area, "
+                   "metres (default 10). Make it as small as the machine can turn in")
     g = p.add_argument_group("a blade held by the bridge (for a machine with nobody aboard)")
     g.add_argument("--blade-servo", type=int, metavar="N", help="the autopilot servo output that moves the blade; "
                    "switches blade control on")
@@ -990,11 +1015,13 @@ def cmd_delay(model, a) -> None:
     try:
         seq, now = int(time.time()), time.time()
         reason = f"{CAUSES[cause]}" + (f": {a.note}" if a.note else "")
-        bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "stop", reason, ts=now), qos=1)
+        sent = bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "stop", reason, ts=now), qos=1,
+                       wait=5.0)
         bus.pub(wire.topic(site, None, "delay"), wire.delay(site, seq, cause, a.note, True, ts=now), qos=1,
                 retain=True, wait=5.0)
     finally:
         bus.stop()
+    _delivered(sent, "the stop")
     _show({"stopped": CAUSES[cause], "note": a.note, "resume with": f"dirtlathe resume {a.file}"}, a.json)
 
 
@@ -1083,6 +1110,8 @@ def cmd_mavlink(model, a) -> None:
     grid = _grid(model, a)
     frame = _frame(grid, a)
     pwm = (round(a.blade_pwm[0]), round(a.blade_pwm[1]))
+    if not 0 <= a.fence_margin <= 50:
+        raise ValueError("--fence-margin is 0 to 50 metres")
     if a.blade_zero is not None:
         if a.blade_servo is None:
             raise ValueError("--blade-zero needs --blade-servo")
@@ -1099,7 +1128,7 @@ def cmd_mavlink(model, a) -> None:
                       width=edge.to(grid.unit) if edge else 0.0)
     run_mavlink(model, a.machine, a.broker, a.vehicle, frame, a.min_fix, a.sim_world,
                 setup=not a.no_vehicle_setup, blade=blade, blade_servo=a.blade_servo, blade_gps2=a.blade_gps2,
-                kill_relay=a.kill_relay)
+                kill_relay=a.kill_relay, margin_m=a.fence_margin)
 
 
 def cmd_conform(model, a) -> None:
@@ -1183,15 +1212,17 @@ def cmd_resume(model, a) -> None:
     try:
         seq = int(time.time())
         if a.machine:
-            bus.pub(wire.topic(site, a.machine, "instantAction"),
-                    wire.instant_action(site, a.machine, seq, "resume", a.reason, ts=time.time()), qos=1)
+            sent = bus.pub(wire.topic(site, a.machine, "instantAction"),
+                           wire.instant_action(site, a.machine, seq, "resume", a.reason, ts=time.time()), qos=1,
+                           wait=5.0)
         else:
-            bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "resume", a.reason, ts=time.time()),
-                    qos=1)
+            sent = bus.pub(wire.topic(site, None, "safety"),
+                           wire.safety(site, seq, "resume", a.reason, ts=time.time()), qos=1, wait=5.0)
             bus.clear(wire.topic(site, None, "delay"))   # a work stoppage, if there was one, is over
         time.sleep(0.3)                                  # let the QoS 1 publish complete
     finally:
         bus.stop()
+    _delivered(sent, "the resume")
     _show({"resumed": a.machine or "site", "reason": a.reason}, a.json)
 
 
@@ -1257,11 +1288,12 @@ def cmd_estop(model, a) -> None:
     reason = a.reason or ("released by operator" if a.release else "pressed by operator")
     bus = Bus(a.broker, f"dirtlathe-estop-{os.getpid()}").start([])
     try:
-        bus.pub(wire.topic(site, None, "estop"),
-                wire.estop(site, int(time.time()), not a.release, reason, ts=time.time()), qos=1, retain=True,
-                wait=5.0)
+        sent = bus.pub(wire.topic(site, None, "estop"),
+                       wire.estop(site, int(time.time()), not a.release, reason, ts=time.time()), qos=1, retain=True,
+                       wait=5.0)
     finally:
         bus.stop()
+    _delivered(sent, "the e-stop")
     _show({"estop": "released" if a.release else "pressed", "reason": reason}, a.json)
 
 

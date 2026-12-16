@@ -6,6 +6,7 @@ diagnostic has level "error".
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -67,6 +68,13 @@ FUNCTIONS = {
 EXAMPLE_UNIT = {"length": "ft", "time": "min", "volume": "yd3", "speed": "mph", "ratio": "%", "mass": "ton",
                 "density": "ton/yd3"}
 STAT_ATTRS = {"p95", "high", "low", "max", "min", "mean"}
+# The values that make sense, in SI units, by field and dimension: more than the first (a buffer may be 0) and no
+# more than the second. They are wide, so that no real job meets them; a wrong sign or a badly wrong unit does.
+SANE: dict[tuple[str, str], tuple[float, float]] = {
+    ("max_speed", "speed"): (0, 20), ("speed", "speed"): (0, 20), ("max_cut", "length"): (0, 2),
+    ("lift", "length"): (0, 3), ("buffer", "length"): (0, 1000), ("grid cell size", "length"): (0, 100),
+    ("tolerance", "length"): (0, 2), ("blade", "length"): (0, 30), ("drum", "length"): (0, 30),
+    ("width", "length"): (0, 50)}
 
 
 @dataclass
@@ -161,6 +169,13 @@ class Checker:
             return None
         if node.q.tol and not allow_tol:
             self.error("'±' is only allowed on tolerances", node.pos)
+        # A number no machine could mean: a sign, a decimal point or a unit gone wrong.
+        lo, hi = SANE.get((what, d), (-math.inf, math.inf))
+        if not math.isfinite(node.q.si) or not (lo <= node.q.si <= hi) or (node.q.si == 0 and lo == 0
+                                                                           and what != "buffer"):
+            self.error(f"{what} cannot be {node.q}" + (f": the most that makes sense is {Quantity(hi, 'm')}"
+                       if d == "length" and node.q.si > hi else "") + " (is the unit right?)", node.pos)
+            return None
         return node.q
 
     def enum(self, node, key: str, what: str):

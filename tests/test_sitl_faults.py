@@ -1,0 +1,451 @@
+"""Faults on the real ArduPilot Rover firmware, in its own simulator (SITL), with the engine kill watchdog on it.
+
+`test_faults.py` asks what the bridge does about a fault; this asks whether the autopilot does what the bridge counts
+on. The last test runs everything as on a site, one process each (a Mosquitto broker, the controller with
+`--real-time`, the bridge, the autopilot), and kills them one at a time.
+
+Skipped without ArduPilot's simulator. To build it (about 2 GB; Python packages empy 3.3.4, pexpect, future):
+
+    git clone --depth 1 --branch Rover-4.7.3 --recurse-submodules --shallow-submodules \\
+        https://github.com/ArduPilot/ardupilot.git && cd ardupilot && ./waf configure --board sitl && ./waf rover
+    ARDUROVER=$PWD/build/sitl/bin/ardurover python -m pytest tests/test_sitl_faults.py -s
+"""
+import math
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+import numpy as np
+import pytest
+
+pytest.importorskip("paho.mqtt")
+pytest.importorskip("pymavlink")
+from conftest import MOSQUITTO
+from test_bridges import ARDUROVER, Controller
+from test_safety import free_port, until
+
+from dirtlathe import wire
+from dirtlathe.geo import Frame
+from dirtlathe.landxml import write_grid_tin
+from dirtlathe.runtime.bus import Bus
+from dirtlathe.runtime.mavlink import watchdog_script
+
+pytestmark = [pytest.mark.slow, pytest.mark.skipif(ARDUROVER is None, reason="needs ArduPilot Rover SITL (ARDUROVER)")]
+
+LAT, LON, FT = 34.4459, -85.7197, 0.3048
+SITE = """dirtlathe 0.0.2
+site yard { crs "LOCAL:ft"; units ft; design "d.xml"; existing "e.xml"; boundary rect (0, 0) (400, 200); grid 4 ft }
+probe p { kind static; sensor lidar; rate 5 s; accuracy 0.05 ft; stale_after 30 s }
+machine dz1 { class dozer; blade 10 ft; max_speed 3 mph }
+zone pad { role cut; area rect (40, 40) (360, 160); tolerance ±0.1 ft }
+stockpile sp { area rect (370, 80) (395, 120); available 0 yd3 }
+task cut { op cut; zone pad; by dz1; max_cut 0.5 ft per pass; spoil -> sp; until residual(pad).high < 0.1 ft }
+rule people { when proximity(person, machine) < 30 ft; do stop all }
+"""
+LONG = [[60, 95], [350, 95], [350, 105], [60, 105]]             # 290 ft along y = 100: over a minute at 3 mph
+
+
+class Rover(threading.Thread):
+    """ArduPilot Rover in its simulator, and an observer on a telemetry port of its own that sees what it really does.
+
+    The observer is not the ground station the failsafe watches. It also works the simulator's faults."""
+
+    def __init__(self, folder, instance: int):
+        """Start the firmware at (40, 100) on the site, with the kill relay set up and the watchdog script on board."""
+        super().__init__(daemon=True)
+        os.environ.setdefault("MAVLINK20", "1")
+        from pymavlink import mavutil
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(ARDUROVER)))), "Tools",
+                            "autotest", "default_params")
+        (folder / "scripts").mkdir()
+        shutil.copy(watchdog_script(), folder / "scripts")
+        (folder / "kill.parm").write_text("SCR_ENABLE 1\nRELAY1_FUNCTION 1\nRELAY1_PIN 1\nRELAY1_DEFAULT 0\n"
+                                          "OA_TYPE 2\n")       # as after the first start, which sets it
+        self.frame = Frame(FT, 0.0, LAT, LON)
+        lat, lon = self.frame.local_to_wgs84(40.0, 100.0)
+        self.log = open(folder / "rover.log", "w")  # noqa: SIM115 (closed in `end`)
+        self.proc = subprocess.Popen(
+            [ARDUROVER, "--model", "rover-skid", "--home", f"{lat:.7f},{lon:.7f},200,0", "--speedup", "1",
+             "-I", str(instance), "--defaults", ",".join([os.path.join(root, "rover.parm"),
+                                                          os.path.join(root, "rover-skid.parm"),
+                                                          str(folder / "kill.parm")])],
+            cwd=folder, stdout=self.log, stderr=self.log)
+        self.port = 5762 + 10 * instance                       # the bridge's; the observer has the first port
+        self.mode, self.armed, self.xy, self.relay, self.running = -1, False, (0.0, 0.0), None, True
+        self.modes: list[tuple[float, int]] = []                # (when, mode) at each change
+        self.relays: list[tuple[float, bool]] = []
+        self.track: list[tuple[float, float, float]] = []       # the simulator's own truth, not the GPS
+        self.said: list[str] = []
+        self.values: dict[str, float] = {}
+        time.sleep(1.0)
+        self.m = mavutil.mavlink_connection(f"tcp:127.0.0.1:{5760 + 10 * instance}", source_system=200)
+        self.m.wait_heartbeat(timeout=60)
+        for msg, hz in ((0, 5), (376, 20), (164, 20)):             # HEARTBEAT, RELAY_STATUS, SIMSTATE
+            self.m.mav.command_long_send(self.m.target_system, 1, 511, 0, msg, 1e6 / hz, 0, 0, 0, 0, 0)
+        self.start()
+
+    def run(self):
+        """Take in what the vehicle says."""
+        while self.running:
+            msg = self.m.recv_match(blocking=True, timeout=0.1)
+            if msg is None or msg.get_srcSystem() != self.m.target_system:
+                continue
+            now, t = time.time(), msg.get_type()
+            if t == "HEARTBEAT" and msg.get_srcComponent() == 1:
+                if msg.custom_mode != self.mode:
+                    self.modes.append((now, msg.custom_mode))
+                self.mode, self.armed = msg.custom_mode, bool(msg.base_mode & 128)
+            elif t == "RELAY_STATUS":
+                on = bool(msg.on & 1)
+                if on != self.relay:
+                    self.relays.append((now, on))
+                self.relay = on
+            elif t == "SIMSTATE":
+                x, y = self.frame.wgs84_to_local(msg.lat / 1e7, msg.lng / 1e7)
+                self.xy = (float(x), float(y))
+                self.track.append((now, *self.xy))
+            elif t == "STATUSTEXT":
+                self.said.append(msg.text)
+            elif t == "PARAM_VALUE":
+                self.values[str(msg.param_id).rstrip("\x00")] = msg.param_value
+
+    def set(self, **params):
+        """Set parameters and see that they took."""
+        for name, v in params.items():
+            def there(name=name, v=v) -> bool:
+                """Ask again, and look."""
+                self.m.mav.param_set_send(self.m.target_system, 1, name.encode(), float(v), 9)
+                return abs(self.values.get(name, math.inf) - v) < 1e-5
+            assert until(there, timeout=5), f"{name} = {v}: {self.values.get(name)}"
+
+    def speed(self, seconds: float = 0.5) -> float:
+        """How fast it has really been going, m/s, over the last moments."""
+        now = time.time()
+        got = [p for p in self.track if now - p[0] <= seconds]
+        return math.hypot(got[-1][1] - got[0][1], got[-1][2] - got[0][2]) * FT / max(got[-1][0] - got[0][0], 0.05) \
+            if len(got) > 3 else math.nan
+
+    def stops(self, t0: float, timeout: float = 8.0) -> tuple[float, float, float]:
+        """Wait until it stands still: seconds from `t0` until HOLD was seen and until it stood, and metres covered."""
+        assert until(lambda: self.speed() < 0.05, timeout=timeout), f"still moving at {self.speed():.2f} m/s"
+        start = next(p for p in self.track if p[0] >= t0)
+        end = self.track[-1]
+        rest = next(p for p in self.track if p[0] >= t0 and math.hypot(p[1] - end[1], p[2] - end[2]) * FT < 0.03)
+        hold = next((t for t, m in self.modes if m == 4 and t >= t0), math.nan)
+        return hold - t0, rest[0] - t0, math.hypot(end[1] - start[1], end[2] - start[2]) * FT
+
+    def end(self):
+        """Stop watching and stop the firmware."""
+        self.running = False
+        self.join(5)
+        self.m.close()
+        self.proc.terminate()
+        self.proc.wait(10)
+        self.log.close()
+
+
+class Field:
+    """The site in a folder, the rover on it, and the bridge as a process of its own."""
+
+    def __init__(self, folder, broker: str, instance: int):
+        """Write the program and its two surfaces (the ground a foot above design) and start the rover."""
+        self.folder, self.broker = folder, broker
+        xs, ys = np.arange(-4.0, 409.0, 8.0), np.arange(-4.0, 209.0, 8.0)
+        flat = np.ones((len(ys), len(xs)))
+        write_grid_tin(str(folder / "d.xml"), "FG", xs, ys, 100.0 * flat, "ft")
+        write_grid_tin(str(folder / "e.xml"), "EG", xs, ys, 101.0 * flat, "ft")
+        self.program = folder / "yard.dirt"
+        self.program.write_text(SITE)
+        self.procs: dict[str, subprocess.Popen] = {}
+        self.logs = []
+        self.rover = Rover(folder, instance)
+
+    def run(self, name: str, *argv: str) -> None:
+        """Start a program of the site; what it prints goes to NAME.log."""
+        log = open(self.folder / f"{name}.log", "a")  # noqa: SIM115 (closed in `end`)
+        self.logs.append(log)
+        self.procs[name] = subprocess.Popen(argv, cwd=self.folder, stdout=log, stderr=log)
+
+    def bridge(self) -> None:
+        """Start the bridge. SITL's receiver says 3D fix at best, so that is what is asked for."""
+        self.run("bridge", sys.executable, "-m", "dirtlathe.cli", "mavlink", str(self.program), "--machine", "dz1",
+                 "--vehicle", f"tcp:127.0.0.1:{self.rover.port}", "--origin", f"{LAT},{LON}", "--min-fix", "3",
+                 "--kill-relay", "0", "--broker", self.broker)
+
+    def kill(self, name: str) -> float:
+        """`kill -9`, as a crash is; returns when."""
+        t = time.time()
+        self.procs[name].send_signal(signal.SIGKILL)
+        self.procs.pop(name).wait(5)
+        return t
+
+    def text(self, name: str) -> str:
+        """What a program has printed."""
+        return (self.folder / f"{name}.log").read_text()
+
+    def end(self) -> None:
+        """Stop everything."""
+        for p in self.procs.values():
+            p.terminate()
+        for p in self.procs.values():
+            try:
+                p.wait(10)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+        self.rover.end()
+        for log in self.logs:
+            log.close()
+
+
+INSTANCES = iter(range(10, 60))
+
+
+@pytest.fixture
+def field(tmp_path, mqtt_broker):
+    """A rover driving a long pass, ordered by a stand-in controller: (the field, the controller's side of the wire)."""
+    f = Field(tmp_path, mqtt_broker, next(INSTANCES))
+    ctl = Controller(mqtt_broker, "yard", "dz1")
+    try:
+        f.bridge()
+        try:
+            ctl.ready(timeout=120)
+            drive(f, ctl, "o1")
+        except AssertionError as e:
+            raise AssertionError(f"{e}\n{f.text('bridge')}\n{f.rover.said[-20:]}") from e
+        yield f, ctl
+    finally:
+        ctl.close()
+        f.end()
+
+
+def drive(f: Field, ctl: Controller, oid: str) -> None:
+    """Order the long pass and wait until the rover is at speed on it."""
+    ctl.send("order", wire.order("yard", "dz1", 1, oid, 0, "cut", "cut", LONG, {}, {}, ts=time.time()))
+    ctl.wait(lambda s: s["orderId"] == oid and s["driving"], timeout=30)
+    assert until(lambda: f.rover.speed() > 1.0, timeout=40), (f.rover.speed(), f.rover.mode, f.rover.said[-10:])
+
+
+def stays(f: Field, seconds: float = 8.0) -> None:
+    """It does not set off again by itself."""
+    at = f.rover.xy
+    time.sleep(seconds)
+    assert math.hypot(f.rover.xy[0] - at[0], f.rover.xy[1] - at[1]) * FT < 0.3, f.rover.modes[-4:]
+
+
+def show(what: str, hold: float, rest: float, far: float, more: str = "") -> None:
+    """One line of the result, for `-s`."""
+    print(f"\nSITL  {what:34} HOLD {hold:5.2f} s   at rest {rest:5.2f} s   {far:5.2f} m  {more}", flush=True)
+
+
+def test_parameters_are_taken_and_the_script_runs(field):
+    """The firmware takes failsafe times below its documented range, and runs the watchdog script."""
+    f, _ = field
+    for name in ("FS_GCS_TIMEOUT", "FS_TIMEOUT", "FS_GCS_ENABLE", "FS_ACTION", "DLK_RELAY", "MOT_SAFE_DISARM"):
+        f.rover.m.mav.param_request_read_send(f.rover.m.target_system, 1, name.encode(), -1)
+    assert until(lambda: f.rover.values.get("MOT_SAFE_DISARM") is not None, timeout=5)
+    want = {"FS_GCS_TIMEOUT": 0.6, "FS_TIMEOUT": 0.4, "FS_GCS_ENABLE": 1.0, "FS_ACTION": 2.0, "DLK_RELAY": 0.0}
+    assert {k: f.rover.values.get(k) for k in want} == pytest.approx(want, abs=1e-5)
+    assert f.rover.relay is True                                   # the engine may run while the bridge does
+
+
+def test_a_stop_and_an_e_stop(field):
+    """A stop that is sent holds at once and a resume goes on; an e-stop disarms and drops the engine's relay."""
+    f, ctl = field
+    t0 = time.time()
+    ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
+    show("stop ordered", *f.rover.stops(t0))
+    stays(f, 4.0)
+    ctl.ready()
+    assert until(lambda: f.rover.speed() > 1.0, timeout=30)
+    t0 = time.time()
+    ctl.bus.pub(wire.topic("yard", None, "estop"), {"pressed": True}, qos=1)
+    hold, rest, far = f.rover.stops(t0)
+    off = next(t for t, on in f.rover.relays if not on and t >= t0) - t0
+    show("e-stop", hold, rest, far, f"relay off {off:.2f} s")
+    assert off < 0.5 and rest < 2.0 and not f.rover.armed
+
+
+def test_the_bridge_crashes(field):
+    """`kill -9`: the autopilot alone holds the rover and the script alone drops the engine's relay, within 2 s. A new
+    bridge does not set it off, and a person's resume does."""
+    f, ctl = field
+    t0 = f.kill("bridge")
+    hold, rest, far = f.rover.stops(t0)
+    off = next((t for t, on in f.rover.relays if not on and t >= t0), math.nan) - t0
+    show("bridge killed", hold, rest, far, f"relay off {off:.2f} s")
+    assert rest < 2.2 and off < 1.3                                 # see docs/SAFETY.md for what 2 s needs
+    assert any("bridge silent" in s for s in f.rover.said), f.rover.said[-8:]
+    f.bridge()
+    ctl.wait(lambda s: any(e["code"] == "restartNeeded" for e in s["errors"]), timeout=40)
+    stays(f)
+    ctl.ready(timeout=30)
+    drive(f, ctl, "o2")
+
+
+def test_the_controller_falls_silent(field):
+    """No more heartbeats: at rest, and it stays there when they come back."""
+    f, ctl = field
+    ctl.stop_hb.set()
+    t0 = time.time()
+    hold, rest, far = f.rover.stops(t0)
+    show("controller silent", hold, rest, far)
+    assert rest < 2.2
+    ctl.stop_hb.clear()
+    threading.Thread(target=ctl._hb, daemon=True).start()
+    stays(f)
+
+
+@pytest.mark.parametrize("what, bad, good", [("GPS lost", {"SIM_GPS1_ENABLE": 0}, {"SIM_GPS1_ENABLE": 1}),
+                                             ("GPS jumps 11 m", {"SIM_GPS1_GLTCH_X": 1e-4}, {"SIM_GPS1_GLTCH_X": 0})])
+def test_gps_faults(field, what, bad, good):
+    """The receiver goes dead, or jumps: at rest, and it stays there once the receiver is well again."""
+    f, _ = field
+    f.rover.set(**bad)
+    t0 = time.time()
+    hold, rest, far = f.rover.stops(t0)
+    show(what, hold, rest, far, f.text("bridge").strip().rsplit("\n", 1)[-1][-70:])
+    assert rest < 2.2 and "vehicleNotStopping" not in f.text("bridge")
+    f.rover.set(**good)
+    stays(f, 12.0)
+
+
+def test_levers_that_do_not_return(field):
+    """Neutral is not neutral any more: in HOLD the outputs go on pushing both levers forward. The bridge sees the
+    rover still moving and drops the engine's relay. (The simulator has no engine to stop, so it drives on.)"""
+    f, ctl = field
+    f.rover.set(SERVO1_TRIM=1750, SERVO3_TRIM=1750)
+    t0 = time.time()
+    ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
+    assert until(lambda: f.rover.relay is False, timeout=6), (f.rover.speed(), f.text("bridge"))
+    off = next(t for t, on in f.rover.relays if not on and t >= t0) - t0
+    show("levers stuck, stop ordered", math.nan, math.nan, math.nan,
+         f"relay off {off:.2f} s at {f.rover.speed():.1f} m/s")
+    assert off < 2.5 and "STILL MOVING" in f.text("bridge")
+
+
+def test_the_autopilot_or_a_person_stops_it(field):
+    """Another ground station puts it in HOLD: the bridge leaves it there until a person's resume."""
+    f, ctl = field
+    t0 = time.time()
+    f.rover.m.mav.set_mode_send(f.rover.m.target_system, 1, 4)
+    show("held from another station", *f.rover.stops(t0))
+    stays(f)
+    ctl.ready()
+    assert until(lambda: f.rover.speed() > 1.0, timeout=30)
+
+
+class Senses(threading.Thread):
+    """The site's scanner and its people sensor: the same ground every five seconds, and nobody, or a person."""
+
+    def __init__(self, broker: str, shape: tuple[int, int]):
+        """Start reporting."""
+        super().__init__(daemon=True)
+        self.bus = Bus(broker, f"senses-{time.time()}").start([])
+        self.shape, self.person, self.scan, self.running, self.quiet = shape, None, True, True, False
+        self.start()
+
+    def run(self):
+        """Twice a second who is there; every five seconds the ground."""
+        k = 0
+        while self.running:
+            if not self.quiet:
+                x, y = self.person or (0.0, 0.0)
+                self.bus.pub(wire.topic("yard", None, "detection"), wire.detection(
+                    "yard", "cam", k, "person" if self.person else "clear", x, y, ts=time.time()), qos=1)
+            if k % 10 == 0:
+                self.bus.pub(wire.topic("yard", None, "terrain"), wire.terrain(
+                    "yard", "p", k, (0, 0), 4.0, self.shape, data=wire.encode_heights(np.full(self.shape, 101.0)),
+                    ts=time.time()), qos=1)
+            k += 1
+            time.sleep(0.5)
+
+    def end(self):
+        """Stop reporting."""
+        self.running = False
+        self.join(5)
+        self.bus.stop()
+
+
+@pytest.mark.skipif(MOSQUITTO is None, reason="needs the mosquitto broker")
+def test_the_whole_site_with_each_part_killed(tmp_path):
+    """Broker, `dirtlathe run --real-time`, `dirtlathe mavlink` and the autopilot, as on a site. The controller plans
+    its own passes and the rover drives them. Then, one at a time: a person comes near, the controller is killed, the
+    broker is killed, the bridge is killed, the people sensor goes quiet, the e-stop is pressed. Each time the rover
+    comes to rest, stays there when all is well again, and goes on only after `dirtlathe resume`."""
+    port = free_port()
+    broker = f"127.0.0.1:{port}"
+    f = Field(tmp_path, broker, next(INSTANCES))
+    cli = [sys.executable, "-m", "dirtlathe.cli"]
+    senses = None
+
+    def start_broker():
+        """Mosquitto, on the site's port."""
+        f.run("broker", MOSQUITTO, "-p", str(port))
+        time.sleep(1.0)
+
+    def start_controller():
+        """The real controller, on the wall clock."""
+        f.run("controller", *cli, "run", str(f.program), "--broker", broker, "--real-time")
+
+    def command(*argv):
+        """A command a person gives."""
+        subprocess.run([*cli, argv[0], str(f.program), *argv[1:], "--broker", broker], check=True, timeout=20,
+                       capture_output=True)
+
+    def goes(timeout: float = 90.0):
+        """Resume, as often as a person would, until it drives."""
+        end = time.time() + timeout
+        while time.time() < end:
+            command("resume")
+            if until(lambda: f.rover.speed() > 0.8, timeout=8):
+                return
+        raise AssertionError(f"does not go on: {f.text('bridge')[-900:]}\n{f.text('controller')[-1500:]}")
+
+    try:
+        start_broker()
+        senses = Senses(broker, (50, 100))
+        f.bridge()
+        start_controller()
+        assert until(lambda: "first survey" in f.text("controller"), timeout=60), f.text("controller")
+        stays(f, 40.0)                                              # ready or not, nothing moves unasked
+        goes(150.0)
+
+        def case(what: str, fault, repair, within: float):
+            """Do something to the site, see the rover come to rest, put it right, and see that it waits."""
+            assert until(lambda: f.rover.speed() > 0.8, timeout=60), what
+            t0 = time.time()
+            fault()
+            hold, rest, far = f.rover.stops(t0, timeout=within + 4)
+            show(f"site: {what}", hold, rest, far)
+            repair()
+            stays(f, 10.0)
+            assert hold < within, (what, hold)
+            goes()
+
+        def person():
+            """Somebody walks up to the machine."""
+            senses.person = (f.rover.xy[0] + 10, f.rover.xy[1])
+        case("person near", person, lambda: setattr(senses, "person", None), 2.0)
+        case("controller killed", lambda: f.kill("controller"), start_controller, 2.0)
+        case("broker killed", lambda: f.kill("broker"), start_broker, 2.0)
+        case("bridge killed", lambda: f.kill("bridge"), f.bridge, 2.0)
+        case("people sensor quiet", lambda: setattr(senses, "quiet", True),
+             lambda: setattr(senses, "quiet", False), 17.0)
+        assert until(lambda: f.rover.speed() > 0.8, timeout=60)
+        t0 = time.time()
+        command("estop")
+        hold, rest, far = f.rover.stops(t0)
+        show("site: dirtlathe estop", hold, rest, far, f"relay {'on' if f.rover.relay else 'off'}")
+        assert f.rover.relay is False and not f.rover.armed
+        command("estop", "--release")
+        command("resume")
+        stays(f, 10.0)                                              # after an e-stop the bridge has to be restarted
+    finally:
+        if senses is not None:
+            senses.end()
+        f.end()

@@ -51,7 +51,12 @@ All three vehicle bridges (MAVLink, VDA 5050, OPERA) share one loop (`dirtlathe/
 heartbeat and GNSS rules are therefore the same as for the simulated machines.
 
 - **Orders.** An order becomes the path the simulated machine drives: through the work window, then the haul.
-- **Stopping.** `stop`, a site stop, 2 s without a safety heartbeat, or a poor fix pause the vehicle.
+- **Stopping.** `stop`, a site stop, 1 s without a safety heartbeat, or a poor fix pause the vehicle.
+- **Starting again.** Whatever stopped a real machine, and the bridge's own start, keeps it stopped (`restartNeeded`,
+  with the cause) until a person's `dirtlathe resume`. A rule that clears does not count. After losing the controller
+  the machine also drops its order. With `--sim-world` it goes on by itself.
+- **Checks.** Orders outside the work area, into an exclusion zone, with senseless numbers or held up in a queue are
+  refused. See [SAFETY.md](SAFETY.md).
 - **E-stop.** The site e-stop triggers the vehicle's hardest stop. Releasing it restarts nothing: the
   machine stays stopped (`estopReset`) until `dirtlathe resume`.
 - **Process stop.** On SIGTERM (systemd, Docker) or Ctrl-C the bridge holds the vehicle, cancels its
@@ -76,7 +81,7 @@ Each order is uploaded as a mission: a DO_CHANGE_SPEED plus WGS84 waypoints.
 Pause and resume map to HOLD and AUTO; with no order, the vehicle is held. The site e-stop is a forced disarm,
 sent again every half second until the vehicle reports itself disarmed, so a person has to re-arm. `--min-fix` sets
 the lowest fix the vehicle may work on: 6 is RTK fixed, the default; 5 is float; 3 is a 3D fix, as SITL reports.
-A fix type not reported for 2 s counts as no fix.
+A fix type not reported for 1 s counts as no fix.
 
 **A person driving comes first.** Armed in MANUAL, ACRO, STEERING or SIMPLE (someone on the RC transmitter or a
 ground station), the vehicle is reported `vehicleManualMode` and the bridge sends it no mode or arming command.
@@ -85,7 +90,7 @@ If that happens during an order, the machine stays stopped after it is handed ba
 **`--kill-relay N`** makes the engine part of the e-stop. The autopilot relay N (0 is ArduPilot's RELAY1) is
 switched on at the first cycle and must be acknowledged; an e-stop switches it off, sent again until
 acknowledged, and so does a normal exit. The bridge does not start unless the autopilot runs
-`kill_watchdog.lua`, which drops the relay when the bridge falls silent for `FS_GCS_TIMEOUT`. Wiring and setup
+`kill_watchdog.lua`, which drops the relay when the bridge falls silent for 1 s. Wiring and setup
 are in docs/FIELD.md, "The engine kill".
 
 Measured on ArduPilot Rover SITL (skid steer), in
@@ -106,8 +111,8 @@ vehicle. `--no-vehicle-setup` leaves the vehicle as it is.
   stockpiles, grown by 10 m for turning room. Each exclusion zone, grown by its buffer, is uploaded as an
   exclusion fence. The vehicle holds at a breach (`FENCE_ACTION` 2) and plans its routes around the fences
   (`OA_TYPE` 2). A breach is reported as `vehicleFenceBreach`.
-- **Failsafe.** The bridge sends a ground-station heartbeat once a second. Without it for 3 s the vehicle holds
-  (`FS_GCS_ENABLE`, `FS_ACTION` 2, `FS_GCS_TIMEOUT` 3). The failsafe watches the bridge (`MAV_GCS_SYSID` 254),
+- **Failsafe.** The bridge sends a ground-station heartbeat five times a second. Without it for 1 s the vehicle
+  holds (`FS_GCS_ENABLE`, `FS_ACTION` 2; Rover adds `FS_GCS_TIMEOUT`, 0.6, and `FS_TIMEOUT`, 0.4). The failsafe watches the bridge (`MAV_GCS_SYSID` 254),
   not an operator's laptop on the same link.
 - **Neutral when disarmed.** `MOT_SAFE_DISARM` 0: the drive outputs keep their trim pulse while disarmed. With
   1 they go silent, and a servo controller that loses its pulse (a Pololu Jrk, for one) leaves its actuator
@@ -120,7 +125,8 @@ line crosses an exclusion zone:
 - **Fences:** the rover went around the zone and came no closer than 12.3 ft to its buffered edge. Without the
   setup it drove straight through the zone.
 - **Failsafe:** with the bridge killed outright (SIGKILL), the rover was in HOLD 4.3 s later and moved 0.06 ft
-  after that.
+  after that. That was with the earlier setting (3 s, and Rover's own 1.5 s on top). With the present one, 1 s in all, it
+  is in HOLD after 0.9 s and at rest after 1.8 s from 3 mph (Rover 4.7.3; more in [SAFETY.md](SAFETY.md)).
 
 ### VDA 5050 3.0
 

@@ -458,7 +458,11 @@ dirtlathe run     job.dirt --real-time --broker mqtts://controller@site-server
 dirtlathe monitor job.dirt --mcap run.mcap            --broker mqtts://supervisor@site-server
 dirtlathe estop   job.dirt                            --broker mqtts://supervisor@site-server
 
-# 5. A truck has tipped 12 loose yards at stockpile sp1
+# 5. Everyone clear? Then, and only then: nothing moves before this, nor after any fault until it is given again
+#    (docs/SAFETY.md; take docs/FIELD_CHECKLIST.md to the machine)
+dirtlathe resume  job.dirt                            --broker mqtts://supervisor@site-server
+
+# 6. A truck has tipped 12 loose yards at stockpile sp1
 dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://supervisor@site-server
 ```
 

@@ -285,7 +285,9 @@ def test_password_lines_are_mosquittos(tmp_path):
         pw = tmp_path / "pw"
         subprocess.run([tool, "-b", "-c", str(pw), "dz1", "s3cret"], check=True, capture_output=True)
         theirs = re.split(r"[:$]", pw.read_text().strip())
-        assert theirs[:4] == ["dz1", "", "7", "101"] and [len(x) for x in theirs[4:]] == [len(salt), len(digest)]
+        # How often it hashes and how long its salt is are the tool's own choice (101 times and 12 bytes in Mosquitto
+        # 2.0, 20,000 and 64 in 2.1). The line says so, and the broker reads either: see the login tests below.
+        assert theirs[:3] == ["dz1", "", "7"] and theirs[3].isdigit() and len(theirs[5]) == len(digest)
 
 
 def test_broker_command(tmp_path, capsys):

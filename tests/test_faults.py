@@ -1,0 +1,657 @@
+"""Simulated faults found by the safety review: each test fails on the code as it was before the review."""
+import gc
+import itertools
+import threading
+import time
+import tracemalloc
+
+import pytest
+from conftest import EXAMPLE, EXAMPLES
+
+from dirtlathe import wire
+from dirtlathe.checker import check, has_errors
+from dirtlathe.cli import load, main
+from dirtlathe.geo import Frame
+from dirtlathe.parser import parse
+
+pytest.importorskip("paho.mqtt")
+pytest.importorskip("pymavlink")
+from test_blade import order, yard
+from test_bridges import Controller
+from test_safety import FakeRover, _done, _vehicle, free_port, until
+
+from dirtlathe.runtime import controller as rc
+from dirtlathe.runtime import machine as rm
+from dirtlathe.runtime.blade import Blade
+from dirtlathe.runtime.bus import Bus
+from dirtlathe.runtime.guard import Beat, Guard
+
+
+def machine() -> rm.MachineSim:
+    """The example's first machine, with no broker: only its safety logic is used."""
+    m = load(EXAMPLE)
+    return rm.MachineSim(m, next(iter(m.machines)), "localhost:1", (0.0, 0.0))
+
+
+def act(action: str, rule: str | None = None) -> dict:
+    """An instant action from a person, or from a rule of the program."""
+    return wire.instant_action("s", "dz1", 1, action, rule or "operator", ts=time.time(), auto=rule is not None)
+
+
+def test_a_rule_that_clears_never_undoes_a_persons_stop():
+    """People walk away, the rule clears and sends its resume: an e-stop's latch, a stop someone ordered and
+    another rule's stop all stay. Only a person's resume ends them."""
+    ms = machine()
+    ms.control("instantAction", act("stop", "people"))
+    ms.control("instantAction", act("stop", "rain"))
+    ms.control("instantAction", act("resume", "people"))
+    assert ms.safety_state()[0] == "stopped"                       # the other rule still holds it
+    ms.control("instantAction", act("resume", "rain"))
+    assert ms.safety_state()[0] == "ok"
+    ms.control("estop", {"pressed": True})
+    ms.control("estop", {"pressed": False})
+    ms.control("instantAction", act("resume", "people"))
+    assert ms.safety_state()[1][0]["code"] == "estopReset"
+    ms.control("instantAction", act("resume"))
+    assert ms.safety_state()[0] == "ok"
+    ms.control("instantAction", act("stop"))
+    ms.control("instantAction", act("resume", "people"))
+    assert ms.safety_state()[0] == "stopped"
+
+
+def test_a_clock_set_back_does_not_hide_a_lost_controller(monkeypatch):
+    """The computer's clock is set back an hour while the controller is silent: the machine still stops."""
+    ms = machine()
+    now = time.time()
+    monkeypatch.setattr(rm.time, "time", lambda: now - 3600)
+    ms.last_hb -= rm.HEARTBEAT_TIMEOUT_S + 0.1
+    assert ms.safety_state()[1][0]["code"] == "heartbeatLost"
+
+
+def test_the_real_time_controller_beats_twice_a_second(monkeypatch):
+    """On a real site (no simulated clock) the controller used to sleep 15 s between heartbeats and rule checks."""
+    beats = []
+
+    class Wire:
+        """A bus that notes when heartbeats go out and delivers nothing."""
+        def start(self, *a):
+            """Connect."""
+            return self
+
+        def drain(self, *a):
+            """No messages."""
+            return []
+
+        def pub(self, topic, msg, **k):
+            """Note the heartbeats."""
+            if msg.get("command") == "heartbeat":
+                beats.append(time.monotonic())
+
+        def stop(self):
+            """Disconnect."""
+    monkeypatch.setattr(rc, "Bus", lambda *a, **k: Wire())
+    rc.run_controller(load(EXAMPLE), EXAMPLES, "x", max_minutes=3 / 60, wait_for_clock=False)
+    assert len(beats) >= 4 and max(b - a for a, b in itertools.pairwise(beats)) < 1.0
+
+
+# -- a whole bridge against a fake ArduPilot, with faults ---------------------------------------------------------
+SITE = """dirtlathe 0.0.2
+site yard { crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
+probe p { kind static; sensor lidar; rate 5 min; accuracy 0.05 ft }
+machine dz1 { class dozer; blade 10 ft; max_speed 4 mph }
+zone pad { role cut; area rect (20, 20) (120, 80); tolerance ±0.1 ft }
+zone well { role exclusion; area rect (140, 40) (160, 60); buffer 5 ft }
+task cut { op cut; zone pad; by class dozer; spoil -> pad; until residual(pad).high < 0.1 ft }
+"""
+LAT, LON = 34.4459, -85.7197
+LONG = [[20, -5], [190, -5], [190, 5], [20, 5]]       # a pass of 170 ft along y = 0: 17 s at 3 m/s
+
+
+def program() -> rc.Model:
+    """The site above, checked."""
+    model, diags = check(parse(SITE))
+    assert not has_errors(diags), [d.msg for d in diags]
+    return model
+
+
+class Rig:
+    """A bridge driving a fake rover on an order, as it is in the middle of a pass."""
+
+    def __init__(self, broker, kill_relay: int | None = 0, **rover):
+        """Start the rover (with these attributes set), the controller's side of the wire and the bridge."""
+        from dirtlathe.runtime.mavlink import run_mavlink
+        port = free_port()
+        self.rover = FakeRover(port, LAT, LON)
+        self.rover.origin = True
+        self.rover.params["DLK_RELAY"] = -1.0
+        for k, v in rover.items():
+            setattr(self.rover, k, v)
+        self.rover.start()
+        self.ctl = Controller(broker, "yard", "dz1")
+        self.n = 0
+        self.bridge = threading.Thread(target=run_mavlink, daemon=True, args=(
+            program(), "dz1", broker, f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, LAT, LON), 6, False, 120),
+            kwargs={"kill_relay": kill_relay})
+        self.bridge.start()
+
+    def order(self, window=LONG, wait: bool = True, **limits) -> str:
+        """Send an order; by default wait until the rover is driving it."""
+        self.n += 1
+        oid = f"o{self.n}"
+        self.ctl.send("order", wire.order("yard", "dz1", self.n, oid, 0, "cut", "cut", window, {}, limits,
+                                          ts=time.time()))
+        if wait:
+            self.ctl.wait(lambda s: s["orderId"] == oid and s["driving"], timeout=10)
+            assert until(lambda: self.rover.mode == 10 and self.rover.armed, timeout=10)
+            time.sleep(0.5)
+        return oid
+
+    def stopped(self, code: str, timeout: float = 5.0) -> dict:
+        """Wait for the machine to say it is stopped by `code` (or stopped by it and waiting for a person)."""
+        return self.ctl.wait(lambda s: s["safetyState"] != "ok" and any(code in (e["code"], e["text"])
+                                                                        for e in s["errors"]), timeout=timeout)
+
+    def stays_stopped(self, seconds: float = 1.5) -> None:
+        """Nothing sends the rover off again by itself: it does not move, and is never put back in AUTO."""
+        n, at = len(self.rover.modes), (self.rover.lat, self.rover.lon)
+        time.sleep(seconds)
+        assert 10 not in self.rover.modes[n:] and (self.rover.lat, self.rover.lon) == at
+        assert self.ctl.latest()["safetyState"] == "stopped"
+
+    def close(self) -> None:
+        """End the bridge, then the rover."""
+        self.ctl.close(self.bridge)
+        self.rover.running = False
+        self.rover.join(5)
+
+
+@pytest.fixture
+def rig(mqtt_broker):
+    """Makes rigs, and ends them."""
+    made: list[Rig] = []
+
+    def make(**kw) -> Rig:
+        """One more rig."""
+        made.append(Rig(mqtt_broker, **kw))
+        return made[-1]
+    yield make
+    for r in made:
+        r.close()
+
+
+def test_nothing_moves_until_a_person_says_so(rig):
+    """A bridge that starts (or is started again after a crash) holds its vehicle, whatever the controller orders,
+    until a person's resume. A vehicle still driving when the bridge comes back is held first of all."""
+    r = rig(mode=10, armed=True)                          # as a crashed bridge left it
+    r.stopped("restartNeeded")
+    assert r.rover.modes[0] == 4 and r.rover.gcs_beats    # HOLD was the first thing it was told
+    r.order(wait=False)
+    r.stays_stopped(2.0)
+    r.ctl.ready()
+    assert until(lambda: r.rover.mode == 10, timeout=5)
+
+
+@pytest.mark.parametrize("fault, code", [("gps_on", "gnssQuality"), ("pos_on", "vehiclePositionStale"),
+                                         ("h_acc", "gnssQuality"), ("shift", "vehiclePosition"),
+                                         ("ekf", "vehiclePositionUncertain")])
+def test_bad_positions_stop_the_machine(rig, fault, code):
+    """The fix stops coming; the position stops coming; the receiver's own error grows to a metre; the autopilot's
+    position jumps ten metres; the autopilot says the receiver is glitching. Each stops the machine within two
+    seconds, and it stays stopped once all is well."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    bad = {"gps_on": False, "pos_on": False, "h_acc": 1000, "shift": (10 / 110_900, 0.0), "ekf": 831 | 32768}[fault]
+    good = getattr(r.rover, fault)
+    t0 = time.time()
+    setattr(r.rover, fault, bad)
+    assert until(lambda: r.rover.mode == 4, timeout=4)
+    assert time.time() - t0 < 2.0
+    if fault == "shift":
+        assert r.ctl.wait(lambda s: any(code in e["code"] + e["text"] for e in s["errors"]), timeout=5)
+    else:
+        r.stopped(code)
+    setattr(r.rover, fault, good)
+    time.sleep(1.5)
+    r.stays_stopped()
+    r.ctl.ready()
+    r.order()
+
+
+def test_a_silent_controller_stops_the_machine_within_two_seconds(rig):
+    """The controller's heartbeat ends: the machine is in HOLD within 2 s of the last one, drops its order, and
+    does not go on when the heartbeat comes back."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    r.ctl.stop_hb.set()
+    t0 = time.time()
+    assert until(lambda: r.rover.mode == 4, timeout=4)
+    assert time.time() - t0 < 2.0
+    failed = r.ctl.wait(lambda s: any(e["code"] == "orderFailed" for e in s["errors"]), timeout=5)
+    assert wire.error("orderFailed", "controllerLinkLost") in failed["errors"]
+    r.ctl.stop_hb.clear()
+    threading.Thread(target=r.ctl._hb, daemon=True).start()
+    time.sleep(1.0)
+    r.stays_stopped()
+
+
+def test_heartbeats_held_up_on_the_way_do_not_count():
+    """A radio link that stalls for five seconds and then delivers everything: the heartbeats that arrive late do
+    not say the controller is alive now. The next prompt one does. The clocks need not agree."""
+    b = Beat()
+    for k in range(20):
+        assert b.prompt(5.0e9 + k * 0.5, 100.0 + k * 0.5 + 0.02)          # clocks decades apart, 20 ms on the way
+    assert not b.prompt(5.0e9 + 10.0, 115.0)                                # five seconds late
+    assert b.prompt(5.0e9 + 15.0, 115.03)
+    # Two clocks that drift apart by 50 parts in a million for a day are not a stalled link.
+    b = Beat()
+    assert all(b.prompt(5.0e9 + t, 100.0 + t * 1.00005) for t in range(0, 86_400, 30))
+
+
+def test_a_stop_is_heard_during_a_mission_upload(rig):
+    """The e-stop is pressed while an order is being uploaded to a vehicle that answers nothing: it is acted on at
+    once. It used to wait for the upload to time out, ten seconds."""
+    r = rig()
+    r.ctl.ready()
+    r.rover.mute_missions = True
+    r.order(wait=False)
+    time.sleep(0.7)                                      # the upload is waiting for its first answer
+    t0 = time.time()
+    r.ctl.bus.pub(wire.topic("yard", None, "estop"), {"pressed": True}, qos=1)
+    assert until(lambda: (400, 0.0, 21196.0) in r.rover.commands and r.rover.relays == {0: False}, timeout=5)
+    assert time.time() - t0 < 1.0
+    r.stopped("estop")
+
+
+def test_lost_hold_commands_are_sent_again_quickly(rig):
+    """The first three HOLDs are lost on the radio: the machine is still in HOLD well within the two seconds."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    r.rover.deaf = 3
+    t0 = time.time()
+    r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+    assert until(lambda: r.rover.mode == 4, timeout=5)
+    assert time.time() - t0 < 1.5
+
+
+def test_a_stuck_drive_lever_kills_the_engine(rig):
+    """An actuator sticks with its lever pushed: the autopilot is in HOLD and the machine drives on. The bridge sees
+    it still moving 1.5 s after the stop and drops the engine's relay. Nothing restarts it from here."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    r.rover.stuck = True
+    r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=5)
+    assert time.time() - t0 < 2.5 and (400, 0.0, 21196.0) in r.rover.commands
+    r.stopped("vehicleNotStopping")
+    r.ctl.resume()
+    r.stays_stopped()
+
+
+@pytest.mark.parametrize("how", ["disarmed", "held"])
+def test_a_machine_stopped_by_hand_or_by_itself_is_not_sent_off_again(rig, how):
+    """Someone disarms it on the transmitter, or the autopilot's own failsafe puts it in HOLD. From HOLD the bridge
+    used to set AUTO again a second later. Now either needs a person's resume."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    n = len(r.rover.commands)
+    if how == "disarmed":
+        r.rover.armed = False
+    else:
+        r.rover.mode = 4
+    r.stopped("vehicleStoppedItself")
+    r.stays_stopped(2.5)
+    assert (400, 1.0, 0.0) not in r.rover.commands[n:]
+    r.ctl.ready()
+    assert until(lambda: r.rover.mode == 10 and r.rover.armed, timeout=5)
+
+
+def test_orders_that_must_not_be_driven_are_refused(rig):
+    """Out of the work area, into the exclusion zone, not a number, a senseless speed, an old one from a queue: each
+    is refused with its reason, the rover is not moved, and a good order still works. The speed sent to the vehicle
+    is never above the machine's own."""
+    r = rig()
+    r.ctl.ready()
+    off = [[300, 0], [400, 0], [400, 10], [300, 10]]
+    well = [[145, 45], [155, 45], [155, 55], [145, 55]]
+    n = len(r.rover.modes)
+    for k, (window, limits, why) in enumerate([
+            (off, {}, "orderOutsideWorkArea"), (well, {}, "orderInExclusionZone"),
+            ([[0, 0], [1e999, 0], [1, 1]], {}, "orderInvalid"), ([[0, 0], ["a", 0], [1, 1]], {}, "orderInvalid"),
+            (LONG, {"maxSpeed": -1}, "orderInvalid"), (LONG, {"maxSpeed": "fast"}, "orderInvalid")]):
+        oid = f"bad{k}"
+        r.ctl.send("order", wire.order("yard", "dz1", k, oid, 0, "cut", "cut", window, {}, limits, ts=time.time()))
+        s = r.ctl.wait(lambda s, oid=oid: s["orderId"] == oid and s["errors"], timeout=5)
+        assert any(e["code"] == "orderFailed" and e["text"].startswith(why) for e in s["errors"]), (why, s)
+    r.ctl.send("order", wire.order("yard", "dz1", 8, "old", 0, "cut", "cut", LONG, {}, {}, ts=time.time() - 60))
+    s = r.ctl.wait(lambda s: s["orderId"] == "old" and s["errors"], timeout=5)
+    assert any(e["text"].startswith("orderStale") for e in s["errors"])
+    assert 10 not in r.rover.modes[n:]
+    r.order(maxSpeed=50)                                  # m/s; the machine's own limit is 4 mph
+    assert r.rover.items[1].param2 == pytest.approx(4 * 0.44704, abs=1e-3)
+
+
+def test_a_rule_about_people_stops_a_real_machine_until_a_person_resumes(rig):
+    """A rule's stop holds a real machine after the rule has cleared, too."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    r.ctl.send("instantAction", act("stop", "people"))
+    assert until(lambda: r.rover.mode == 4, timeout=3)
+    r.ctl.send("instantAction", act("resume", "people"))
+    time.sleep(0.5)
+    r.stays_stopped()
+
+
+def test_a_relay_on_answer_does_not_confirm_an_e_stop():
+    """The relay-on command was sent twice, so two answers come. The second arrives after the e-stop has sent the
+    relay off, and that command was lost: it must be sent again, not taken as confirmed by the wrong answer."""
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    try:
+        v.poll()
+        v.ons += 1                                        # one more "on" went out, and its answer is on its way
+        rover.drop_relay_off = 1
+        v.estop()
+        rover.m.mav.command_ack_send(181, 0)
+        assert until(lambda: rover.relays == {0: False}, poll=v.poll, timeout=3)
+        assert until(lambda: not v.relay_unconfirmed, poll=v.poll, timeout=3)
+    finally:
+        _done(rover, v)
+
+
+def test_another_vehicle_on_the_link_is_ignored():
+    """Positions and fixes from another MAVLink system on the same radio are not this vehicle's."""
+    rover, v = _vehicle()
+    try:
+        rover.origin = True
+        assert until(lambda: v.pose is not None and v.fix_ok, poll=v.poll)
+        rover.m.mav.srcSystem = 7
+        assert until(lambda: v.fault == "vehiclePositionStale" or not v.fix_ok, poll=v.poll, timeout=4)
+    finally:
+        _done(rover, v)
+
+
+# -- the guard's judgement of movement, without a vehicle ---------------------------------------------------------
+def drive(g: Guard, t0: float, seconds: float, speed: float, go: bool, at: float = 60.0, y: float = 20.0):
+    """Report a machine moving along +x at `speed` m/s, ten times a second; the first fault, and where and when."""
+    for k in range(round(seconds * 10)):
+        x = at + speed * k / 10 / 0.3048
+        if why := g.look((x, y, 0.0), go, now=t0 + k / 10):
+            return why, t0 + k / 10, x
+    return None, t0 + seconds, at + speed * seconds / 0.3048
+
+
+def test_the_guard_judges_movement():
+    """Standing still when told to go, creeping when told to stand, leaving the work area or the path, and entering
+    an exclusion zone are all faults. Ordinary driving, stopping within a second, and a machine being towed are not."""
+    def guard() -> Guard:
+        """A fresh guard with the usual margin."""
+        return Guard(program(), "dz1", strict=True)
+    g = guard()
+    assert drive(g, 0.0, 8.0, 1.5, True)[0] is None                       # driving
+    assert drive(g, 8.0, 0.6, 0.7, False, at=99.4)[0] is None                 # slowing
+    assert drive(g, 8.6, 5.0, 0.0, False, at=100.8)[0] is None                # and standing
+    assert drive(g, 13.6, 30.0, 0.05, False, at=100.8)[0] == "vehicleNotStopping"      # creeping away, 5 cm/s
+    why, t, _ = drive(guard(), 0.0, 40.0, 0.0, True)
+    assert why == "vehicleNotMoving" and t < 21
+    assert drive(guard(), 0.0, 60.0, 1.5, True, y=50.0)[0] == "vehicleInExclusionZone"
+    assert drive(guard(), 0.0, 90.0, 1.5, True)[0] == "vehicleOutsideWorkArea"
+    g = guard()
+    assert g.check_path([(60.0, 20.0), (120.0, 20.0)], True) is None
+    assert drive(g, 0.0, 5.0, 1.0, True, y=40.0)[0] == "vehicleOffPath"            # 20 ft to the side
+    g = guard()
+    for k in range(50):                                                           # towed away, engine off
+        assert g.look((60.0 + k / 10, 20.0, 0.0), False, powered=False, now=k / 10) is None
+    g = guard()                                                                   # its receiver dies as it stops:
+    drive(g, 0.0, 3.0, 1.5, True)                                                 # the autopilot's guess drifts on
+    assert all(g.look((75.0 + k / 5, 20.0, 0.0), False, known=False, now=3 + k / 10) is None for k in range(60))
+    assert guard().look((float("nan"), 0.0, 0.0), True, now=0.0) == "vehiclePositionInvalid"
+
+
+def test_a_straight_line_through_an_exclusion_zone():
+    """Refused for a vehicle that drives straight at its points; allowed for one that has the fences on board and
+    plans its way round them."""
+    g = Guard(program(), "dz1", strict=True)
+    path = [(100.0, 50.0), (190.0, 50.0)]
+    assert g.check_path(path, plans_around=False) == "orderCrossesExclusionZone"
+    assert g.check_path(path, plans_around=True) is None and g.path == []
+
+
+# -- the blade ------------------------------------------------------------------------------------------------------
+def test_a_blade_that_does_not_follow_stops_the_machine(tmp_path):
+    """Its actuator is stuck, so the edge stays a foot too low whatever is sent: a fault after five seconds. A
+    height that jumps half a metre is a fault at once. While the machine is stopped the blade is left where it is."""
+    _, g = yard(tmp_path)
+    pose, b = (40.0, 50.0, 0.0), Blade(g, height=3.0)
+    for k in range(0, 40):
+        b.command(pose, 102.5, order(), k / 10)                          # the edge at 99.5, wanted at 100.5
+    assert b.fault is None
+    for k in range(40, 80):
+        b.command(pose, 102.5, order(), k / 10)
+    assert b.fault == "bladeNotFollowing"
+    b.freeze()
+    assert b.fault is None
+    b = Blade(g, height=3.0)
+    b.command(pose, 103.5, order(), 0.0)
+    b.command(pose, 103.5 + 0.5 / 0.3048, order(), 0.1)
+    assert b.fault == "bladeHeightJump"
+    with pytest.raises(ValueError, match="pulse widths"):
+        Blade(g, 3.0, pwm=(1100, 19000))
+
+
+# -- the controller on a real site ------------------------------------------------------------------------------------
+class Out:
+    """A bus that keeps what is published."""
+    def __init__(self):
+        """Nothing yet."""
+        self.out = []
+
+    def pub(self, topic, msg, **k):
+        """Keep it."""
+        self.out.append((topic, msg))
+
+    def actions(self) -> list[str]:
+        """The instant actions published since last asked."""
+        got, self.out = [m["action"] for t, m in self.out if t.endswith("/instantAction")], []
+        return got
+
+
+def test_people_rules_on_a_real_site():
+    """With no people sensor at all, a program with a rule about people does not run unguarded: the site is
+    stopped and the log says why. A rule's stop is repeated while it holds, and its end resumes nobody."""
+    logs: list[str] = []
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True)
+    assert c.proximity("person", "machine") == 0.0 and c.apply_rules()["stop"]
+    assert any("NO PEOPLE SENSOR" in line for line in logs) and "stop" in c.bus.actions()
+    c.stops_sent -= 2.0
+    c.apply_rules()
+    assert "stop" in c.bus.actions()                                           # again, a second later
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam", 1, "clear", 0, 0))
+    assert not c.apply_rules()["stop"] and "resume" not in c.bus.actions()
+    assert any("until a person sends `dirtlathe resume`" in line for line in logs)
+
+
+# -- the commands and the broker link ----------------------------------------------------------------------------------
+def test_the_e_stop_works_when_the_program_no_longer_checks(mqtt_broker, tmp_path, capsys):
+    """Someone edits the program during the run and leaves it broken: `dirtlathe estop` still presses."""
+    bad = tmp_path / "s.dirt"
+    bad.write_text(SITE.replace("machine dz1 {", "machine dz1 {{{"))
+    sub = Bus(mqtt_broker, "estop-watch").start(["dirtlathe/v0/yard/estop"])
+    try:
+        main(["estop", str(bad), "--broker", mqtt_broker])
+        assert [m["pressed"] for _, m in sub.drain(2.0)] == [True]
+        assert "all the same" in capsys.readouterr().err
+        with pytest.raises(SystemExit):
+            main(["resume", str(bad), "--broker", mqtt_broker])                 # nothing else runs on it
+        (tmp_path / "none.dirt").write_text("nothing")
+        with pytest.raises(SystemExit):
+            main(["estop", str(tmp_path / "none.dirt"), "--broker", mqtt_broker])
+    finally:
+        sub.stop()
+
+
+def test_an_undelivered_e_stop_says_so(mqtt_broker, monkeypatch):
+    """The broker never confirms the message: the command fails, loudly. It used to print `pressed`."""
+    monkeypatch.setattr(Bus, "pub", lambda self, *a, **k: False)
+    for cmd in ("estop", "resume"):
+        with pytest.raises(SystemExit, match="NOT DELIVERED"):
+            main([cmd, EXAMPLE, "--broker", mqtt_broker])
+
+
+def test_an_old_order_is_refused_whenever_it_comes():
+    """Before the first heartbeat, after it, and right after a resume (which starts the heartbeat's delay afresh, and
+    used to leave half a second in which a minute-old order was taken)."""
+    g, ms = Guard(program(), "dz1"), rm.MachineSim(program(), "dz1", "x", (0.0, 0.0), human_restart=True)
+
+    def check(age: float) -> str | None:
+        """What the guard says to an order this many seconds old."""
+        o = wire.order("yard", "dz1", 1, "a", 0, "cut", "cut", LONG, {}, {}, ts=time.time() - age)
+        return g.check_order(o, ms.beat.stamp)
+    for step in (lambda: None, lambda: ms.control("safety", wire.safety("yard", 1, ts=time.time())),
+                 lambda: ms.control("instantAction", act("resume"))):
+        step()
+        assert check(0.0) is None and (check(60.0) or "").startswith("orderStale")
+
+
+def test_a_resume_from_long_ago_is_refused():
+    """A resume that sat in a queue for a minute was given for a site that has changed since."""
+    ms = rm.MachineSim(program(), "dz1", "x", (0.0, 0.0), human_restart=True)
+    with pytest.raises(ValueError, match="resume refused"):
+        ms.control("instantAction", {**act("resume"), "timestamp": wire.header(1, time.time() - 60)["timestamp"]})
+    assert ms.safety_state() == ("stopped", [wire.error("restartNeeded", "startup")])
+    ms.control("instantAction", {**act("resume"), "timestamp": wire.header(1, time.time())["timestamp"]})
+    assert ms.safety_state()[0] == "ok"
+
+
+def test_a_hold_keeps_new_orders_back():
+    """After a hold, site-wide or from a rule, the pass in hand finishes and a new order waits: for a person's
+    resume, or for the rule that gave it to clear."""
+    ms = rm.MachineSim(program(), "dz1", "x", (0.0, 0.0))
+    go = wire.order("yard", "dz1", 1, "a", 0, "cut", "cut", LONG, {}, {})
+    ms.take(go)
+    ms.control("safety", wire.safety("yard", 1, "hold"))
+    assert ms.safety_state()[0] == "ok"
+    ms.take({**go, "orderId": "b"})
+    assert ms.safety_state()[1][0]["code"] == "hold"
+    ms.control("safety", wire.safety("yard", 1, "resume"))
+    assert ms.safety_state()[0] == "ok"
+    ms.control("instantAction", act("hold", "stale"))
+    ms.control("instantAction", act("resume", "stale"))
+    ms.take({**go, "orderId": "c"})
+    assert ms.safety_state()[0] == "ok"
+
+
+def test_hostile_traffic_cannot_deafen_or_fill_a_machine(mqtt_broker, monkeypatch):
+    """JSON nested fifty thousand deep does not end the network thread, and a flood does not fill the memory of a
+    program that is busy: past the limit messages are dropped, but never a stop."""
+    from dirtlathe.runtime import bus as rb
+    monkeypatch.setattr(rb, "MAX_INBOX", 50)
+    a, b = Bus(mqtt_broker, "deaf-a").start(["t/#"]), Bus(mqtt_broker, "deaf-b").start([])
+    try:
+        b.c.publish("t/x", b"[" * 50_000, qos=1)
+        for k in range(200):
+            b.pub("t/state", {"n": k}, qos=1)
+        b.pub("t/estop", {"pressed": True}, qos=1)
+        assert until(lambda: a.lost >= 150)
+        time.sleep(0.3)
+        got = a.drain(1.0)
+        assert len(got) == 51 and got[-1] == ("t/estop", {"pressed": True})
+    finally:
+        a.stop()
+        b.stop()
+
+
+@pytest.mark.parametrize("line", ["max_speed -3 mph", "max_speed 0 mph", "max_speed 300 mph", "max_speed 1e999 mph",
+                                  "blade -10 ft", "max_cut -1 ft per pass", "max_cut 50 ft per pass", "buffer -5 ft",
+                                  "lift 8 yd", "grid 0 ft"])
+def test_numbers_no_machine_could_mean_do_not_check(line):
+    """A wrong sign or a badly wrong unit is an error when the program is checked, before anything moves."""
+    key = line.split()[0]
+    src = {"max_speed": SITE.replace("max_speed 4 mph", line), "blade": SITE.replace("blade 10 ft", line),
+           "grid": SITE.replace("grid 2 ft", line), "buffer": SITE.replace("buffer 5 ft", line)}.get(
+        key, SITE.replace("op cut; zone pad;", f"op cut; zone pad; {line};"))
+    assert src != SITE
+    _, diags = check(parse(src))
+    assert any(d.level == "error" and "cannot be" in d.msg for d in diags), [d.msg for d in diags]
+
+
+def test_a_long_run_does_not_grow():
+    """Sixty thousand looks by the guard and heartbeats by the thousand leave no more memory in use than the first
+    ones did."""
+    g, ms = Guard(program(), "dz1", strict=True), rm.MachineSim(program(), "dz1", "x", (0.0, 0.0), human_restart=True)
+
+    def work(n: int, t0: float) -> None:
+        """What the bridge's loop asks of them."""
+        for k in range(n):
+            g.look((60.0 + (k % 7) / 100, 20.0, 0.0), False, now=t0 + k / 20)
+            if k % 10 == 0:
+                ms.control("safety", wire.safety("yard", k, ts=time.time()))
+                ms.control("instantAction", act("stop", f"r{k % 5}"))
+                ms.watch("vehicleLinkLost" if k % 20 else "gnssQuality")
+                ms.safety_state()
+    work(2000, 0.0)
+    gc.collect()
+    tracemalloc.start()
+    try:
+        work(2000, 200.0)
+        first = tracemalloc.get_traced_memory()[0]
+        work(60_000, 400.0)
+        gc.collect()
+        assert tracemalloc.get_traced_memory()[0] - first < 20_000
+    finally:
+        tracemalloc.stop()
+
+
+def test_the_speed_limit_survives_a_stop(rig):
+    """ArduPilot forgets a mission's speed limit when it goes back to AUTO after a hold and drives at its default. So
+    the default is the machine's own limit, and the order's is given again while it drives."""
+    r = rig()
+    r.ctl.ready()
+    r.order(maxSpeed=0.9)
+    assert r.rover.params["WP_SPEED"] == pytest.approx(4 * 0.44704, abs=0.01)
+    r.ctl.send("instantAction", act("stop"))
+    assert until(lambda: r.rover.mode == 4)
+    n = len(r.rover.commands)
+    r.ctl.ready()
+    assert until(lambda: any(c[0] == 178 and c[2] == pytest.approx(0.9) for c in r.rover.commands[n:]), timeout=5)
+
+
+def test_a_machine_that_drives_too_fast_is_stopped():
+    """Whatever the reason: a third faster than its max_speed (and a little) is a fault. At its limit it is not."""
+    top = 4 * 0.44704
+    assert drive(Guard(program(), "dz1", strict=True), 0.0, 8.0, top, True)[0] is None
+    assert drive(Guard(program(), "dz1", strict=True), 0.0, 8.0, 2 * top, True)[0] == "vehicleTooFast"
+
+
+def test_an_order_the_machine_does_not_have_is_not_waited_for(monkeypatch):
+    """The machine dropped its order while the broker was down, and the message that said so was lost. It reports
+    itself idle; after ten seconds the controller gives the pass up, and can order it again."""
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(0, 60, 1796108400.0), log=lambda x: None)
+
+    def report(n: str, oid: str | None = None) -> None:
+        """A state message from a machine."""
+        c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, oid, 0, 0, 0, False, 0, ts=1796108400.0))
+    for n in c.machines:
+        c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+        report(n)
+    c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+                                               data=wire.encode_heights(c.z), ts=1796108400.0))
+    c.t = 0.1
+    c.step()
+    n = next(iter(c.inflight))
+    now = time.monotonic()
+    report(n)                                                     # it has not got the order yet: that is normal
+    monkeypatch.setattr(rc.time, "monotonic", lambda: now + 5)
+    report(n, c.order_of[n])                                      # it has
+    report(n)                                                     # and has dropped it
+    monkeypatch.setattr(rc.time, "monotonic", lambda: now + 14)
+    report(n)
+    assert n in c.inflight                                        # not yet
+    monkeypatch.setattr(rc.time, "monotonic", lambda: now + 16)
+    report(n)
+    assert n not in c.inflight and c.abandoned == 1

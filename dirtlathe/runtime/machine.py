@@ -26,11 +26,17 @@ from .. import wire
 from ..checker import Model
 from ..units import Quantity
 from .bus import Bus, Clock, tolerant, wait_clock
+from .guard import Beat
 
 # A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule), and
 # reports its state this often. The controller beats twice a second, so one lost heartbeat never stops a machine and
 # a dead controller stops every machine within 2 s.
 HEARTBEAT_TIMEOUT_S = 2.0
+# A real machine starts stopping sooner, because it must have *stopped* within the 2 s, and coming to rest from 3 mph
+# takes about a second (measured on ArduPilot's simulator). The controller beats five times a second, so four lost
+# heartbeats do not stop it.
+REAL_HEARTBEAT_TIMEOUT_S = 1.0
+RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for a site that has changed since
 STATE_EVERY_S = 0.25
 
 
@@ -46,8 +52,14 @@ class MachineSim:
     `run_machine` drives it as a simulated machine. The vehicle bridges reuse it for everything that is the same on
     a real machine: reading orders, stop / hold / e-stop handling, the heartbeat watchdog and the state report.
     """
-    def __init__(self, model: Model, name: str, broker: str, park: tuple[float, float]):
-        """`park` is where the machine starts, in site coordinates. Speeds are kept in site units per site minute."""
+    def __init__(self, model: Model, name: str, broker: str, park: tuple[float, float],
+                 human_restart: bool = False):
+        """`park` is where the machine starts, in site coordinates. Speeds are kept in site units per site minute.
+
+        `human_restart` is for a real machine: whatever stopped it (a fault, a lost link, a rule, this program
+        starting), it stays stopped after the cause has gone, until a person sends a resume. Simulated machines
+        carry on by themselves, so that a simulated job can run to its end unattended.
+        """
         self.m, self.name = model, name
         self.site = model.site["name"]
         self.broker = broker
@@ -65,7 +77,16 @@ class MachineSim:
         self.waiting = False
         self.stopped = self.held = self.estop = False
         self.latched = False                 # e-stop released but not yet resumed (ISO 13850: no auto-restart)
-        self.last_hb = time.time()
+        # Monotonic, not the time of day: a clock set back (a companion computer getting its first network time)
+        # must not make an old heartbeat look fresh and keep a machine running with no controller.
+        self.last_hb = time.monotonic()
+        self.human_restart = human_restart
+        self.hb_timeout = REAL_HEARTBEAT_TIMEOUT_S if human_restart else HEARTBEAT_TIMEOUT_S
+        self.trip: str | None = "startup" if human_restart else None     # what stopped it last, until a resume
+        self.beat = Beat()
+        self.order_held = False             # the current order arrived during a hold: it waits for the resume
+        self.rule_stops: set[str] = set()   # rules of the program holding this machine stopped, by name
+        self.rule_holds: set[str] = set()   # and those only keeping it from new orders
         self.gnss_bad = False
         self.seq = 0
         self.stop_latency_s: float | None = None   # the worst e-stop latency seen (simulated sites stamp presses)
@@ -101,7 +122,7 @@ class MachineSim:
         bus.start([self.topic("order"), self.topic("instantAction"), wire.topic(self.site, None, "safety"),
                    wire.topic(self.site, None, "estop"), f"sim/{self.site}/clock", f"sim/{self.site}/faults",
                    f"sim/{self.site}/world/applied/{self.name}", f"sim/{self.site}/end", *also])
-        self.last_hb = time.time()
+        self.last_hb = time.monotonic()
         return bus
 
     # -- orders ----------------------------------------------------------------
@@ -117,6 +138,7 @@ class MachineSim:
         returns; a fill runs from the source stockpile to the placement and back.
         """
         self.taken.append(order["orderId"])
+        self.order_held = self.held or bool(self.rule_holds)
         win, dep = order.get("window"), order.get("deposit") or {}
         op = order["op"]
         pts: list[tuple[float, float]] = [(float(p[0]), float(p[1])) for p in order.get("path") or []]
@@ -168,23 +190,46 @@ class MachineSim:
         pressed (the vehicle's hardest stop), before the stop latency is measured.
 
         Releasing the e-stop does not restart the machine: it stays stopped (estopReset) until a
-        deliberate `resume`, site-wide on the safety topic or for this machine as an instant action."""
+        deliberate `resume`, site-wide on the safety topic or for this machine as an instant action.
+
+        What cannot be understood on these topics stops the machine: an e-stop message that does not say
+        `pressed: false` is a press, and an unknown command is a stop (and is then reported as malformed)."""
         if kind == "instantAction":
-            a = msg["action"]
-            if a == "resume":
-                self.stopped = self.held = self.latched = False
-            elif a == "stop":
-                self.stopped = True
+            a = msg.get("action")
+            if msg.get("auto") and a in ("stop", "hold", "resume"):
+                # From a rule, not a person. Its resume ends its own stop and nothing else: people walking away from
+                # a machine must not undo an e-stop, or a stop someone ordered.
+                rule = str(msg.get("reason"))[:100]
+                if a == "resume":
+                    self.rule_stops.discard(rule)
+                    self.rule_holds.discard(rule)
+                else:
+                    (self.rule_stops if a == "stop" else self.rule_holds).add(rule)
+            elif a == "resume":
+                self._resume(msg)
             elif a == "hold":
                 self.held = True
-        elif kind == "safety":
-            self.last_hb = time.time()
-            if msg["command"] == "stop":
+            elif a != "slow":                             # `slow` is the planner's business: it shapes new orders
                 self.stopped = True
-            elif msg["command"] == "resume":
-                self.stopped = self.latched = False
+                if a != "stop":
+                    raise ValueError(f"unknown action {a!r}, taken as a stop")
+        elif kind == "safety":
+            c = msg.get("command")
+            if c == "heartbeat":
+                now = time.monotonic()
+                stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
+                if not self.human_restart or self.beat.prompt(stamp, now):
+                    self.last_hb = now
+            elif c == "resume":
+                self._resume(msg)
+            elif c == "hold":
+                self.held = True
+            else:
+                self.stopped = True
+                if c != "stop":
+                    raise ValueError(f"unknown command {c!r}, taken as a stop")
         elif kind == "estop":
-            pressed, was = bool(msg["pressed"]), self.estop
+            pressed, was = msg.get("pressed") is not False, self.estop
             self.estop = pressed
             if was and not pressed:
                 self.latched = True
@@ -195,21 +240,59 @@ class MachineSim:
                     late = time.time() - float(msg["wall"])
                     self.stop_latency_s = max(late, self.stop_latency_s or 0.0)
 
+    def _resume(self, msg: dict) -> None:
+        """A person says go on. Every stop and latch is lifted; whatever is still wrong stops the machine again at
+        the next `watch`. On a real machine a resume that was held up on the way is refused: whoever sent it looked
+        at the site as it was then."""
+        if self.human_restart:
+            stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
+            if stamp > wire.UNSTAMPED and abs(time.time() - stamp) > RESUME_MAX_AGE_S:
+                raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
+            self.beat.best = None                         # the controller's clock may have been set since
+        self.stopped = self.held = self.latched = self.order_held = False
+        self.rule_stops.clear()
+        self.rule_holds.clear()
+        self.trip = None
+
+    def stop_reason(self) -> str | None:
+        """What is stopping the machine right now, by its code, or None. In order: an e-stop is pressed; one was
+        released and nobody has resumed; a stop was ordered; a hold was in force when this order came; the
+        controller's heartbeat has not been heard for too long."""
+        if self.estop or self.latched:
+            return "estop" if self.estop else "estopReset"
+        if self.stopped or self.rule_stops:
+            return "stop"
+        if self.order_held and self.order is not None:
+            return "hold"
+        return "heartbeatLost" if time.monotonic() - self.last_hb > self.hb_timeout else None
+
+    def watch(self, fault: str | None) -> bool:
+        """Called every cycle on a real machine: remember whatever stops it, so that it stays stopped once the cause
+        has gone. `fault` is what the vehicle or the guard reports. Returns whether this is a new cause."""
+        now = fault or self.stop_reason() or ("gnssQuality" if self.gnss_bad else None)
+        if not self.human_restart or now is None or now == self.trip:
+            return False
+        self.trip = now
+        return True
+
     def safety_state(self) -> tuple[str, list]:
         """The machine's safety state and the reasons for it: ("ok" | "degraded" | "stopped", errors).
 
-        Stopped beats degraded. Reasons, in order: it has tipped over; an e-stop is pressed; an e-stop was released
-        but nobody has resumed; a stop was ordered; the controller's heartbeat has not been heard for 2 s. Degraded
-        means the GNSS position is not good enough to grade by.
+        Stopped beats degraded. It has tipped over; or something stops it now (see `stop_reason`). Degraded means
+        the GNSS position is not good enough to grade by. With none of these, a real machine that was stopped is
+        still `restartNeeded`, with what stopped it, until a person resumes it.
         """
         if self.rolled:
             return "stopped", [wire.error("rollover", f"tilt {math.degrees(self.max_tilt or 0):.0f} deg")]
-        if self.estop or self.latched or self.stopped or time.time() - self.last_hb > HEARTBEAT_TIMEOUT_S:
-            reason = "estop" if self.estop else "estopReset" if self.latched else \
-                "stop" if self.stopped else "heartbeatLost"
-            return "stopped", [wire.error(reason)]
+        reason = self.stop_reason()
+        if reason is not None:
+            # Something worse may have happened since (still moving after the stop, say): that is never hidden.
+            more = [wire.error("restartNeeded", self.trip)] if self.trip not in (None, reason, "startup") else []
+            return "stopped", [wire.error(reason), *more]
         if self.gnss_bad:
             return "degraded", [wire.error("gnssQuality", "rtk-float", "warning")]
+        if self.trip is not None:
+            return "stopped", [wire.error("restartNeeded", self.trip)]
         return "ok", []
 
 

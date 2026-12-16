@@ -11,7 +11,7 @@ dirtlathe relies on:
     works          it takes an order, shows it is working it, and reports it done once, at progress 1.0
     no repeat      it does not run the same order a second time
     stops          it stops within 2 s of a stop, stays stopped, and goes on after a resume
-    heartbeat      it stops by itself within 5 s when the controller falls silent
+    heartbeat      it stops by itself within 2 s (and has said so by 2.5 s) when the controller falls silent
     e-stop         it stops on the site e-stop and does not restart when the e-stop is released
 
 **The machine really moves.** It is sent short passes across the window given. Run this with the area clear, with
@@ -36,7 +36,7 @@ from .runtime.bus import Bus
 
 STATE_GAP_S = 1.5            # the longest a machine may go without sending its state
 STOP_S = 2.0                 # how soon after a stop or an e-stop it must report itself stopped
-HEARTBEAT_S = 4.0            # how soon after the controller falls silent (machines allow 2 s, plus reporting)
+HEARTBEAT_S = 2.5            # how soon after the controller falls silent (machines allow 2 s, plus reporting)
 HOLD_S = 1.5                 # how long it is watched to see that it stays stopped
 STATE_KEYS: dict[str, type | tuple[type, ...]] = {
     "site": str, "machine": str, "pose": dict, "driving": bool, "progress": (int, float), "safetyState": str,
@@ -112,7 +112,7 @@ class _Site:
         satisfies `until`, or None when the time is up."""
         end = time.time() + seconds
         while True:
-            if self.beating and time.time() - self.beat_at >= 0.5:
+            if self.beating and time.time() - self.beat_at >= 0.2:
                 self.beat_at = time.time()
                 self.send("safety", wire.safety(self.site, self.n(), ts=time.time()), site_wide=True)
             for topic, msg in self.bus.drain(0.05):
@@ -268,7 +268,9 @@ def conform(model: Model, machine: str, broker: str, window: tuple[float, float,
                      f"still driving {HEARTBEAT_S + 1:g} s after the controller fell silent")
             s.action("resume")
             s.send("safety", wire.safety(s.site, s.n(), "resume", ts=time.time()), site_wide=True)
-            s.pump(timeout, until=lambda st: st.get("orderId") == third and st["progress"] >= 1.0)
+            # It may go on with the order, or have dropped it with the link: either way, until it is done with it.
+            s.pump(timeout, until=lambda st: st.get("orderId") != third or st["progress"] >= 1.0)
+            s.pump(5.0, until=lambda st: st["safetyState"] == "ok")
         # e-stop (last: some vehicles need a person to re-arm them afterwards)
         fourth = f"{stamp}-4"
         s.order(fourth, op, win[::-1])

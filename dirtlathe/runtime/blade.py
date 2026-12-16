@@ -50,6 +50,10 @@ BLADE_OPS = ("cut", "fill", "spread", "finish")
 RATE = 0.5                   # most of the actuator's stroke moved in one second
 GAIN_PER_FT = 2.0            # sensor on the blade: strokes per second, per foot the edge is off
 DEADBAND_FT = 0.02           # an edge this close to where it should be is left alone (a quarter of an inch)
+# When the blade does not do what its actuator was told (the sensor rides on the blade, so this can be seen):
+OFF_GRADE_FT = 0.25          # an edge this far off in the ground ...
+OFF_GRADE_S = 5.0            # ... for this long is not following: stuck, at the end of its stroke, or wired backwards
+HEIGHT_JUMP_M = 0.25         # a height that changes by more than this at once (besides 1 m/s of movement) is not real
 MIN_STEP_US = 2              # a new pulse width is sent only if it differs by this much from the last one sent
 
 
@@ -173,6 +177,9 @@ class Blade(Surface):
         """
         if pwm[0] == pwm[1] or travel < 0 or rate <= 0:
             raise ValueError("blade: the two pulse widths must differ, travel cannot be negative, rate must be > 0")
+        if not all(500 <= p <= 2500 for p in pwm) or not math.isfinite(height):
+            raise ValueError("blade: a servo's pulse widths lie between 500 and 2500 microseconds, and its height is a "
+                             "number")
         super().__init__(grid, width)
         self.height, self.pwm, self.travel, self.reach, self.rate = height, pwm, travel, reach, rate
         self.gain = GAIN_PER_FT * grid.u / FT            # per site unit
@@ -180,6 +187,25 @@ class Blade(Surface):
         self.at = 1.0                    # where the actuator has been sent: 0 fully down, 1 fully up
         self.sent: int | None = None     # the last pulse width handed out
         self.t: float | None = None      # when `command` last ran
+        self.fault: str | None = None    # why the blade cannot be trusted, until `freeze`
+        self.off_since: float | None = None          # since when the edge has been far from where it should be
+        self.seen: tuple[float, float] | None = None   # (when, what) the last height was
+
+    def freeze(self) -> None:
+        """The machine has been stopped: leave the actuator where it is, and start afresh when it goes on."""
+        self.t = self.off_since = self.seen = self.fault = None
+
+    def _check(self, altitude: float, err: float, now: float) -> None:
+        """Judge the height and whether the edge follows. Sets `fault`, and the bridge then stops the machine."""
+        if self.seen is not None and abs(altitude - self.seen[1]) * self.grid.u > HEIGHT_JUMP_M + (now - self.seen[0]):
+            self.fault = "bladeHeightJump"
+        self.seen = (now, altitude)
+        if self.travel > 0 or abs(err) * self.grid.u / FT <= OFF_GRADE_FT:
+            self.off_since = None            # on grade; or the edge is only worked out, and cannot show this
+        elif self.off_since is None:
+            self.off_since = now
+        elif now - self.off_since > OFF_GRADE_S:
+            self.fault = "bladeNotFollowing"
 
     def edge_point(self, pose: tuple[float, float, float]) -> tuple[float, float]:
         """Where the cutting edge is on the site: `reach` ahead of the vehicle's reported position."""
@@ -214,9 +240,12 @@ class Blade(Surface):
         self.t = now
         want = self.wanted(pose, order)
         goal = 1.0                                       # carried
+        if want is None or altitude is None:
+            self.off_since = self.seen = None
         if want is not None and altitude is not None and math.isfinite(altitude):
             edge = altitude - self.height + self.travel * self.at
             err = want - edge                            # above zero: the edge is too low, raise it
+            self._check(altitude, err, now)
             if abs(err) <= self.deadband:
                 goal = self.at
             elif self.travel > 0:
