@@ -9,6 +9,11 @@ against a stand-in vehicle. **Nothing has run on a machine.** The simulator has 
 ground. dirtlathe is not a certified safety system. The stops that count are the ones that cut the engine without any
 of this software: the button on the machine and the RC kill.
 
+**Second review.** A second reviewer (Gemini) read the code after the first review and found eight things, one of them
+critical: a machine creeping at 0.10 to 0.15 m/s after a stop was never stopped the hard way. All eight were checked
+against the code, all eight held, and all are fixed. They are in "Failure by failure" below, marked *(second
+review)*, each with a test that fails on the code as it was.
+
 ## What can move the machine
 
 | Path | How | What gates it |
@@ -35,7 +40,7 @@ of this software: the button on the machine and the RC kill.
 | Controller silent | Bridge, 0.8 s after the last heartbeat | Bridge, autopilot |
 | Bridge silent | Autopilot failsafe → HOLD, and `kill_watchdog.lua` → relay off, both 0.8 s after its last heartbeat | Autopilot |
 | Autopilot dead | Its relay output goes low → relay drops | The wiring |
-| Told to stop and still moving | Bridge, 1.5 s after the stop → e-stop and relay off | Good position, bridge, autopilot |
+| Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
@@ -59,6 +64,7 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | E-stop or stop during a mission upload | **Waited up to 10 s** | Acted on at once, and the upload is given up |
 | A HOLD command is lost | Sent again after 1 s | After 0.2 s |
 | Actuator sticks, machine keeps moving | **Not handled** | Engine killed 1.5 s after the stop (`guard`, `vehicleNotStopping`) |
+| A lever comes back almost to neutral: told to stop, the machine creeps at 0.10 to 0.15 m/s *(second review)* | **Never stopped.** Under 0.10 m/s counted as standing and over 0.15 as moving; in between it was neither, so the 1.5 s were never looked at again and its resting place was never taken. It crept on with the engine running | One threshold: 1.5 s after the stop, 0.10 m/s or more is not stopping and the engine is killed. Slower creep is caught as before, after 0.5 m (`guard._motion`) |
 | Actuator dead, machine does not move or turns away | **Not handled** | Stopped after 20 s without movement, or 4 m off its path |
 | Blade actuator stuck or at its end (antenna on the blade) | **Not handled** | Stopped after 5 s a quarter foot off grade, or at once on a height jump |
 | Blade while the machine is stopped | **Rose by itself**, e-stop included | Stays where it is |
@@ -66,6 +72,9 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | The autopilot goes to HOLD by itself (its own failsafe), or somebody holds and disarms it | **The bridge armed it and set AUTO again** within a second or two | Not sent off again until a resume |
 | A rule (a person near, say) clears | The machine went on; **an e-stop's latch was lifted too** | Stays stopped until a resume; a rule never touches a person's stop |
 | No people sensor at all | The rule about people was silently never true | The site is stopped, and the log says why |
+| Frigate freezes (connected, "online", answering nothing) while `dirtlathe sense` runs *(second review)* | Its last picture stood for **6 s**, "nobody here" included. `dirtlathe sense` repeated it every second meanwhile, so the controller's own 4 s limit for a silent sensor never ran | The site is "unknown" 2.5 s after Frigate's last answer (`sensors.SILENT_S`), and Frigate is asked every 0.5 s. Measured against a stand-in Frigate: 2.6 s, so within the controller's 4 s |
+| A camera whose picture rate Frigate has not reported *(second review)* | **Counted as delivering pictures**, so a camera dead since before `dirtlathe sense` started vouched for its area until Frigate's next statistics (a minute by default) | Its area is "unknown" until Frigate's statistics name it with a rate (`sensors.People._watching`). **After `dirtlathe sense` starts, every camera is therefore unknown until the first statistics: up to a minute, 15 s with `stats_interval: 15`** |
+| The site computer's clock is set back while Frigate is frozen *(second review)* | `dirtlathe sense` measured Frigate's silence by the time of day: set back an hour, the last picture stood for **an hour**, and the program ran an hour longer than told | Every "how long since" in `dirtlathe sense` uses a clock that cannot be set; the time of day only stamps messages. The ages of phone and scanner fixes are worked out when they arrive and kept on that clock too (`tags.Tags.feed`) |
 | `dirtlathe run --real-time` | Looked at rules and sent heartbeats **every 15 s** | Ten times a second |
 | Bad numbers in an order | Passed on: 50 m/s, negative, not a number | Refused; speed never above the machine's `max_speed` |
 | Bad numbers in the program | `max_speed -3 mph` and `300 mph` checked | Errors (`checker.SANE`) |
@@ -73,6 +82,9 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | An e-stop the broker never got | Printed `pressed` | Fails: `WAS NOT DELIVERED` |
 | A garbled stop or e-stop message | Ignored | Is a stop |
 | An unhandled error in the bridge or controller | Held: the bridge holds and drops the relay on its way out (`run_bridge`'s `finally`); a dead controller's heartbeat ends | The same, and it makes sure of the HOLD |
+| A flood on the broker while the bridge gives its vehicle an order *(second review)* | Everything that arrived during the upload (up to 10 s) was kept, without limit | The newest 1,000 are kept and the bridge says how many it dropped. Stops are never among them: they are acted on at once, as before |
+| The controller's schedule child process does not end when asked *(second review)* | The controller waited for it without limit on its way out, its broker connection never closed | Killed after 5 s, and collected (`controller.StatusFiles.close`) |
+| The autopilot has been on for 24.9 days and has never heard the bridge (or not for that long) *(second review)* | The watchdog script's silence, as a signed 32-bit number, went **negative**: a relay switched on then was never dropped | Compared as the unsigned number it is (`kill_watchdog.lua`). **Copy the script to the autopilot again** |
 | Memory in long runs | The inbox had no limit | 10,000 messages, stops never dropped. A whole bridge at work for 6 minutes, 180 orders and 60 GPS faults: 69.0 MB throughout, threads and open files constant. A run of hours has not been made |
 
 ## How long a stop takes
@@ -93,6 +105,14 @@ the simulator's own position (`tests/test_sitl_faults.py`):
 | Levers stuck, stop ordered | | engine relay off after 1.6 s | |
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m |
 
+"People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent after 4 s. A Frigate that
+freezes behind a `dirtlathe sense` that is alive is a different path and is not in the simulator: `dirtlathe sense`
+reports the site unknown 2.5 s after Frigate's last answer (2.6 s measured against a stand-in Frigate,
+`tests/test_sensors.py`), and from there the path is the same as "a person comes near", about 0.4 s to HOLD.
+
+A machine that creeps after a stop was tried on the stand-in vehicle only (0.13 m/s with the autopilot in HOLD: relay
+off within 3 s, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
+
 So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
 its actuators have to bring the levers back. Measure it (the checklist says how), start at 1 mph, and lower `max_speed` if
 it does not make it.
@@ -108,10 +128,13 @@ dropped.
 1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.5, `FS_TIMEOUT` 0.3) are below the ranges
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
-2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (5 m at 3 mph). One that
-   crashes or loses its connection is noticed by the broker.
+2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (5 m at 3 mph);
+   a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
    set up, and by the person with the RC kill. Nothing on the machine sees anybody.
+   **A single camera that dies is noticed only at Frigate's next statistics message**: a minute by default, 15 s at
+   best (`mqtt: stats_interval: 15`). Until then its last picture stands. And a statistics message is believed until
+   the next one comes: if Frigate stopped sending statistics while still answering, the old rates would stand.
 3. **A slow position drift** is not seen: an RTK fix on a wrong solution, a base station that was moved, or a wrong
    `--origin` puts the fences in the wrong place with every check content. Check a known mark each time.
 4. **With the kill relay absent** (`--kill-relay` not given) a stuck lever cannot be stopped by software.
@@ -124,3 +147,14 @@ dropped.
 10. **`vda5050`, `nav2` and `opera` have weaker checks**: no stuck-lever or off-path check, a VDA 5050 robot may be
     silent for 35 s, and ROS odometry has no fix quality. Not for this test.
 11. **An unsecured broker** lets anybody on the network resume the machine. Use `dirtlathe broker`.
+12. **"Not stopping" is judged at 0.10 m/s, by the autopilot's position.** With an RTK fix a standing machine's
+    position moves a centimetre or two, far below that. On a poor fix (float, or 3D only with `--min-fix 3`) the
+    estimate can wander faster than 0.10 m/s while the machine stands, and the engine would then be cut 1.5 s after
+    a stop for nothing. That fails the safe way, and it has not been seen in the simulator (GPS lost, GPS jumping),
+    but it has never been tried on a real receiver: **stop the machine a few times on the stands and at the field
+    before trusting it**, and expect to restart the engine if the fix is poor.
+13. **The bridge does not check which copy of `kill_watchdog.lua` the autopilot runs**, only that one runs. An older
+    copy is accepted. The checklist's line about copying it again is the only safeguard.
+14. **People located by phone still lean on the time of day at the moment a fix arrives**, to know how old the phone
+    says it is. A clock that is wrong at that moment makes that one fix look older (a wider circle) or newer than it
+    is, until the phone's next fix.

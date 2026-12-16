@@ -6,14 +6,27 @@ Prints "all ok" and exits 0, or stops at the first failed assert. Driven by test
 
 local script = assert(arg[1], "give the script's path")
 
--- uint32_t_ud: an unsigned 32-bit number whose subtraction wraps, as ArduPilot's does.
+-- uint32_t_ud: an unsigned 32-bit number, as ArduPilot's (libraries/AP_Scripting/lua_boxed_numerics.cpp). Its
+-- subtraction wraps; it compares with another one, or with a plain number that is not negative, as unsigned;
+-- :tofloat() gives its size; and :toint() gives what ArduPilot's Lua, whose integers are 32-bit and signed, makes of
+-- it: from 2^31 up, a negative number. (Desktop Lua has 64-bit integers, so that has to be acted out here. Without
+-- it this harness could not see a script go wrong on a silence of more than 24.9 days.)
 local U = {}
 U.__index = U
-local function u32(v) return setmetatable({ v = v % 4294967296 }, U) end
-U.__sub = function(a, b)
-  return u32((type(a) == "table" and a.v or a) - (type(b) == "table" and b.v or b))
+local function u32(v) return setmetatable({ v = math.floor(v) % 4294967296 }, U) end
+-- The value of either kind of operand, refusing what ArduPilot's coercion refuses.
+local function val(a)
+  if type(a) == "table" then return a.v end
+  assert(type(a) == "number" and a >= 0 and a <= 4294967295, "Unable to coerce to uint32_t")
+  return math.floor(a)
 end
-function U:toint() return self.v end
+U.__sub = function(a, b) return u32(val(a) - val(b)) end
+U.__lt = function(a, b) return val(a) < val(b) end
+U.__le = function(a, b) return val(a) <= val(b) end
+U.__eq = function(a, b) return val(a) == val(b) end
+function U:toint() return self.v >= 2147483648 and self.v - 4294967296 or self.v end
+function U:tofloat() return self.v + 0.0 end
+function uint32_t(v) return u32(val(v or 0)) end   -- the constructor ArduPilot gives scripts
 
 -- The world the script sees: the clock, when the bridge was last heard, parameters, relays, and messages sent.
 local now, seen = 0, 0
@@ -116,6 +129,30 @@ assert(relays[0] == 1, "FS_GCS_TIMEOUT 0 counts as half a second")
 reset(3)
 step(300, 4294967296 - 300)
 assert(relays[0] == 1, "across the wrap: 0.6 s silent, still on")
+
+-- Silent for more than 2^31 ms (24.9 days), where a signed 32-bit integer goes negative. An autopilot left switched
+-- on that has never heard the bridge (last_seen 0), and a relay that someone switches on then: off at the next look,
+-- and the message gives the silence as it is, not as a negative number. The same just under the wrap at 2^32 ms.
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+assert((u32(2147483648 + 5000) - u32(0)):toint() < 0, "the stand-in's :toint() goes negative as ArduPilot's does")
+step(2147483648 + 5000, 0)
+assert(relays[0] == 0, "never heard, 24.9 days after boot: off")
+assert(#texts == 1 and texts[1][1] == 2 and texts[1][2]:find("silent 2147488.6 s, relay 0 off", 1, true),
+       "the silence is said as it is: " .. tostring(texts[1] and texts[1][2]))
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+step(4294967295, 0)
+assert(relays[0] == 0, "never heard, 49.7 days after boot: off")
+-- Heard 3 s ago at that age: off as at any other. Heard 0.6 s ago: still on.
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+step(3000000000, 3000000000 - 3000)
+assert(relays[0] == 0, "heard 3 s ago, 34.7 days after boot: off")
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+step(3000000000, 3000000000 - 600)
+assert(relays[0] == 1 and #texts == 0, "heard 0.6 s ago, 34.7 days after boot: still on")
 
 -- A relay that is not set up on the autopilot: one warning, however often it looks.
 reset(3)

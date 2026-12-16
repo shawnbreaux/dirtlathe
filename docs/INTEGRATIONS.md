@@ -309,7 +309,8 @@ and each zone drawn in its picture, on the site as a circle, in site units:
 - A person in a mapped zone is reported in that zone's circle, otherwise in the camera's. A camera cannot say
   where in the circle the person stands, so `proximity()` measures from the circle's nearest edge.
 - **What is unknown is unsafe.** A camera that delivers no pictures, or has detection switched off, makes its
-  circle `unknown`. If Frigate goes silent for 6 s or reports itself offline, or `dirtlathe sense` stops for any
+  circle `unknown`, and so does a camera whose picture rate Frigate has not yet reported. If Frigate goes silent for
+  2.5 s (it is asked every half second) or reports itself offline, or `dirtlathe sense` stops for any
   reason, the whole site is `unknown` (a retained last will). A rule such as
   `when proximity(person, machine) < 50 ft do stop all` then holds the machines until the cameras watch again.
 - Everything is stated again every second and after every reconnect, the `clear` of each camera and zone included.
@@ -319,7 +320,11 @@ and each zone drawn in its picture, on the site as a circle, in site units:
   again, so a `dirtlathe sense` that hangs with its broker connection still up (its last will never sent) cannot
   leave its last `clear` standing.
 - Frigate reports a camera's frame rate in its stats message, every 60 s by default. Set `mqtt: stats_interval: 15`
-  (the lowest it accepts) so that a dead camera is noticed sooner.
+  (the lowest it accepts) so that a dead camera is noticed sooner. Until the first stats message after
+  `dirtlathe sense` starts, no camera is known to deliver pictures, so every camera's circle is `unknown` and a rule
+  about people holds the machines: wait for it (15 s to a minute) before the first `dirtlathe resume`.
+- How long ago Frigate answered, and every other interval in `dirtlathe sense`, is measured on a clock that cannot be
+  set. Setting the computer's time of day (its first word from a time server) changes only the stamps on messages.
 - Cameras miss people in dust, glare and darkness. This is supervision, not a safety function (ISO 13849). The
   e-stop and each machine's own protective devices stay in charge.
 

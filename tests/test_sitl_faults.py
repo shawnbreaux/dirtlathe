@@ -4,7 +4,8 @@
 on. The last test runs everything as on a site, one process each (a Mosquitto broker, the controller with
 `--real-time`, the bridge, the autopilot), and kills them one at a time.
 
-Skipped without ArduPilot's simulator. To build it (about 2 GB; Python packages empy 3.3.4, pexpect, future):
+Skipped without ArduPilot's simulator; CI builds it and runs these in its `sitl` job (.github/workflows/ci.yml). To
+build it yourself (about 2 GB; Python packages empy 3.3.4, pexpect, future):
 
     git clone --depth 1 --branch Rover-4.7.3 --recurse-submodules --shallow-submodules \\
         https://github.com/ArduPilot/ardupilot.git && cd ardupilot && ./waf configure --board sitl && ./waf rover

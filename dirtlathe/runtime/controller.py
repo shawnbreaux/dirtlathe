@@ -60,6 +60,7 @@ SENSOR_SILENT_S = 15.0
 LIVE_SENSOR_SILENT_S = 4.0
 STOP_REPEAT_S = 1.0        # a rule's stop is sent again this often while the rule holds (real sites)
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
+CHILD_EXIT_S = 5.0         # how long the baseline's child process gets to end when asked, before it is killed
 
 
 def _r3(t: float | None) -> float | None:
@@ -678,11 +679,22 @@ class StatusFiles:
         os.replace(path + ".part", path)
 
     def close(self) -> None:
-        """Stop the baseline's child process if it is still running."""
-        if self.child is not None:
-            self.child.terminate()
-            self.child.wait()
-            self.child = None
+        """Stop the baseline's child process if it is still running, and do not leave before it is gone.
+
+        It is asked to end (SIGTERM) and given `CHILD_EXIT_S` seconds. The command line turns that signal into an
+        ordinary exit, which a child deep in a long calculation may not get round to; waiting for it without a limit
+        would hang the controller on its way out, with its broker connection (and so its last word to the
+        machines) never closed. So after that it is killed, which nothing can ignore, and waited for again: the
+        process is always reaped, never left behind as a zombie."""
+        child, self.child = self.child, None
+        if child is None:
+            return
+        child.terminate()
+        try:
+            child.wait(CHILD_EXIT_S)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()                             # a killed process is gone at once; this only collects it
 
 
 def run_controller(model: Model, base_dir: str, broker: str, record: str | None = None,

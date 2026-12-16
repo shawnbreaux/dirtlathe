@@ -215,6 +215,7 @@ def test_people_are_placed_only_when_someone_reads_the_places(tmp_path):
     cams = load_areas(str(tmp_path / "areas.json"))
     assert cams["pad"].ground is not None and cams["gate"].ground is None
     p = People(cams)
+    p.stats({"cameras": {"pad": {"camera_fps": 5.0}, "gate": {"camera_fps": 5.0}}})    # both deliver pictures
     p.activity = {"pad": view(box(35.0, 20.0), [600, 0, 660, 20]), "gate": view([10, 10, 50, 90])}
     whole = {"pad": ("person", cams["pad"].area), "gate": ("person", cams["gate"].area)}
     assert p.detections() == whole and p.sightings() == {"pad": []}
@@ -461,6 +462,8 @@ class _Frigate:
         while self.running:
             for topic, _ in self.bus.drain(0.05):
                 if topic == "frigate/onConnect":
+                    # The camera delivers pictures (Frigate says so on a timer of its own; here, with each answer).
+                    self.bus.pub("frigate/stats", {"cameras": {n: {"camera_fps": 5.0} for n in self.activity}})
                     self.bus.pub("frigate/camera_activity", self.activity)
 
     def close(self):

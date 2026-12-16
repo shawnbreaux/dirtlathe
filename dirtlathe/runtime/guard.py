@@ -38,7 +38,11 @@ MAX_POINTS = 5000             # the most points an order's path or window may ha
 ORDER_STALE_S = 5.0           # an order stamped this much before the controller's latest heartbeat is an old one
 JUMP_M = 0.75                 # a position may be off by this much from one report to the next, besides real movement
 STOP_PROOF_S = 1.5            # told to stop, a machine still moving after this long is stopped the hard way
-STILL_M_S, MOVING_M_S = 0.10, 0.15     # slower than the first is standing still; faster than the second is moving
+# Slower than this is standing still. Told to stop, a machine is still for half a second before it counts as
+# standing, and after `STOP_PROOF_S` anything at or above this is a machine that has not stopped. There is no speed
+# between "standing" and "moving": a second, higher threshold once left a band (0.10 to 0.15 m/s) in which a machine
+# creeping on a lever that had not come back to neutral was judged neither, for ever.
+STILL_M_S = 0.10
 CREEP_M = 0.5                 # a held machine that has drifted this far is not being held
 NOT_MOVING_S, NOT_MOVING_M = 20.0, 0.3  # told to go, it must cover the distance within the time
 OFF_PATH_M = 4.0              # farthest from its path (ArduPilot turns up to 2 m early at a corner)
@@ -244,10 +248,17 @@ class Guard:
         if self.going:
             self.going, self.stop_at = False, now
         if self.stop_at is not None:
-            if speed is not None and speed < STILL_M_S and now - self.stop_at > 0.5:
-                self.stop_at, self.anchor = None, (x, y)           # it stands
-            elif now - self.stop_at > STOP_PROOF_S and speed is not None and speed > MOVING_M_S:
-                return NOT_STOPPING
+            # Told to stop and not yet seen to stand. Every speed has exactly one answer here, so the machine
+            # leaves this state one way or the other: it is seen standing (and its resting place is taken, for the
+            # creep check below), or `STOP_PROOF_S` after the stop it is still at or above `STILL_M_S` and gets the
+            # hardest stop. Only a speed that cannot be told yet (under 0.4 s of positions) is waited for.
+            if speed is None:
+                pass
+            elif speed < STILL_M_S:
+                if now - self.stop_at > 0.5:
+                    self.stop_at, self.anchor = None, (x, y)       # it stands
+            elif now - self.stop_at > STOP_PROOF_S:
+                return NOT_STOPPING                                # slowly counts too: it was told to stand
         elif not powered or not trusted:
             self.anchor = None                                     # taken again once it can be judged
         elif self.anchor is None:

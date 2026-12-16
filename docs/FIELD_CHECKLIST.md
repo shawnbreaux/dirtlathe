@@ -11,7 +11,8 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] The ArduPilot simulator tests pass with this version: `pytest -k sitl` (how: `tests/test_sitl_faults.py`)
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
 - [ ] Boundary and exclusion zones drawn on the map match the real field
-- [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card (the older one waits longer), autopilot restarted
+- [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card, copied again after **every** update of
+      dirtlathe (the bridge cannot tell an older copy from this one), autopilot restarted
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
 - [ ] The broker is the secured one (`dirtlathe broker`), not an open one
 - [ ] Clocks of the site computer and the machine's computer are within 2 s
@@ -39,6 +40,8 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] Left is left, right is right, forward is forward
 - [ ] GPS antenna unplugged while the tracks run on an order: they stop within 2 s. Measured ______ s
 - [ ] An actuator unplugged with its lever pushed: the **button** stops the tracks
+- [ ] On an order, `dirtlathe delay safety` five times: the tracks stop each time and the engine **keeps running**
+      (if it is cut, the bridge says `STILL MOVING`: the position wanders, or the levers do not return. Find out which)
 - [ ] The operator-presence switch and the parking brake still work, or it is written down here why not: ______________
 
 ## D. At the field, engine off
@@ -51,6 +54,8 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] The bridge printed the fences it uploaded, and says `restartNeeded`, not `ok`
 - [ ] `--fence-margin` is as small as the machine can turn in: ______ m
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
+- [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
+      camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
 
 ## E. First movement: open ground, 1 mph, 10 m straight, no digging

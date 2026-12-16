@@ -45,9 +45,15 @@ from .tags import Tags
 from .units import length_unit_si
 
 # Frigate is asked for its full picture this often (it answers at most once a second) ...
-POLL_S = 1.5
-# ... and after this long without an answer the cameras count as not watching.
-SILENT_S = 6.0
+POLL_S = 0.5
+# ... and after this long without an answer the cameras count as not watching. It must stay well under the controller's
+# own limit for a silent sensor (`LIVE_SENSOR_SILENT_S`, 4 s on a site of real machines): while Frigate is frozen this
+# program is not, so it goes on repeating Frigate's last picture every second, its "clear"s included, and the
+# controller hears a sensor that is alive. Only this limit ends that. At 6 s it let a frozen Frigate's last "nobody
+# here" stand for longer than the controller is promised. With a look every 0.2 s and the broker on the way, the
+# controller now has "unknown" within 3 s of Frigate's last answer. Two answers in a row may still be lost or late
+# before the cameras count as not watching (asked every 0.5 s, answered at most once a second).
+SILENT_S = 2.5
 # Detections are repeated this often, so a controller that starts late learns of them.
 REPEAT_S = 1.0
 TAG_REPEAT_S = 1.0           # a person located by a phone or tracker is reported again this often
@@ -179,7 +185,9 @@ class People:
         self.cameras = cameras
         self.floor = FOOT_FLOOR_M / unit_m           # the smallest circle round a person placed on the ground
         self.activity: dict = {}                    # Frigate's latest camera_activity message
-        self.fps: dict[str, float] = {}             # pictures per second each camera delivers, once known
+        # Pictures per second each camera delivers, by Frigate's latest statistics. Replaced whole by each
+        # statistics message (never added to), so it cannot grow. A camera that is not in it has no known rate.
+        self.fps: dict[str, float] = {}
         # Whether people seen by calibrated cameras are placed on the ground (and reported by `sightings`), or
         # reported like any other camera's, by area. The caller switches it on when it reads the sightings.
         self.placing = False
@@ -193,10 +201,14 @@ class People:
         return [n for cam, c in self.cameras.items() for n in (cam, *(f"{cam}/{z}" for z in c.zones))]
 
     def _watching(self, name: str) -> dict | None:
-        """Frigate's status of a camera, if it is watching: reported, detecting, and delivering pictures."""
+        """Frigate's status of a camera, if it is watching: reported, detecting, and known to deliver pictures.
+
+        A camera whose picture rate Frigate has not reported (before its first statistics message, or left out of
+        the latest one) is not known to deliver pictures, so it is not watching: its last picture may be minutes
+        old and show nobody. It used to count as delivering one picture a second until Frigate said otherwise."""
         status = self.activity.get(name)
         ok = (isinstance(status, dict) and (status.get("config") or {}).get("detect")
-              and self.fps.get(name, 1.0) >= MIN_FPS)
+              and self.fps.get(name, 0.0) >= MIN_FPS)
         return status if ok else None
 
     def _stands(self, cam: Camera, obj: dict) -> Area | None:
@@ -222,8 +234,9 @@ class People:
     def detections(self) -> dict[str, tuple[str, Area]]:
         """The detections the latest picture calls for, by name ("camera" or "camera/zone"): each a kind and an area.
 
-        A camera that Frigate does not report, that has detection switched off or that delivers no pictures
-        cannot say its area is empty: the area is "unknown". Otherwise each person is in the areas of the mapped
+        A camera that Frigate does not report, that has detection switched off, that delivers no pictures or whose
+        picture rate Frigate has not reported cannot say its area is empty: the area is "unknown". Otherwise each
+        person is in the areas of the mapped
         zones they stand in, or, outside every mapped zone, somewhere in the camera's area. A person a calibrated
         camera can place on the ground is left to `sightings`.
         """
@@ -264,7 +277,8 @@ class Rain:
 
     def reading(self, msg: dict, now: float) -> float | None:
         """Take in one decoded radio message. Returns the rain rate in m/s, or None if the message is not a rain
-        reading from the chosen gauge.
+        reading from the chosen gauge. `now` is when it arrived, in seconds on any clock that only runs forward
+        (`run_sense` gives `time.monotonic()`): it is used for the time between readings and nothing else.
         """
         mm_h = msg.get("rain_rate_mm_h", msg["rain_rate_in_h"] * 25.4 if "rain_rate_in_h" in msg else None)
         total = msg.get("rain_mm", msg["rain_in"] * 25.4 if "rain_in" in msg else None)
@@ -311,6 +325,17 @@ def _tag_detections(tags: Tags, name: str, now: float, everywhere: Area) -> dict
     return out
 
 
+def _clock() -> tuple[float, float]:
+    """Now, twice: (for measuring how long ago something happened, for stamping a message).
+
+    The first is `time.monotonic()`, which only runs forward. The second is the time of day, which a computer sets
+    when it first hears a time server or a GPS, by hours if it has no clock chip of its own (a Raspberry Pi). A time
+    of day set back while Frigate is frozen used to make "how long since Frigate answered" negative, so its last
+    picture went on counting as fresh for as long as the clock had been set back. Nothing here may decide by the
+    second; it only goes into the messages, whose receivers expect the time of day."""
+    return time.monotonic(), time.time()
+
+
 def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = None, frigate_prefix: str = "frigate",
               rain_topic: str | None = None, gauge: str | None = None, name: str = "sense",
               max_wall_s: float | None = None, tags: Tags | None = None) -> dict:
@@ -322,6 +347,9 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
     `tags` (the tags file, see `dirtlathe.tags`) switches on people located by their phones and trackers, and
     sightings from lidar and other sources. Cameras calibrated to the ground feed the same sightings.
     `name` is this sensor's name in the messages.
+
+    Every "how long since" in here is measured on `time.monotonic()`; the time of day only stamps the messages (see
+    `_clock`).
 
     Detections are named `<name>/<camera>[/<zone>]` for a camera's area, `<name>/tag/<person>` for a person
     located by name, `<name>/seen/<n>` for a person or person-sized thing seen and not named, and
@@ -355,10 +383,15 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
     will = (topic, detection(name, "unknown", everywhere, 0.0)) if detecting else None
     bus = Bus(broker, f"dirtlathe-sense-{site}-{os.getpid()}", will=will, raw=True).start(subs)
     sent = {"detection": 0, "weather": 0}
-    # What is out now, by sensor name. `name` itself stands for "not watching".
+    # What is out now, by sensor name. `name` itself stands for "not watching". It never holds more than
+    # `everything` (below) and what is wanted now, and is replaced whole on every pass, so it cannot grow.
     published: dict[str, tuple[str, Area] | None] = {}
-    frigate_up, asked_at, answered_at, repeated_at, rain_sent = False, 0.0, 0.0, 0.0, (0.0, -1.0)
-    end = time.time() + max_wall_s if max_wall_s else math.inf
+    # When Frigate was last asked and last answered, when everything was last repeated, and the last rain reading
+    # sent (when, rate): all on the monotonic clock, and "never" is minus infinity, not 0. A monotonic clock may
+    # start anywhere (on Linux at boot: a few seconds on a computer just switched on), so 0 could be a moment ago.
+    frigate_up, asked_at, answered_at, repeated_at = False, -math.inf, -math.inf, -math.inf
+    rain_sent = (-math.inf, -1.0)
+    end = time.monotonic() + max_wall_s if max_wall_s else math.inf
     connects = 0
     # Every sensor name this program uses: itself, each camera and zone, each person with a phone or tracker.
     everything = {name} if detecting else set()
@@ -367,9 +400,9 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
         everything |= {f"{name}/tag/{p}" for p in tags.names()} | {f"{name}/watch/{s}" for s in tags.watch}
         everything |= {f"{name}/seen/{k}" for k in (*range(1, MAX_SEEN + 1), "more")}
     tag_want: dict[str, tuple[str, Area]] = {}
-    tag_at = 0.0
+    tag_at = -math.inf                       # when the tags were last worked out (monotonic)
     try:
-        while time.time() < end:
+        while time.monotonic() < end:
             if detecting and bus.connects != connects:
                 # Just connected, or connected again after the link dropped. The broker may hold a retained "not
                 # watching" (from an earlier run, or published as our last will a moment ago): delete it. And
@@ -381,7 +414,7 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
                 published = {**dict.fromkeys(everything), **({name: ("unknown", everywhere)} if people else {})}
             for t, msg in bus.drain(0.2):
                 with tolerant(t):
-                    now = time.time()
+                    now, stamp = _clock()
                     if people and t == f"{f}/available":
                         frigate_up = msg == "online"
                     elif people and t == f"{f}/camera_activity":
@@ -392,19 +425,19 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
                             tags.fresh = True
                     elif people and t == f"{f}/stats":
                         people.stats(msg)
-                    elif tags and tags.feed(t, msg, now):
+                    elif tags and tags.feed(t, msg, now, wall=stamp):
                         pass
                     elif rain and isinstance(msg, dict):
                         rate = rain.reading(msg, now)
                         # Send changes at once, and a reading a minute so the controller knows the gauge is alive.
                         if rate is not None and (rate != rain_sent[1] or now - rain_sent[0] >= 60.0):
                             seq += 1
-                            bus.pub(wire.topic(site, None, "weather"), wire.weather(site, name, seq, rate, ts=now))
+                            bus.pub(wire.topic(site, None, "weather"), wire.weather(site, name, seq, rate, ts=stamp))
                             sent["weather"] += 1
                             rain_sent = (now, rate)
             if not detecting:
                 continue
-            now = time.time()
+            now, stamp = _clock()
             want: dict[str, tuple[str, Area]] = {}
             if people:
                 if frigate_up and now - asked_at >= POLL_S:
@@ -424,10 +457,10 @@ def run_sense(model: Model, broker: str, cameras: dict[str, Camera] | None = Non
             for sensor in sorted(set(want) | set(published) | (everything if repeat else set())):
                 if sensor not in want:
                     seq += 1
-                    bus.pub(topic, wire.detection(site, sensor, seq, "clear", 0.0, 0.0, ts=now), qos=1)
+                    bus.pub(topic, wire.detection(site, sensor, seq, "clear", 0.0, 0.0, ts=stamp), qos=1)
                 elif want[sensor] != published.get(sensor) or repeat:
                     seq += 1
-                    bus.pub(topic, detection(sensor, *want[sensor], now), qos=1)
+                    bus.pub(topic, detection(sensor, *want[sensor], stamp), qos=1)
                 else:
                     continue
                 sent["detection"] += 1

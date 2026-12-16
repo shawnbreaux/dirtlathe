@@ -358,17 +358,32 @@ class Tags:
         x, y = self.frame.wgs84_to_local(lat, lon)
         self._fix(person, source, t, float(x), float(y), max(r_m, GPS_FLOOR_M))
 
-    def feed(self, topic: str, msg: Any, now: float) -> bool:
-        """Take in one message. Returns whether it was one of ours."""
+    @staticmethod
+    def _when(stamped: Any, now: float, wall: float) -> float:
+        """When, on the caller's clock, something happened that its sender stamped `stamped` (seconds since 1970).
+
+        It is as old as the time of day now (`wall`) says, never newer than now, and that age is taken off `now`.
+        So the times kept here are all on the caller's one clock, and a time of day that is set later (a computer
+        hearing its first time server) changes nothing that is already kept. No stamp (None) is now."""
+        return now if stamped is None else now - max(wall - float(stamped), 0.0)
+
+    def feed(self, topic: str, msg: Any, now: float, wall: float | None = None) -> bool:
+        """Take in one message. Returns whether it was one of ours.
+
+        `now` is the caller's clock, in seconds: every "how long ago" in this class is measured on it, so it should
+        only run forward (`dirtlathe sense` gives `time.monotonic()`). `wall` is the time of day (seconds since
+        1970) at the same moment, by which the age of a fix that a phone or a scanner stamped itself is worked
+        out; left out, `now` is taken to be the time of day."""
         if not isinstance(msg, dict):
             return False
+        wall = now if wall is None else wall
         if topic.startswith(self.owntracks + "/"):
             person = self.by_phone.get(topic[len(self.owntracks) + 1:])
             if person is None or msg.get("_type") != "location":
                 return person is not None
             # The fix is as old as the phone says (it may have been queued while out of coverage), never newer
             # than now.
-            t = min(now, float(msg.get("tst", now)))
+            t = self._when(msg.get("tst"), now, wall)
             self._latlon(person, "owntracks", float(msg["lat"]), float(msg["lon"]), float(msg.get("acc") or 0.0), t)
             ap = self.by_bssid.get(str(msg.get("BSSID", "")).lower())
             at = self._where(ap, now) if ap is not None else None
@@ -383,7 +398,7 @@ class Tags:
                 return person is not None
             bits = int(p.get("precision_bits") or 32)    # a channel may blur positions to a grid
             cell = MESH_CELL_M / 2 ** bits if bits < 32 else 0.0
-            t = min(now, float(p.get("time") or now))
+            t = self._when(p.get("time") or None, now, wall)   # a tracker with no clock yet sends 0
             self._latlon(person, "meshtastic", p["latitude_i"] * 1e-7, p["longitude_i"] * 1e-7, cell, t)
             return True
         if self.riding and topic.startswith(f"dirtlathe/v0/{self.site}/") and topic.endswith("/state"):
@@ -399,11 +414,11 @@ class Tags:
             return True
         head = self.sight_topic.split("+")[0]
         if topic.startswith(head) and topic[len(head):] and "/" not in topic[len(head):]:
-            self._sightings(topic[len(head):], msg, now)
+            self._sightings(topic[len(head):], msg, now, wall)
             return True
         return False
 
-    def _sightings(self, source: str, msg: dict, now: float) -> None:
+    def _sightings(self, source: str, msg: dict, now: float, wall: float) -> None:
         """One source's picture of the site: `{"t": seconds, "people": [...], "objects": [...]}`. Each entry is
         `{"x", "y", "r"}` in site units or `{"lat", "lon", "acc"}` with the accuracy in metres. "people" are what a
         detector called a person; "objects" are person-sized shapes."""
@@ -420,7 +435,7 @@ class Tags:
                 known = not person and any(math.hypot(x - fx, y - fy) <= fr for fx, fy, fr in self.fixtures)
                 if math.isfinite(x + y + r) and not known:
                     things.append((x, y, r, person))
-        self.seen.put(source, min(now, float(msg.get("t") or now)), things, now)
+        self.seen.put(source, self._when(msg.get("t") or None, now, wall), things, now)
         self.fresh = True
 
     def silent(self, now: float) -> list[str]:

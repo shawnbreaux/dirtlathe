@@ -32,6 +32,11 @@ SAMPLES = os.environ.get("RTL_433_SAMPLES", "/opt/src/rtl_433_tests/tests/EcoWit
 MOSQUITTO_PUB = shutil.which("mosquitto_pub")
 
 
+def rates(**fps) -> dict:
+    """Frigate's statistics message, as far as it is read: each camera's picture rate (5 a second unless given)."""
+    return {"cameras": {n: {"camera_fps": fps.get(n, 5.0)} for n in {*CAMERAS, "office", *fps}}}
+
+
 def view(*people, detect=True):
     """One camera's part of Frigate's `camera_activity` message: the objects it follows, each (label, zones)."""
     return {"motion": bool(people), "config": {"detect": detect, "enabled": True},
@@ -44,6 +49,7 @@ def test_people_from_frigates_camera_picture():
     not site cameras, are ignored. Nothing is carried over from one picture to the next.
     """
     p = People(CAMERAS)
+    p.stats(rates())                                                  # every camera delivers pictures
     quiet = {"yard": view(), "ramp": view(), "office": view(("person", []))}
     p.activity = quiet
     assert p.detections() == {}
@@ -63,6 +69,8 @@ def test_a_blind_camera_is_unknown_not_empty():
     p = People(CAMERAS)
     unknown = lambda n: ("unknown", CAMERAS[n].area)                              # noqa: E731
     assert p.detections() == {"yard": unknown("yard"), "ramp": unknown("ramp")}   # no picture from Frigate yet
+    p.stats(rates())
+    assert p.detections() == {"yard": unknown("yard"), "ramp": unknown("ramp")}   # rates, and still no picture
     p.activity = {"yard": view(), "ramp": view(detect=False)}
     assert p.detections() == {"ramp": unknown("ramp")}
     p.activity = {"yard": view(("person", ["gate"])), "ramp": view()}
@@ -70,6 +78,29 @@ def test_a_blind_camera_is_unknown_not_empty():
     assert p.detections() == {"yard": unknown("yard")}        # its last picture still shows a person: not trusted
     p.stats({"cameras": {"yard": {"camera_fps": 5.0}, "ramp": {"camera_fps": 5.1}}})
     assert p.detections() == {"yard/gate": ("person", CAMERAS["yard"].zones["gate"])}
+
+
+def test_a_camera_whose_picture_rate_is_not_known_is_not_watching():
+    """Frigate sends its picture of each camera at once and each camera's picture rate only every so often (once a
+    minute unless it is set otherwise). Until the first rates have come, nothing says a camera delivers pictures at
+    all: its picture may be the last one of a camera that died an hour ago. It is "unknown", and so is a camera that
+    the rates leave out. It used to count as delivering one picture a second until Frigate said otherwise.
+    """
+    p = People(CAMERAS)
+    unknown = lambda n: ("unknown", CAMERAS[n].area)                              # noqa: E731
+    p.activity = {"yard": view(), "ramp": view(("person", []))}                   # pictures, and no rates yet
+    assert p._watching("yard") is None and p._watching("ramp") is None
+    assert p.detections() == {"yard": unknown("yard"), "ramp": unknown("ramp")}   # the person on the ramp too
+    assert p.sightings() == {}
+    p.stats({"cameras": {"yard": {"camera_fps": 5.0}}})                           # rates that leave the ramp out
+    assert p._watching("yard") is not None and p._watching("ramp") is None
+    assert p.detections() == {"ramp": unknown("ramp")}
+    p.stats({"cameras": {"yard": {"camera_fps": 5.0}, "ramp": {}}})               # listed, with no rate given
+    assert p.detections() == {"ramp": unknown("ramp")}
+    p.stats(rates())
+    assert p.detections() == {"ramp": ("person", CAMERAS["ramp"].area)}
+    p.stats({"cameras": {}})                                                      # a later message forgets them
+    assert p.detections() == {"yard": unknown("yard"), "ramp": unknown("ramp")}
 
 
 def test_rain_rate_from_gauge_totals():
@@ -174,6 +205,7 @@ class _Frigate:
     def __init__(self, broker):
         """Connect and start answering."""
         self.activity: dict | None = {"yard": view(), "ramp": view()}        # None: do not answer
+        self.fps: dict | None = None             # its statistics message, sent with each answer; None: not yet
         self.asked = 0
         self.bus = Bus(broker, f"frigate-{time.time()}", raw=True).start(["frigate/onConnect"])
         self.running = True
@@ -187,6 +219,10 @@ class _Frigate:
                 if topic == "frigate/onConnect":
                     self.asked += 1
                     if self.activity is not None:
+                        # Real Frigate sends its statistics on a timer of its own. Sending them with each answer
+                        # keeps the test's steps quick and changes nothing of what the program is told.
+                        if self.fps is not None:
+                            self.bus.pub("frigate/stats", self.fps)
                         self.bus.pub("frigate/camera_activity", self.activity)
 
     def available(self, state):
@@ -206,7 +242,8 @@ def test_sense_republishes_frigate_and_fails_safe(mqtt_broker, monkeypatch):
     """`dirtlathe sense` against a stand-in Frigate, end to end over a real broker.
 
     In order: until Frigate is known to be up, the whole site counts as unwatched, and whatever an earlier run of
-    the program last said about any camera or zone is withdrawn; a person already in view when the program starts
+    the program last said about any camera or zone is withdrawn; until Frigate has said that the cameras deliver
+    pictures, each camera's area is unknown; a person already in view when the program starts
     is found; moving between zones moves the detection; leaving clears it; a camera that stops
     delivering pictures makes its area unknown; Frigate falling silent or going offline makes the site unwatched
     again; and so does stopping the program, with a retained message.
@@ -254,6 +291,11 @@ def test_sense_republishes_frigate_and_fails_safe(mqtt_broker, monkeypatch):
         assert {m["sensor"] for m in seen if m["kind"] == "clear"} >= every
         assert fr.asked == 0                                  # and is not asked until it has
         fr.available("online")
+        # Frigate answers with its picture of each camera, and has not yet said how many pictures a second each
+        # delivers: neither camera can vouch for its area, whatever the picture shows.
+        blind = {"sense/yard": ("unknown", yard.area), "sense/ramp": ("unknown", ramp.area)}
+        assert current(blind) == blind
+        fr.fps = rates()
         at_gate = {"sense/yard/gate": ("person", yard.zones["gate"])}
         assert current(at_gate) == at_gate                    # in view before the program started
         fr.activity = {"yard": view(("person", ["dock"])), "ramp": view()}
@@ -264,10 +306,10 @@ def test_sense_republishes_frigate_and_fails_safe(mqtt_broker, monkeypatch):
         assert current(on_ramp) == on_ramp
         fr.activity = {"yard": view(), "ramp": view()}
         assert current({}) == {}
-        fr.bus.pub("frigate/stats", {"cameras": {"yard": {"camera_fps": 0.0}, "ramp": {"camera_fps": 5.0}}})
+        fr.fps = rates(yard=0.0)
         yard_blind = {"sense/yard": ("unknown", yard.area)}
         assert current(yard_blind) == yard_blind              # the yard camera has stopped
-        fr.bus.pub("frigate/stats", {"cameras": {"yard": {"camera_fps": 5.0}, "ramp": {"camera_fps": 5.0}}})
+        fr.fps = rates()
         assert current({}) == {}
         fr.activity = None                                    # Frigate stops answering
         assert current(unwatched) == unwatched
@@ -288,6 +330,92 @@ def test_sense_republishes_frigate_and_fails_safe(mqtt_broker, monkeypatch):
         time.sleep(0.2)
         late.stop()
     assert [(m["sensor"], m["kind"], m["radius"]) for m in retained] == [("sense", "unknown", wire.EVERYWHERE)]
+
+
+class _SteppedClock:
+    """The `time` module as `dirtlathe.sensors` sees it, with a time of day that can be set back. Its monotonic clock,
+    and everything else, is the real one: that is what a computer does when its clock is set."""
+
+    def __init__(self):
+        """The right time, to begin with."""
+        self.back = 0.0                          # how far the time of day has been set back, seconds
+
+    def time(self) -> float:
+        """The time of day, as set."""
+        return time.time() - self.back
+
+    def __getattr__(self, name):
+        """Everything else is the real module's."""
+        return getattr(time, name)
+
+
+def test_a_clock_set_back_does_not_hide_a_frozen_frigate(mqtt_broker, monkeypatch):
+    """The site computer's clock is set back an hour (its first word from a time server) at the moment Frigate
+    freezes: connected, "online", and answering nothing. `dirtlathe sense` used to measure Frigate's silence by the time
+    of day, so the silence came out as minus an hour and Frigate's last "nobody here" stood for an hour and six
+    seconds. Now the site is "unknown" within `SILENT_S` (2.5 s) of the last answer, as with a clock that is left
+    alone; the messages carry the time of day as it now is; and the program still ends when it was told to.
+
+    The limits are the real ones, not shortened for the test: they are what is being promised."""
+    from dirtlathe.runtime.controller import LIVE_SENSOR_SILENT_S
+    # A frozen Frigate has to be found out here well before the controller's own limit for a silent sensor, because
+    # this program goes on repeating Frigate's last picture meanwhile and so is never silent itself.
+    assert sensors.SILENT_S + 1.0 <= LIVE_SENSOR_SILENT_S and sensors.POLL_S * 3 < sensors.SILENT_S
+    clock = _SteppedClock()
+    monkeypatch.setattr(sensors, "time", clock)
+    model = load(EXAMPLE)
+    topic = wire.topic("pad_north", None, "detection")
+    fr = _Frigate(mqtt_broker)
+    fr.fps = rates()
+    fr.available("online")
+    listen = Bus(mqtt_broker, f"listen-{time.time()}").start([topic])
+    state: dict = {}                             # the detections in force, by sensor
+    stamps: dict = {}                            # and the time on the message that put each there
+    result: dict = {}
+    t = threading.Thread(target=lambda: result.update(run_sense(model, mqtt_broker, CAMERAS, max_wall_s=14.0)))
+
+    def becomes(want: dict, wait: float) -> bool:
+        """Whether the detections in force come to equal `want` within `wait` seconds (by the monotonic clock)."""
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            for _, m in listen.drain(0.05):
+                if m["kind"] == "clear":
+                    state.pop(m["sensor"], None)
+                else:
+                    state[m["sensor"]] = m["kind"]
+                    stamps[m["sensor"]] = wire.parse_ts(m["timestamp"])
+            if state == want:
+                return True
+        return False
+
+    started = time.monotonic()
+    try:
+        t.start()
+        assert becomes({}, 8.0), state                        # watching, and nobody in view
+        clock.back = 3600.0                                   # the clock is set back an hour ...
+        fr.activity = None                                    # ... and Frigate freezes
+        frozen = time.monotonic()
+        assert becomes({"sense": "unknown"}, sensors.SILENT_S + 1.5), state
+        took = time.monotonic() - frozen
+        print(f"\nFrigate frozen, clock set back an hour: site unknown after {took:.2f} s", flush=True)    # for `-s`
+        # Its last answer came up to a poll before it froze, so "unknown" may come that much sooner than SILENT_S.
+        assert sensors.SILENT_S - sensors.POLL_S - 0.5 <= took <= sensors.SILENT_S + 1.5
+        assert took + 1.0 < LIVE_SENSOR_SILENT_S              # and the controller has it within its own 4 s
+        assert abs(stamps["sense"] - (time.time() - 3600.0)) < 30.0          # stamped with the time of day, as set
+        fr.activity = {"yard": view(), "ramp": view()}        # Frigate answers again: watching again
+        assert becomes({}, 4.0), state
+    finally:
+        t.join(30)
+        listen.stop()
+        fr.close()
+    assert not t.is_alive() and time.monotonic() - started < 14.0 + 6.0       # 14 s by the clock that only runs forward
+    late = Bus(mqtt_broker, f"late-{time.time()}").start([topic])             # remove the retained "not watching"
+    try:
+        late.drain(1.0)
+    finally:
+        late.clear(topic)
+        time.sleep(0.2)
+        late.stop()
 
 
 def test_sense_needs_something_to_sense():

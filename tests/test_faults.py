@@ -20,11 +20,12 @@ from test_blade import order, yard
 from test_bridges import Controller
 from test_safety import FakeRover, _done, _vehicle, free_port, until
 
+from dirtlathe.runtime import bridge as rb
 from dirtlathe.runtime import controller as rc
 from dirtlathe.runtime import machine as rm
 from dirtlathe.runtime.blade import Blade
 from dirtlathe.runtime.bus import Bus
-from dirtlathe.runtime.guard import Beat, Guard
+from dirtlathe.runtime.guard import CREEP_M, STILL_M_S, STOP_PROOF_S, Beat, Guard
 
 
 def machine() -> rm.MachineSim:
@@ -292,6 +293,106 @@ def test_a_stuck_drive_lever_kills_the_engine(rig):
     r.stays_stopped()
 
 
+def test_a_lever_that_does_not_quite_return_kills_the_engine(rig):
+    """The same actuator comes back almost to neutral: told to stop, the machine creeps on at 0.13 m/s (5 in a
+    second) with the autopilot in HOLD. That is under the speed that used to count as moving, so the engine ran on.
+    Now the bridge sees it has not stopped 1.5 s after the stop and drops the engine's relay."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    r.rover.speed, r.rover.stuck = 0.13, True
+    r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=6)
+    assert time.time() - t0 < 3.0 and (400, 0.0, 21196.0) in r.rover.commands
+    r.stopped("vehicleNotStopping")
+    r.ctl.resume()
+    r.stays_stopped()
+
+
+class Busy:
+    """A vehicle that takes its time over every order, as a MAVLink mission upload does: `start` does not return until
+    it is let go (`go`) or the bridge says the wait must end, and calls the bridge's `urgent` all the while."""
+    pose = (60.0, 20.0, 0.0)
+    fix_ok, fix_name, fault, order_error, blocked = True, "rtk-fixed", None, None, None
+
+    def __init__(self):
+        """Nothing started, nothing held."""
+        self.urgent = lambda: False                          # the bridge puts its own here
+        self.go, self.busy = threading.Event(), threading.Event()
+        self.started, self.ended_by_stop, self.closed = 0, 0, False
+
+    def poll(self):
+        """Nothing to read."""
+
+    def start(self, path, order, max_speed_ms):
+        """Take up to 10 s over the order, acting on stops meanwhile."""
+        self.started += 1
+        self.busy.set()
+        end = time.monotonic() + 10.0
+        while not self.go.is_set() and time.monotonic() < end:
+            if self.urgent():
+                self.ended_by_stop += 1
+                return
+            time.sleep(0.01)
+
+    def pause(self, on):
+        """Held or let go: nothing to do."""
+
+    def estop(self):
+        """Nothing to stop."""
+
+    def fraction(self):
+        """No progress."""
+        return 0.0
+
+    def done(self):
+        """Never."""
+        return False
+
+    def close(self):
+        """Note that the bridge let go of it."""
+        self.closed = True
+
+
+def test_a_flood_during_an_upload_is_kept_within_bounds_and_a_stop_still_gets_through(mqtt_broker, monkeypatch, capfd):
+    """While the bridge is handing its vehicle an order it keeps what arrives for later. Someone floods the broker
+    meanwhile: no more than `MAX_LATER` messages are kept (it used to keep every one, for as long as the upload
+    took), the bridge says how many it dropped, the stop that came behind the flood is acted on at once, and the
+    bridge works on afterwards."""
+    monkeypatch.setattr(rb, "MAX_LATER", 50)
+    busy = Busy()
+    ctl = Controller(mqtt_broker, "yard", "dz1")
+    bridge = threading.Thread(target=rb.run_bridge, daemon=True, args=(program(), "dz1", mqtt_broker, busy),
+                              kwargs={"max_wall_s": 60})
+    bridge.start()
+    try:
+        ctl.ready()
+        ctl.send("order", wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", LONG, {}, {}, ts=time.time()))
+        assert busy.busy.wait(10)                                     # the vehicle is being given the order
+        for k in range(300):                                          # a topic the bridge hears and does not use
+            ctl.bus.pub("sim/yard/faults", {"n": k}, qos=1)
+        # Sent behind the flood on the same connection, so it arrives behind it.
+        ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+        assert until(lambda: busy.ended_by_stop == 1, timeout=8)      # the stop ended the wait: it was not queued
+        ctl.wait(lambda s: s["safetyState"] == "stopped" and any(e["code"] == "stop" for e in s["errors"]), timeout=5)
+        said = []                                                     # what the bridge has printed so far
+
+        def dropped() -> bool:
+            """Whether the bridge has said that it dropped 250: 300 came, and 50 were kept."""
+            said.append(capfd.readouterr().err)
+            return "250 message(s) dropped" in "".join(said)
+        assert until(dropped, timeout=5), "".join(said)
+        busy.go.set()                                                 # the next order is taken as usual
+        ctl.ready()
+        ctl.send("order", wire.order("yard", "dz1", 2, "o2", 0, "cut", "cut", LONG, {}, {}, ts=time.time()))
+        assert until(lambda: busy.started == 2, timeout=8)
+        ctl.wait(lambda s: s["orderId"] == "o2" and s["driving"], timeout=8)
+    finally:
+        ctl.close(bridge)
+    assert busy.closed
+
+
 @pytest.mark.parametrize("how", ["disarmed", "held"])
 def test_a_machine_stopped_by_hand_or_by_itself_is_not_sent_off_again(rig, how):
     """Someone disarms it on the transmitter, or the autopilot's own failsafe puts it in HOLD. From HOLD the bridge
@@ -411,6 +512,36 @@ def test_the_guard_judges_movement():
     drive(g, 0.0, 3.0, 1.5, True)                                                 # the autopilot's guess drifts on
     assert all(g.look((75.0 + k / 5, 20.0, 0.0), False, known=False, now=3 + k / 10) is None for k in range(60))
     assert guard().look((float("nan"), 0.0, 0.0), True, now=0.0) == "vehiclePositionInvalid"
+
+
+@pytest.mark.parametrize("creep", [0.02, 0.05, 0.09, 0.105, 0.12, 0.149, 0.15, 0.2, 0.5])
+def test_a_machine_creeping_after_a_stop_is_not_stopping(creep):
+    """Told to stop, a machine slows and then creeps on, as one whose drive lever has not come quite back to neutral.
+    Whatever the speed, it is found out before it has gone far. Between 0.10 and 0.15 m/s it used to be neither
+    standing nor moving, and crept on for ever with the engine running: the time since the stop was never looked at
+    again, and its resting place never taken."""
+    g = Guard(program(), "dz1", strict=True)
+    assert drive(g, 0.0, 3.0, 1.5, True)[0] is None                           # driving at 1.5 m/s for 3 s
+    at = 60.0 + 1.5 * 3.0 / 0.3048                                            # where it is when the stop comes
+    why, t, x = drive(g, 3.0, 120.0, creep, False, at=at)
+    assert why == "vehicleNotStopping"
+    if creep >= STILL_M_S:                                                    # never seen to stand: the hard stop
+        assert t <= 3.0 + STOP_PROOF_S + 0.2                                  # comes as soon as its time is up
+    # Slower than that it is taken to stand, and found out once it has drifted from where it stood. Either way
+    # it has not gone much farther than a machine that stops properly may drift.
+    assert (x - at) * 0.3048 <= max(CREEP_M + 0.2, creep * (STOP_PROOF_S + 0.2))
+
+
+def test_a_machine_that_stops_in_time_is_not_stopped_the_hard_way():
+    """The other side of the same rule: a machine that is down to a crawl 1.4 s after the stop and stands from
+    then on has stopped in time, and one that stands and is then nudged a hand's width stays as it is."""
+    g = Guard(program(), "dz1", strict=True)
+    assert drive(g, 0.0, 3.0, 1.5, True)[0] is None
+    at = 60.0 + 1.5 * 3.0 / 0.3048
+    assert drive(g, 3.0, 0.9, 0.6, False, at=at)[0] is None                   # still slowing after 0.9 s
+    at += 0.6 * 0.9 / 0.3048
+    assert drive(g, 3.9, 30.0, 0.0, False, at=at)[0] is None                  # at rest from then on
+    assert drive(g, 33.9, 5.0, 0.0, False, at=at + 0.3)[0] is None            # 9 cm off: under the creep limit
 
 
 def test_a_straight_line_through_an_exclusion_zone():
