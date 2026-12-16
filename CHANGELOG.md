@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.18] - 2026-12-16
 
 Safety review before the first field test (docs/SAFETY.md has every failure, before and after)
 - **Only a person starts a real machine again.** After any fault, lost link or rule, and when the bridge starts, it
