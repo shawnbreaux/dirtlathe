@@ -248,7 +248,7 @@ def test_parameters_are_taken_and_the_script_runs(field):
     for name in ("FS_GCS_TIMEOUT", "FS_TIMEOUT", "FS_GCS_ENABLE", "FS_ACTION", "DLK_RELAY", "MOT_SAFE_DISARM"):
         f.rover.m.mav.param_request_read_send(f.rover.m.target_system, 1, name.encode(), -1)
     assert until(lambda: f.rover.values.get("MOT_SAFE_DISARM") is not None, timeout=5)
-    want = {"FS_GCS_TIMEOUT": 0.6, "FS_TIMEOUT": 0.4, "FS_GCS_ENABLE": 1.0, "FS_ACTION": 2.0, "DLK_RELAY": 0.0}
+    want = {"FS_GCS_TIMEOUT": 0.5, "FS_TIMEOUT": 0.3, "FS_GCS_ENABLE": 1.0, "FS_ACTION": 2.0, "DLK_RELAY": 0.0}
     assert {k: f.rover.values.get(k) for k in want} == pytest.approx(want, abs=1e-5)
     assert f.rover.relay is True                                   # the engine may run while the bridge does
 
@@ -278,7 +278,7 @@ def test_the_bridge_crashes(field):
     hold, rest, far = f.rover.stops(t0)
     off = next((t for t, on in f.rover.relays if not on and t >= t0), math.nan) - t0
     show("bridge killed", hold, rest, far, f"relay off {off:.2f} s")
-    assert rest < 2.2 and off < 1.3                                 # see docs/SAFETY.md for what 2 s needs
+    assert rest < 2.0 and off < 1.2
     assert any("bridge silent" in s for s in f.rover.said), f.rover.said[-8:]
     f.bridge()
     ctl.wait(lambda s: any(e["code"] == "restartNeeded" for e in s["errors"]), timeout=40)
@@ -294,7 +294,7 @@ def test_the_controller_falls_silent(field):
     t0 = time.time()
     hold, rest, far = f.rover.stops(t0)
     show("controller silent", hold, rest, far)
-    assert rest < 2.2
+    assert rest < 2.0
     ctl.stop_hb.clear()
     threading.Thread(target=ctl._hb, daemon=True).start()
     stays(f)
@@ -309,7 +309,7 @@ def test_gps_faults(field, what, bad, good):
     t0 = time.time()
     hold, rest, far = f.rover.stops(t0)
     show(what, hold, rest, far, f.text("bridge").strip().rsplit("\n", 1)[-1][-70:])
-    assert rest < 2.2 and "vehicleNotStopping" not in f.text("bridge")
+    assert rest < 2.0 and "vehicleNotStopping" not in f.text("bridge")
     f.rover.set(**good)
     stays(f, 12.0)
 
@@ -424,7 +424,7 @@ def test_the_whole_site_with_each_part_killed(tmp_path):
             show(f"site: {what}", hold, rest, far)
             repair()
             stays(f, 10.0)
-            assert hold < within, (what, hold)
+            assert (rest if within <= 2.0 else hold) < within, (what, hold, rest)
             goes()
 
         def person():
@@ -435,7 +435,7 @@ def test_the_whole_site_with_each_part_killed(tmp_path):
         case("broker killed", lambda: f.kill("broker"), start_broker, 2.0)
         case("bridge killed", lambda: f.kill("bridge"), f.bridge, 2.0)
         case("people sensor quiet", lambda: setattr(senses, "quiet", True),
-             lambda: setattr(senses, "quiet", False), 17.0)
+             lambda: setattr(senses, "quiet", False), 6.0)
         assert until(lambda: f.rover.speed() > 0.8, timeout=60)
         t0 = time.time()
         command("estop")

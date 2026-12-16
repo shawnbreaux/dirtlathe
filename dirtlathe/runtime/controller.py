@@ -50,11 +50,14 @@ MAX_CLOCK_SKEW_S = 2.0
 # The longest the controller sleeps between looks. One planning step (`dt`, 15 s of real time) is far too long on a
 # real site: heartbeats, the people rules and the stops all wait for it.
 MAX_SLEEP_S = 0.1
-HEARTBEAT_EVERY_S = 0.2    # machines stop after 2 s without it, real ones after 1 s: four beats may be lost before
-# A people sensor repeats what it sees every 5 s (`dirtlathe sensors`). One silent for three repeats may be hung
+HEARTBEAT_EVERY_S = 0.2    # machines stop after 2 s without it, real ones after 0.8 s: three may be lost before
+# A people sensor repeats what it sees at least every 5 s. One silent for three repeats may be hung
 # while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
 # taken to see a person everywhere until it speaks again.
 SENSOR_SILENT_S = 15.0
+# With real machines that is too long: at 3 mph a machine covers 20 m in it. `dirtlathe sense` repeats everything every
+# second, so here one that misses three repeats is not trusted.
+LIVE_SENSOR_SILENT_S = 4.0
 STOP_REPEAT_S = 1.0        # a rule's stop is sent again this often while the rule holds (real sites)
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 
@@ -96,6 +99,7 @@ class Controller(Sim):
         super().__init__(model, base_dir, events=Events.none(), log=log, max_minutes=max_minutes, dt=dt,
                          start_epoch=clock.epoch)
         self.bus, self.clock, self.live = bus, clock, live
+        self.sensor_silent_s = LIVE_SENSOR_SILENT_S if live else SENSOR_SILENT_S
         self.stops_sent = -1.0e9                  # when a live site's rule stops were last sent (monotonic)
         self.blind = False                        # it has been said that no people sensor reports
         self.record = open(record, "w", encoding="utf-8") if record else None  # noqa: SIM115
@@ -466,7 +470,8 @@ class Controller(Sim):
         A detection with a radius means "somewhere within this circle", so the distance counts from the edge of
         the circle nearest the machine: the cautious reading.
 
-        A people sensor silent for 15 s counts as seeing a person everywhere (distance 0) until it reports again.
+        A people sensor silent for 15 s (4 s on a site of real machines) counts as seeing a person everywhere
+        (distance 0) until it reports again.
         """
         now = time.monotonic()
         if self.live and not self.sensor_seen:
@@ -478,9 +483,9 @@ class Controller(Sim):
                          "Start `dirtlathe sense`, or take the rule out of the program if people are kept away "
                          "otherwise")
             return 0.0
-        silent = {n for n, seen in self.sensor_seen.items() if now - seen > SENSOR_SILENT_S}
+        silent = {n for n, seen in self.sensor_seen.items() if now - seen > self.sensor_silent_s}
         for sensor in silent - self.silent:
-            self.log(f"people sensor {sensor}: silent for {SENSOR_SILENT_S:.0f} s, treated as seeing a person "
+            self.log(f"people sensor {sensor}: silent for {self.sensor_silent_s:.0f} s, treated as seeing a person "
                      "everywhere")
         self.silent |= silent
         if silent:

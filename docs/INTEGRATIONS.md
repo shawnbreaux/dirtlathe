@@ -51,7 +51,7 @@ All three vehicle bridges (MAVLink, VDA 5050, OPERA) share one loop (`dirtlathe/
 heartbeat and GNSS rules are therefore the same as for the simulated machines.
 
 - **Orders.** An order becomes the path the simulated machine drives: through the work window, then the haul.
-- **Stopping.** `stop`, a site stop, 1 s without a safety heartbeat, or a poor fix pause the vehicle.
+- **Stopping.** `stop`, a site stop, 0.8 s without a safety heartbeat, or a poor fix pause the vehicle.
 - **Starting again.** Whatever stopped a real machine, and the bridge's own start, keeps it stopped (`restartNeeded`,
   with the cause) until a person's `dirtlathe resume`. A rule that clears does not count. After losing the controller
   the machine also drops its order. With `--sim-world` it goes on by itself.
@@ -90,7 +90,7 @@ If that happens during an order, the machine stays stopped after it is handed ba
 **`--kill-relay N`** makes the engine part of the e-stop. The autopilot relay N (0 is ArduPilot's RELAY1) is
 switched on at the first cycle and must be acknowledged; an e-stop switches it off, sent again until
 acknowledged, and so does a normal exit. The bridge does not start unless the autopilot runs
-`kill_watchdog.lua`, which drops the relay when the bridge falls silent for 1 s. Wiring and setup
+`kill_watchdog.lua`, which drops the relay when the bridge falls silent for 0.8 s. Wiring and setup
 are in docs/FIELD.md, "The engine kill".
 
 Measured on ArduPilot Rover SITL (skid steer), in
@@ -111,8 +111,8 @@ vehicle. `--no-vehicle-setup` leaves the vehicle as it is.
   stockpiles, grown by 10 m for turning room. Each exclusion zone, grown by its buffer, is uploaded as an
   exclusion fence. The vehicle holds at a breach (`FENCE_ACTION` 2) and plans its routes around the fences
   (`OA_TYPE` 2). A breach is reported as `vehicleFenceBreach`.
-- **Failsafe.** The bridge sends a ground-station heartbeat five times a second. Without it for 1 s the vehicle
-  holds (`FS_GCS_ENABLE`, `FS_ACTION` 2; Rover adds `FS_GCS_TIMEOUT`, 0.6, and `FS_TIMEOUT`, 0.4). The failsafe watches the bridge (`MAV_GCS_SYSID` 254),
+- **Failsafe.** The bridge sends a ground-station heartbeat five times a second. Without it for 0.8 s the vehicle
+  holds (`FS_GCS_ENABLE`, `FS_ACTION` 2; Rover adds `FS_GCS_TIMEOUT`, 0.5, and `FS_TIMEOUT`, 0.3). The failsafe watches the bridge (`MAV_GCS_SYSID` 254),
   not an operator's laptop on the same link.
 - **Neutral when disarmed.** `MOT_SAFE_DISARM` 0: the drive outputs keep their trim pulse while disarmed. With
   1 they go silent, and a servo controller that loses its pulse (a Pololu Jrk, for one) leaves its actuator
@@ -125,8 +125,8 @@ line crosses an exclusion zone:
 - **Fences:** the rover went around the zone and came no closer than 12.3 ft to its buffered edge. Without the
   setup it drove straight through the zone.
 - **Failsafe:** with the bridge killed outright (SIGKILL), the rover was in HOLD 4.3 s later and moved 0.06 ft
-  after that. That was with the earlier setting (3 s, and Rover's own 1.5 s on top). With the present one, 1 s in all, it
-  is in HOLD after 0.9 s and at rest after 1.8 s from 3 mph (Rover 4.7.3; more in [SAFETY.md](SAFETY.md)).
+  after that. That was with the earlier setting (3 s, and Rover's own 1.5 s on top). With the present one, 0.8 s in all, it
+  is in HOLD after 0.8 s and at rest after 1.7 s from 3 mph (Rover 4.7.3; more in [SAFETY.md](SAFETY.md)).
 
 ### VDA 5050 3.0
 
@@ -312,10 +312,10 @@ and each zone drawn in its picture, on the site as a circle, in site units:
   circle `unknown`. If Frigate goes silent for 6 s or reports itself offline, or `dirtlathe sense` stops for any
   reason, the whole site is `unknown` (a retained last will). A rule such as
   `when proximity(person, machine) < 50 ft do stop all` then holds the machines until the cameras watch again.
-- Everything is stated again every 5 s and after every reconnect, the `clear` of each camera and zone included.
+- Everything is stated again every second and after every reconnect, the `clear` of each camera and zone included.
   A controller that missed a message, or a detection left over from a run that died while someone was in view,
   is put right within seconds.
-- A sensor the controller has not heard from for 15 s counts as seeing a person everywhere until it reports
+- A sensor the controller has not heard from for 4 s (15 s on a simulated site) counts as seeing a person everywhere until it reports
   again, so a `dirtlathe sense` that hangs with its broker connection still up (its last will never sent) cannot
   leave its last `clear` standing.
 - Frigate reports a camera's frame rate in its stats message, every 60 s by default. Set `mqtt: stats_interval: 15`

@@ -32,8 +32,8 @@ of this software: the button on the machine and the RC kill.
 | RC kill | Its own receiver and relay | Nothing else |
 | `dirtlathe estop`, the console | Broker → bridge → HOLD, forced disarm, kill relay off; repeated until confirmed | Broker, bridge, autopilot |
 | `stop`, a rule, `dirtlathe delay` | Broker → bridge → HOLD, five times a second until confirmed | The same |
-| Controller silent | Bridge, 1 s after the last heartbeat | Bridge, autopilot |
-| Bridge silent | Autopilot failsafe → HOLD, and `kill_watchdog.lua` → relay off, both 1 s after its last heartbeat | Autopilot |
+| Controller silent | Bridge, 0.8 s after the last heartbeat | Bridge, autopilot |
+| Bridge silent | Autopilot failsafe → HOLD, and `kill_watchdog.lua` → relay off, both 0.8 s after its last heartbeat | Autopilot |
 | Autopilot dead | Its relay output goes low → relay drops | The wiring |
 | Told to stop and still moving | Bridge, 1.5 s after the stop → e-stop and relay off | Good position, bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
@@ -51,10 +51,10 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | Speed limit after a stop and resume | **Forgotten**: the machine drove at ArduPilot's default speed | Given again while it drives; the default is the machine's `max_speed`; a third faster than that → stopped |
 | The machine lost or dropped its order, and the message saying so was lost | The controller waited for ever | Given up after 10 s, and planned again |
 | Position stops coming | **Not handled**: the last one stood for ever | Older than 1 s → stopped (`mavlink.fault`) |
-| Controller or broker lost | Stopping *began* at 2 s; **went on by itself** when the link came back | Begins at 1 s; the order is dropped; a resume is needed |
+| Controller or broker lost | Stopping *began* at 2 s; **went on by itself** when the link came back | Begins at 0.8 s; the order is dropped; a resume is needed |
 | Heartbeats held up on the radio, then delivered | Counted as fresh | Over half a second late does not count (`guard.Beat`) |
 | The computer's clock is set back | **The heartbeat timeout stopped working** for as long as the step | Timeouts use a clock that cannot be set |
-| Bridge crashes | HOLD after 4.5 s (3 s, plus a second timeout nobody had counted), engine at 3 s | Both 1 s |
+| Bridge crashes | HOLD after 4.5 s (3 s, plus a second timeout nobody had counted), engine at 3 s | Both 0.8 s |
 | Bridge restarts | **Ready to drive at once**; the old mission went on during the set-up | HOLD is the first command; a resume is needed |
 | E-stop or stop during a mission upload | **Waited up to 10 s** | Acted on at once, and the upload is given up |
 | A HOLD command is lost | Sent again after 1 s | After 0.2 s |
@@ -83,32 +83,33 @@ the simulator's own position (`tests/test_sitl_faults.py`):
 | Fault | HOLD after | At rest after | Distance |
 |---|---|---|---|
 | A stop is ordered | 0.0 s | 1.0 s | 0.5 m |
-| `dirtlathe estop` (the command, started from nothing) | 0.2 s | 0.8 s | 0.5 m |
+| `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m |
-| GPS lost | 0.5 s | 1.4 s | 1.2 m |
-| GPS jumps 11 m | 0.5 s | 1.3 s | 1.2 m |
-| Controller killed | 1.0 s | 2.0 s | 1.9 m |
-| Broker killed | 0.9 s | 1.8 s | 1.7 m |
-| Bridge killed (autopilot and watchdog script alone) | 0.9 s | 1.8 s | 1.7 m |
+| GPS lost | 0.5 s | 1.4 s | 1.1 m |
+| GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m |
+| Controller killed | 0.7 s | 1.6 s | 1.4 m |
+| Broker killed | 0.7 s | 1.5 s | 1.5 m |
+| Bridge killed (autopilot and watchdog script alone) | 0.8 s | 1.7 s | 1.6 m |
 | Levers stuck, stop ordered | | engine relay off after 1.6 s | |
-| People sensor goes quiet | 15.1 s | 16.0 s | 13 m |
+| People sensor freezes | 3.7 s | 4.7 s | 5.4 m |
 
-So a lost link only just meets 2 s at 3 mph, with the simulator's brakes. **A real machine may take longer**: its
-actuators have to bring the levers back. Measure it (the checklist says how), start at 1 mph, and lower `max_speed` if
+So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
+its actuators have to bring the levers back. Measure it (the checklist says how), start at 1 mph, and lower `max_speed` if
 it does not make it.
 
 What the simulator showed that the stand-in had not, all fixed: the speed limit was forgotten after every stop and
 resume, and the machine then drove at ArduPilot's default; a lost link took 2.5 s to come to rest, so the limits are
-now 1 s and not 1.5; a lost GPS cut the engine for nothing; the machine said `ok` half a minute before the autopilot
+now 0.8 s and not 1.5; a lost GPS cut the engine for nothing; the machine said `ok` half a minute before the autopilot
 trusted its position; and after the broker had died the controller could wait for ever for an order the machine had
 dropped.
 
 ## Still open
 
-1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.6, `FS_TIMEOUT` 0.4) are below the ranges
+1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.5, `FS_TIMEOUT` 0.3) are below the ranges
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
-2. **No sensing of people on the machine**, and a people sensor that dies is noticed only after 15 s (13 m at 3 mph).
+2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (5 m at 3 mph). One that
+   crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
    set up, and by the person with the RC kill. Nothing on the machine sees anybody.
 3. **A slow position drift** is not seen: an RTK fix on a wrong solution, a base station that was moved, or a wrong

@@ -11,8 +11,8 @@ Safety review before the first field test (docs/SAFETY.md has every failure, bef
   controller, then resume.
 - A rule that clears no longer lifts an e-stop's latch or a person's stop.
 - `dirtlathe run --real-time` slept 15 s between heartbeats and looks at its rules; now a quarter of a second at most.
-- A crashed bridge's vehicle holds after 1 s, engine kill included. It took 4.5 s: Rover adds `FS_TIMEOUT` to
-  `FS_GCS_TIMEOUT`. **Copy `kill_watchdog.lua` to the autopilot again.**
+- A crashed bridge's vehicle holds after 0.8 s, engine kill included, and so does one whose controller or broker dies.
+  It took 4.5 s: Rover adds `FS_TIMEOUT` to `FS_GCS_TIMEOUT`. **Copy `kill_watchdog.lua` to the autopilot again.**
 - New checks in the bridge (`runtime/guard.py`): the work area and exclusion zones, in orders and all the time;
   order numbers, age and speed; positions that jump, stop or disagree; a machine that does not move, leaves its path,
   or does not stop when told, which cuts the engine.
@@ -21,7 +21,8 @@ Safety review before the first field test (docs/SAFETY.md has every failure, bef
 - Stops are acted on during a mission upload; a lost HOLD is sent again after 0.2 s; the blade no longer rises by
   itself when the machine stops; timeouts no longer depend on the time of day.
 - `dirtlathe estop` works on a program that no longer checks, and fails loudly when the broker did not get it.
-- A site with a rule about people and no people sensor is stopped, and says so.
+- A site with a rule about people and no people sensor is stopped, and says so. A people sensor that freezes is
+  noticed after 4 s with real machines (was 15); `dirtlathe sense` repeats everything every second (was 5).
 - **The speed limit holds after a stop.** ArduPilot forgets a mission's limit on every return to AUTO and then drives at
   `WP_SPEED`. That is now set to the machine's `max_speed`, the order's limit is given again while it drives, and a
   machine that is too fast is stopped.
