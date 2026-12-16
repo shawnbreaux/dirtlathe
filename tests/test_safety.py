@@ -357,6 +357,10 @@ def test_mavlink_bridge_against_fake_ardupilot(mqtt_broker):
         rover.mode = 0                                                           # MANUAL, armed
         manual = ctl.wait(lambda s: any(e["code"] == "vehicleManualMode" for e in s["errors"]), timeout=10)
         assert manual["safetyState"] == "stopped" and not manual["driving"]
+        # A reminder of the speed limit may have crossed the takeover on the way (MANUAL takes no notice of it). No
+        # mode and no arming command may, and once the bridge knows, nothing at all.
+        assert [c for c in rover.commands[n_cmds:] if c[0] != 178] == []
+        n_cmds = len(rover.commands)
         time.sleep(1.5)
         assert rover.mode == 0 and rover.modes[n_modes:] == [] and rover.commands[n_cmds:] == []
         rover.mode = 4                                       # handed back in HOLD: it stays stopped, not in AUTO
