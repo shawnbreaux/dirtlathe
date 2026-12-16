@@ -1,0 +1,7 @@
+# Settings for Gemini Code Assist, which reviews pull requests on this repo.
+# Every option not set here keeps Google's default.
+
+code_review:
+  # Lowest severity Gemini will comment on: LOW, MEDIUM (the default), HIGH or CRITICAL.
+  # LOW makes the review stricter, so it also points out minor problems.
+  comment_severity_threshold: LOW
