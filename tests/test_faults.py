@@ -655,3 +655,15 @@ def test_an_order_the_machine_does_not_have_is_not_waited_for(monkeypatch):
     monkeypatch.setattr(rc.time, "monotonic", lambda: now + 16)
     report(n)
     assert n not in c.inflight and c.abandoned == 1
+
+
+def test_a_frozen_people_sensor_is_noticed_in_seconds_on_a_real_site():
+    """A sensor that hangs with its connection still up says nothing, and its last word was "nobody". With real
+    machines that word stands for four seconds; `dirtlathe sense` says it again every second."""
+    from dirtlathe.sensors import REPEAT_S
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=lambda x: None, live=True)
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam", 1, "clear", 0, 0))
+    c.sensor_seen["cam"] -= 3 * REPEAT_S
+    assert not c.apply_rules()["stop"]                            # two repeats lost are no reason to stop
+    c.sensor_seen["cam"] -= 1.5
+    assert c.proximity("person", "machine") == 0.0 and c.apply_rules()["stop"]

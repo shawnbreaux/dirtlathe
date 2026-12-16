@@ -49,7 +49,7 @@ POLL_S = 1.5
 # ... and after this long without an answer the cameras count as not watching.
 SILENT_S = 6.0
 # Detections are repeated this often, so a controller that starts late learns of them.
-REPEAT_S = 5.0
+REPEAT_S = 1.0
 TAG_REPEAT_S = 1.0           # a person located by a phone or tracker is reported again this often
 # A camera delivering fewer pictures per second than this has stopped (Frigate's own threshold for "unusable").
 MIN_FPS = 0.1

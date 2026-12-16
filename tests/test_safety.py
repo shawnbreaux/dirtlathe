@@ -474,7 +474,7 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
                 v.poll()
                 time.sleep(0.05)
             beats = [t for sysid, t in rover.gcs_beats if sysid == 254]
-            assert len(beats) >= 10 and np.diff(beats).max() < 0.8        # the failsafe allows 1 s of silence
+            assert len(beats) >= 10 and np.diff(beats).max() < 0.5        # the failsafe allows 0.8 s of silence
             assert v.fault is None
             rover.breach = True
             end = time.time() + 2

@@ -13,14 +13,14 @@ is done when the last waypoint is reached.
 
 Safety mapping:
 
-* `stop`, site stop, or no safety heartbeat for 1 s → HOLD, sent again until the vehicle shows it; a person's
+* `stop`, site stop, or no safety heartbeat for 0.8 s → HOLD, sent again until the vehicle shows it; a person's
   `resume` → AUTO;
 * e-stop → HOLD and a forced disarm, repeated until the vehicle's heartbeat shows it disarmed (one MAVLink
   command can be lost on a radio link), and the engine's kill relay dropped if there is one (`--kill-relay`),
   repeated until the vehicle acknowledges it; the vehicle needs re-arming by a person;
 * with a kill relay, the engine also stops when this bridge stops (the relay is dropped on the way out) and when
   it falls silent without stopping (crashed, killed, the companion computer off): the autopilot's own watchdog
-  script, `kill_watchdog.lua`, drops the relay 1 s without the bridge's heartbeat;
+  script, `kill_watchdog.lua`, drops the relay 0.8 s without the bridge's heartbeat;
 * GNSS fix below `min_fix` (6 = RTK fixed), no fix report for 1 s, or an RTK receiver that puts its own
   error above 15 cm → HOLD, `safetyState` degraded; a position that stops, jumps or disagrees with the receiver's
   → HOLD, stopped;
@@ -78,7 +78,7 @@ FIX_FRESH_S = 1.0                     # a fix type not reported again within thi
 POSITION_FRESH_S = 1.0                # nor is a position (GLOBAL_POSITION_INT comes at 10 Hz)
 MAX_H_ACC_M = 0.15                    # an RTK receiver that puts its own error above this is not working as one
 DISAGREE_M = 2.0                      # the receiver's position and the autopilot's estimate may differ by this much
-BEAT_S = 0.2                          # how often this bridge sends its heartbeat: four may be lost before the failsafe
+BEAT_S = 0.2                          # how often this bridge sends its heartbeat: three may be lost before the failsafe
 HOLD_RESEND_S = 0.2                   # a hold is sent again this often until the vehicle's heartbeat shows it
 # EKF_STATUS_REPORT flags: the autopilot knows where it is on the Earth; it only supposes that it stands still; it finds
 # that the receiver has jumped.
@@ -112,8 +112,8 @@ VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
     # Rover adds the two: it holds FS_GCS_TIMEOUT + FS_TIMEOUT seconds after the last heartbeat (`gcs_failsafe_check`
     # and `failsafe_trigger` in its source). With FS_TIMEOUT left at its 1.5 s, "3" meant four and a half.
     # Coming to rest takes a second more.
-    (("FS_GCS_TIMEOUT",), 0.6, "seconds without this bridge's heartbeat before the failsafe begins"),
-    (("FS_TIMEOUT",), 0.4, "and the seconds it must last before the vehicle holds"),
+    (("FS_GCS_TIMEOUT",), 0.5, "seconds without this bridge's heartbeat before the failsafe begins"),
+    (("FS_TIMEOUT",), 0.3, "and the seconds it must last before the vehicle holds"),
     (("FS_EKF_ACTION",), 1, "hold when the position estimate fails"),
     (("MAV_GCS_SYSID", "SYSID_MYGCS"), GCS_SYSTEM, "the failsafe watches this bridge, not an operator's laptop"),
     # Disarmed, the drive outputs keep sending their trim (neutral) pulse. With 1 they would go silent, and a
@@ -646,7 +646,7 @@ class Vehicle:
         """Make the vehicle protect itself, and say what was changed.
 
         * Its ground-station failsafe is switched on and pointed at this bridge: without the bridge's heartbeat
-          for a second (bridge crashed, radio lost), the vehicle holds.
+          for 0.8 s (bridge crashed, radio lost), the vehicle holds.
         * `fences` are uploaded and switched on: the vehicle holds if it leaves the working area or enters an
           exclusion zone, and plans its routes around them, whatever mission it is given.
 
