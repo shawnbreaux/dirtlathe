@@ -111,7 +111,8 @@ reports the site unknown 2.5 s after Frigate's last answer (2.6 s measured again
 `tests/test_sensors.py`), and from there the path is the same as "a person comes near", about 0.4 s to HOLD.
 
 A machine that creeps after a stop was tried on the stand-in vehicle only (0.13 m/s with the autopilot in HOLD: relay
-off within 3 s, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
+off within 3 s on a quiet computer, within 5 s on CI runners, where position noise sometimes reads the crawl as
+standing and the 0.5 m creep limit trips instead, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
 
 So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
 its actuators have to bring the levers back. Measure it (the checklist says how), start at 1 mph, and lower `max_speed` if

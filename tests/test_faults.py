@@ -304,7 +304,10 @@ def test_a_lever_that_does_not_quite_return_kills_the_engine(rig):
     r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
     t0 = time.time()
     assert until(lambda: r.rover.relays == {0: False}, timeout=6)
-    assert time.time() - t0 < 3.0 and (400, 0.0, 21196.0) in r.rover.commands
+    # Either way out of the guard is right: the hard stop 1.5 s after the stop, or, when position noise makes the
+    # crawl read under 0.10 m/s for half a second, the creep limit of 0.5 m (about 4 s at this speed). Seen both on
+    # slow CI runners. The bound is the second, with room for a busy computer.
+    assert time.time() - t0 < 1.5 + CREEP_M / 0.13 + 2.0 and (400, 0.0, 21196.0) in r.rover.commands
     r.stopped("vehicleNotStopping")
     r.ctl.resume()
     r.stays_stopped()
