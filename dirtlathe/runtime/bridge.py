@@ -120,7 +120,7 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
     An adapter may also have: `urgent`, a function it calls while it waits for its vehicle, which handles stops that
     arrive meanwhile and returns True when it should give up waiting; `measured_motion` (its position comes many
     times a second, so the machine's movement is judged); `plans_around` (the vehicle finds its own way round
-    exclusion zones); `armed` (it can drive).
+    exclusion zones); `armed` (it can drive); `position_known` (its position is measured, not guessed).
     """
     if name not in model.machines:
         adapter.close()
@@ -148,7 +148,9 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 return
             fault = adapter.fault
             seen = guard.look(adapter.pose, driving, fault == "vehicleManualMode", getattr(adapter, "armed", True),
-                              adapter.fix_ok)
+                              adapter.fix_ok, getattr(adapter, "position_known", True))
+            if seen == "vehicleNotMoving" and not getattr(adapter, "in_auto", True):
+                seen = "vehicleRefusesToStart"       # it was never under way: the autopilot's own words say why
             if seen == NOT_STOPPING and not escalated:
                 escalated = True
                 print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,

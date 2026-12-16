@@ -192,14 +192,16 @@ def test_nothing_moves_until_a_person_says_so(rig):
 
 
 @pytest.mark.parametrize("fault, code", [("gps_on", "gnssQuality"), ("pos_on", "vehiclePositionStale"),
-                                         ("h_acc", "gnssQuality"), ("shift", "vehiclePosition")])
+                                         ("h_acc", "gnssQuality"), ("shift", "vehiclePosition"),
+                                         ("ekf", "vehiclePositionUncertain")])
 def test_bad_positions_stop_the_machine(rig, fault, code):
     """The fix stops coming; the position stops coming; the receiver's own error grows to a metre; the autopilot's
-    position jumps ten metres. Each stops the machine within two seconds, and it stays stopped once all is well."""
+    position jumps ten metres; the autopilot says the receiver is glitching. Each stops the machine within two
+    seconds, and it stays stopped once all is well."""
     r = rig()
     r.ctl.ready()
     r.order()
-    bad = {"gps_on": False, "pos_on": False, "h_acc": 1000, "shift": (10 / 110_900, 0.0)}[fault]
+    bad = {"gps_on": False, "pos_on": False, "h_acc": 1000, "shift": (10 / 110_900, 0.0), "ekf": 831 | 32768}[fault]
     good = getattr(r.rover, fault)
     t0 = time.time()
     setattr(r.rover, fault, bad)
@@ -405,6 +407,9 @@ def test_the_guard_judges_movement():
     g = guard()
     for k in range(50):                                                           # towed away, engine off
         assert g.look((60.0 + k / 10, 20.0, 0.0), False, powered=False, now=k / 10) is None
+    g = guard()                                                                   # its receiver dies as it stops:
+    drive(g, 0.0, 3.0, 1.5, True)                                                 # the autopilot's guess drifts on
+    assert all(g.look((75.0 + k / 5, 20.0, 0.0), False, known=False, now=3 + k / 10) is None for k in range(60))
     assert guard().look((float("nan"), 0.0, 0.0), True, now=0.0) == "vehiclePositionInvalid"
 
 
@@ -600,3 +605,53 @@ def test_a_long_run_does_not_grow():
         assert tracemalloc.get_traced_memory()[0] - first < 20_000
     finally:
         tracemalloc.stop()
+
+
+def test_the_speed_limit_survives_a_stop(rig):
+    """ArduPilot forgets a mission's speed limit when it goes back to AUTO after a hold and drives at its default. So
+    the default is the machine's own limit, and the order's is given again while it drives."""
+    r = rig()
+    r.ctl.ready()
+    r.order(maxSpeed=0.9)
+    assert r.rover.params["WP_SPEED"] == pytest.approx(4 * 0.44704, abs=0.01)
+    r.ctl.send("instantAction", act("stop"))
+    assert until(lambda: r.rover.mode == 4)
+    n = len(r.rover.commands)
+    r.ctl.ready()
+    assert until(lambda: any(c[0] == 178 and c[2] == pytest.approx(0.9) for c in r.rover.commands[n:]), timeout=5)
+
+
+def test_a_machine_that_drives_too_fast_is_stopped():
+    """Whatever the reason: a third faster than its max_speed (and a little) is a fault. At its limit it is not."""
+    top = 4 * 0.44704
+    assert drive(Guard(program(), "dz1", strict=True), 0.0, 8.0, top, True)[0] is None
+    assert drive(Guard(program(), "dz1", strict=True), 0.0, 8.0, 2 * top, True)[0] == "vehicleTooFast"
+
+
+def test_an_order_the_machine_does_not_have_is_not_waited_for(monkeypatch):
+    """The machine dropped its order while the broker was down, and the message that said so was lost. It reports
+    itself idle; after ten seconds the controller gives the pass up, and can order it again."""
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(0, 60, 1796108400.0), log=lambda x: None)
+
+    def report(n: str, oid: str | None = None) -> None:
+        """A state message from a machine."""
+        c.handle(f"dirtlathe/v0/s/{n}/state", wire.state("s", n, 1, oid, 0, 0, 0, False, 0, ts=1796108400.0))
+    for n in c.machines:
+        c.handle(f"dirtlathe/v0/s/{n}/connection", {"machine": n, "connectionState": "online"})
+        report(n)
+    c.handle("dirtlathe/v0/s/terrain", wire.terrain("s", "p", 1, (c.x0, c.y0), c.cell, (c.ny, c.nx),
+                                               data=wire.encode_heights(c.z), ts=1796108400.0))
+    c.t = 0.1
+    c.step()
+    n = next(iter(c.inflight))
+    now = time.monotonic()
+    report(n)                                                     # it has not got the order yet: that is normal
+    monkeypatch.setattr(rc.time, "monotonic", lambda: now + 5)
+    report(n, c.order_of[n])                                      # it has
+    report(n)                                                     # and has dropped it
+    monkeypatch.setattr(rc.time, "monotonic", lambda: now + 14)
+    report(n)
+    assert n in c.inflight                                        # not yet
+    monkeypatch.setattr(rc.time, "monotonic", lambda: now + 16)
+    report(n)
+    assert n not in c.inflight and c.abandoned == 1

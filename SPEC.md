@@ -178,7 +178,7 @@ Conventions:
 - **Protective stops.** A machine halted by its own protective device reports `safetyState: stopped` with a warning-level error (`vehicleObstacle`), keeps its order, and carries on when the device releases it.
 - **Done means done.** A machine reports `progress: 1.0` for an order only once the work has really been done, and stamps that state with the time it finished. The controller matches each survey's timestamp against these, so a survey taken before a pass finished never counts that pass twice.
 - Timestamps are ISO 8601 UTC with optional milliseconds (`2026-12-01T07:00:00.250Z`).
-- **Fail-safe heartbeat:** a machine that hears no `safety` heartbeat for 2 s stops on its own and reports `safetyState: "stopped"`. A real machine should be standing still by then, so it begins sooner (the reference bridges at 1.5 s).
+- **Fail-safe heartbeat:** a machine that hears no `safety` heartbeat for 2 s stops on its own and reports `safetyState: "stopped"`. A real machine should be standing still by then, so it begins sooner (the reference bridges at 1 s, and the reference controller beats five times a second).
 - **Only a person restarts a real machine.** After a fault, a lost link, a rule's stop or a restart of its adapter it reports `stopped` with `restartNeeded` (the cause in `text`) until a `resume` without `auto`, stamped within 10 s of its own clock.
 - **What cannot be understood is a stop:** an `estop` message that does not say `pressed: false`, and an unknown `safety` command or `instantAction`, stop the machine.
 - Every message carries `version`, `headerId` (increasing per sender) and a UTC `timestamp`.

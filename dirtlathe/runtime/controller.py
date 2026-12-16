@@ -42,14 +42,15 @@ from .bus import Bus, Clock, tolerant
 # A machine not heard from for this long gets no new orders.
 STATE_TIMEOUT_S = 3.0
 ORDER_RETRY_MIN = 1.0     # after a machine reports it cannot run an order, before it is given another
+ORDER_GONE_S = 10.0       # a machine that says for this long that it does not have its order has lost or dropped it
 HELD_PASS_MIN = 30.0      # a pass whose machine has not been in a safe, working state for this long is withdrawn
 # How far a machine's or probe's clock may differ from the controller's. Surveys and finished passes are put in
 # order by their timestamps, so a clock that is off makes the plan count a pass twice or not at all.
 MAX_CLOCK_SKEW_S = 2.0
 # The longest the controller sleeps between looks. One planning step (`dt`, 15 s of real time) is far too long on a
 # real site: heartbeats, the people rules and the stops all wait for it.
-MAX_SLEEP_S = 0.25
-HEARTBEAT_EVERY_S = 0.5    # machines stop after 2 s without it: three beats may be lost before they do
+MAX_SLEEP_S = 0.1
+HEARTBEAT_EVERY_S = 0.2    # machines stop after 2 s without it, real ones after 1 s: four beats may be lost before
 # A people sensor repeats what it sees every 5 s (`dirtlathe sensors`). One silent for three repeats may be hung
 # while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
 # taken to see a person everywhere until it speaks again.
@@ -80,6 +81,7 @@ class Controller(Sim):
         progress      how far through it, 0 to 1
         ts            site time of its newest state message, minutes
         finished      site time at which it reported its pass complete
+        without       since when (monotonic) it has reported not having the order it was sent
         unsafe_since  site time since which it has not been "ok"
         retry_at      no new order before this site time
         skew          seconds its clock differs from the controller's (real sites only)
@@ -143,6 +145,7 @@ class Controller(Sim):
         super()._issue(m, name, op, w, parts, speed, dist, limits, deposit_msg, target, path)
         m.busy_until = math.inf                     # lands when the machine says so
         self.order_of[m.name] = self.order_id(name)
+        self.mstate[m.name]["without"] = None
 
     # -- incoming -------------------------------------------------------------------------
     def handle(self, topic: str, msg: dict) -> None:
@@ -187,6 +190,14 @@ class Controller(Sim):
             elif mine and msg.get("progress", 0) >= 1:
                 self.machines[n].busy_until = self.t
                 s["finished"] = ts
+            elif mine or n not in self.inflight or self.machines[n].busy_until <= self.t:
+                s["without"] = None
+            elif s.get("without") is None:
+                s["without"] = time.monotonic()
+            elif time.monotonic() - s["without"] > ORDER_GONE_S:
+                # The order never reached it, or it dropped the order and the message that said so was lost (the broker
+                # was down, say). Without this the pass would be waited for for ever.
+                self.abandon(n, "the machine does not have it")
         elif kind == "connection" and msg.get("machine") in self.mstate:
             n = msg["machine"]
             self.mstate[n]["conn"] = msg["connectionState"]
@@ -709,7 +720,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             ctl.t = clock.minutes()
             done = ctl.step()
             now = time.monotonic()                   # not the time of day, which can be set back
-            if now - last_hb >= HEARTBEAT_EVERY_S:   # spec: a safety heartbeat at least twice a second
+            if now - last_hb >= HEARTBEAT_EVERY_S:   # spec: at least twice a second
                 last_hb, hb_seq = now, hb_seq + 1
                 bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts()))
             if now - last_status >= 1.0 or done:

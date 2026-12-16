@@ -124,9 +124,12 @@ the relay when the bridge falls silent:
    in the repository, `dirtlathe/kill_watchdog.lua`) to `APM/scripts/` on the autopilot's SD card.
 2. Set `SCR_ENABLE` to 1 and restart the autopilot.
 
+Restart it once more after the bridge has been started for the first time: the bridge switches on route planning round
+the fences (`OA_TYPE`), and ArduPilot will not arm until it has restarted with that. The bridge says so.
+
 The bridge checks for it: with `--kill-relay` it refuses to start unless the script is running, and it tells the
 script which relay to watch (the script's `DLK_RELAY` parameter). The script drops the relay once the bridge has
-been silent for `FS_GCS_TIMEOUT` and `FS_TIMEOUT` together (dirtlathe sets 1 and 0.5 s), and never later than 1.5 s
+been silent for `FS_GCS_TIMEOUT` and `FS_TIMEOUT` together (dirtlathe sets 0.6 and 0.4 s), and never later than 1 s
 whatever they are. It never switches the relay on. **Copy the script again after updating dirtlathe**: an older copy
 waits longer.
 
@@ -134,7 +137,7 @@ Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, a
 
 - on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it);
 - when the bridge stops, on Ctrl-C or a normal exit;
-- when the bridge crashes, hangs or loses its radio link (the watchdog, after 1.5 s);
+- when the bridge crashes, hangs or loses its radio link (the watchdog, after 1 s);
 - when the machine is still moving 1.5 s after it was told to stop (a stuck actuator);
 - when the autopilot loses power, restarts or its output wire breaks;
 - when the stop button is pressed or the RC kill is thrown.

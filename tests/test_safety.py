@@ -169,12 +169,13 @@ class FakeRover(threading.Thread):
         self.drop_relay_off = 0                   # relay-off commands to lose on the way
         self.dropped = 0                          # how many it lost (disarms and relay-offs)
         self.relays, self.relay_result = {}, 0    # relay number -> on; the MAV_RESULT it answers relay commands with
-        self.params.update(FS_TIMEOUT=1.5, FS_EKF_ACTION=1.0)
-        self.speed = 3.0                          # m/s: it drives from waypoint to waypoint
+        self.params.update(FS_TIMEOUT=1.5, FS_EKF_ACTION=1.0, WP_SPEED=5.0)
+        self.speed = 2.0                          # m/s: it drives from waypoint to waypoint
         self.stuck = False                        # a drive lever held over: it moves whatever mode it is in
         self.mute_missions = False                # answer no mission upload
         self.deaf = 0                             # mode changes to lose on the way
         self.shift = (0.0, 0.0)                   # degrees its autopilot's estimate is off by; the receiver's is not
+        self.ekf = 831                            # EKF_STATUS_REPORT flags: all is well
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
         self.h_acc = 0                            # the receiver's own error estimate, mm
 
@@ -190,6 +191,7 @@ class FakeRover(threading.Thread):
         if self.gps_on:
             mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
                                  h_acc=self.h_acc)
+        mav.ekf_status_report_send(self.ekf, 0.1, 0.1, 0.1, 0.1, 0.0)
         mav.fence_status_send(int(self.breach), int(self.breach), 0, 0)
         if self.gps2 is not None:
             mav.gps2_raw_send(0, self.gps2[1], round(self.lat * 1e7), round(self.lon * 1e7), self.gps2[0], 50, 50,
@@ -456,17 +458,19 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
         try:
             want = {names[0]: value for names, value, _ in VEHICLE_SETUP}
             already = ("FS_ACTION", "FS_EKF_ACTION")
-            assert rover.params == want and sorted(rover.sets) == sorted(n for n in want if n not in already)
+            assert rover.params == pytest.approx({**want, "WP_SPEED": 5.0})           # no limit was given here
+            assert sorted(rover.sets) == sorted(n for n in want if n not in already)
             assert [(f.command, f.param1, f.x, f.y, f.mission_type) for f in rover.fence] == \
                 [(i[2], i[3], i[7], i[8], 1) for i in fences]
             err = capsys.readouterr().err
+            assert "OA_TYPE: 0 -> 2" in err and "RESTART THE AUTOPILOT" in err         # it will not arm before
             assert "FS_GCS_ENABLE: 0 -> 1" in err and "uploaded 2 fence polygon(s), 9 corners" in err
             end = time.time() + 3.2
             while time.time() < end:
                 v.poll()
                 time.sleep(0.05)
             beats = [t for sysid, t in rover.gcs_beats if sysid == 254]
-            assert len(beats) >= 10 and np.diff(beats).max() < 0.8        # the failsafe allows 1.5 s of silence
+            assert len(beats) >= 10 and np.diff(beats).max() < 0.8        # the failsafe allows 1 s of silence
             assert v.fault is None
             rover.breach = True
             end = time.time() + 2

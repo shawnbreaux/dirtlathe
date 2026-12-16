@@ -112,7 +112,7 @@ class _Site:
         satisfies `until`, or None when the time is up."""
         end = time.time() + seconds
         while True:
-            if self.beating and time.time() - self.beat_at >= 0.5:
+            if self.beating and time.time() - self.beat_at >= 0.2:
                 self.beat_at = time.time()
                 self.send("safety", wire.safety(self.site, self.n(), ts=time.time()), site_wide=True)
             for topic, msg in self.bus.drain(0.05):

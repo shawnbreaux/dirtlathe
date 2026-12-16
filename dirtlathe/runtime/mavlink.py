@@ -13,14 +13,14 @@ is done when the last waypoint is reached.
 
 Safety mapping:
 
-* `stop`, site stop, or no safety heartbeat for 1.5 s → HOLD, sent again until the vehicle shows it; a person's
+* `stop`, site stop, or no safety heartbeat for 1 s → HOLD, sent again until the vehicle shows it; a person's
   `resume` → AUTO;
 * e-stop → HOLD and a forced disarm, repeated until the vehicle's heartbeat shows it disarmed (one MAVLink
   command can be lost on a radio link), and the engine's kill relay dropped if there is one (`--kill-relay`),
   repeated until the vehicle acknowledges it; the vehicle needs re-arming by a person;
 * with a kill relay, the engine also stops when this bridge stops (the relay is dropped on the way out) and when
   it falls silent without stopping (crashed, killed, the companion computer off): the autopilot's own watchdog
-  script, `kill_watchdog.lua`, drops the relay 1.5 s without the bridge's heartbeat;
+  script, `kill_watchdog.lua`, drops the relay 1 s without the bridge's heartbeat;
 * GNSS fix below `min_fix` (6 = RTK fixed), no fix report for 1 s, or an RTK receiver that puts its own
   error above 15 cm → HOLD, `safetyState` degraded; a position that stops, jumps or disagrees with the receiver's
   → HOLD, stopped;
@@ -56,6 +56,7 @@ os.environ.setdefault("MAVLINK20", "1")
 
 from ..checker import Model
 from ..geo import Frame
+from ..units import Quantity
 from .blade import Blade
 from .bridge import run_bridge
 from .guard import site_limits
@@ -77,8 +78,11 @@ FIX_FRESH_S = 1.0                     # a fix type not reported again within thi
 POSITION_FRESH_S = 1.0                # nor is a position (GLOBAL_POSITION_INT comes at 10 Hz)
 MAX_H_ACC_M = 0.15                    # an RTK receiver that puts its own error above this is not working as one
 DISAGREE_M = 2.0                      # the receiver's position and the autopilot's estimate may differ by this much
-BEAT_S = 0.2                          # how often this bridge sends its heartbeat: five may be lost before the failsafe
+BEAT_S = 0.2                          # how often this bridge sends its heartbeat: four may be lost before the failsafe
 HOLD_RESEND_S = 0.2                   # a hold is sent again this often until the vehicle's heartbeat shows it
+# EKF_STATUS_REPORT flags: the autopilot knows where it is on the Earth; it only supposes that it stands still; it finds
+# that the receiver has jumped.
+EKF_POSITION, EKF_GUESSING, EKF_GPS_GLITCH = 16, 128, 32768
 UNCONFIRMED_S = 2.0                   # an e-stop the vehicle has not confirmed after this is reported as such
 RESEND_S = 0.5                        # how often an unconfirmed e-stop is sent again
 # The engine kill watchdog that runs on the autopilot (see `kill_watchdog.lua`), and the parameter it adds. The
@@ -107,8 +111,9 @@ VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
     (("FS_ACTION",), 2, "hold on failsafe"),
     # Rover adds the two: it holds FS_GCS_TIMEOUT + FS_TIMEOUT seconds after the last heartbeat (`gcs_failsafe_check`
     # and `failsafe_trigger` in its source). With FS_TIMEOUT left at its 1.5 s, "3" meant four and a half.
-    (("FS_GCS_TIMEOUT",), 1, "seconds without this bridge's heartbeat before the failsafe begins"),
-    (("FS_TIMEOUT",), 0.5, "and the seconds it must last before the vehicle holds"),
+    # Coming to rest takes a second more.
+    (("FS_GCS_TIMEOUT",), 0.6, "seconds without this bridge's heartbeat before the failsafe begins"),
+    (("FS_TIMEOUT",), 0.4, "and the seconds it must last before the vehicle holds"),
     (("FS_EKF_ACTION",), 1, "hold when the position estimate fails"),
     (("MAV_GCS_SYSID", "SYSID_MYGCS"), GCS_SYSTEM, "the failsafe watches this bridge, not an operator's laptop"),
     # Disarmed, the drive outputs keep sending their trim (neutral) pulse. With 1 they would go silent, and a
@@ -174,7 +179,7 @@ class Vehicle:
 
     def __init__(self, url: str, frame: Frame, min_fix: int = 6, timeout: float = 30.0,
                  fences: list[tuple] | None = None, blade_servo: int | None = None, blade_gps2: bool = False,
-                 kill_relay: int | None = None):
+                 kill_relay: int | None = None, top_speed: float | None = None):
         """Connect and wait up to `timeout` seconds for the vehicle's heartbeat.
 
         `url` is a pymavlink connection string (for example `udpin:0.0.0.0:14550` or `/dev/ttyUSB0`). `frame`
@@ -189,7 +194,8 @@ class Vehicle:
         (so the vehicle has to answer for it), on at the first `poll` (the bridge is then running and sending its
         heartbeat, which the watchdog needs), and off again by an e-stop and by `close`. Wired so that the engine
         dies when the relay lets go, the engine also dies when the autopilot loses power or restarts, and when
-        this bridge falls silent (see docs/FIELD.md).
+        this bridge falls silent (see docs/FIELD.md). `top_speed` (m/s) is the machine's own limit, which becomes
+        the autopilot's default speed too, so that it holds whatever becomes of an order's limit.
         """
         try:
             from pymavlink import mavutil
@@ -212,6 +218,8 @@ class Vehicle:
         self.pose: tuple[float, float, float] | None = None
         self.pose_at = 0.0
         self.disagree = 0                       # how often in a row the receiver was far from the autopilot's estimate
+        self.ekf: int | None = None             # what the autopilot thinks of its position (EKF_STATUS_REPORT flags)
+        self.said = ""                          # the last warning it sent, so that a repeated one is printed once
         self.h_acc = 0.0                        # the receiver's own estimate of its error, m (0: not given)
         self.height: float | None = None        # the height to grade by, in site units, and when it was reported
         self.height_at = 0.0
@@ -221,6 +229,8 @@ class Vehicle:
         self.n_wp, self.paused, self.stopped_hard = 0, True, False
         self.disarming = False                  # an e-stop's disarm not yet confirmed by the vehicle's heartbeat
         self.stop_sent_at = self.estop_at = 0.0
+        self.top_speed = top_speed
+        self.limit: float | None = None         # the current order's speed limit, m/s
         self.in_auto = False                    # it has been seen driving our mission since it was last released
         self.left_auto = False                  # and then stopped by itself, or was stopped by someone
         self.sent_at = 0.0
@@ -253,9 +263,10 @@ class Vehicle:
         """Ask the vehicle for the messages the bridge reads, and how often. An autopilot forgets this when it
         restarts, so it is asked again whenever its heartbeat comes back after a gap (see `poll`).
 
-        GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, and GPS2_RAW when the blade's antenna is the second GPS.
+        GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, EKF_STATUS_REPORT, and GPS2_RAW when the blade's antenna is
+        the second GPS.
         """
-        for msg_id, hz in ((33, 10), (24, 5), (162, 2), *(((124, 10),) if self.blade_gps2 else ())):
+        for msg_id, hz in ((33, 10), (24, 5), (162, 2), (193, 5), *(((124, 10),) if self.blade_gps2 else ())):
             self.command(511, msg_id, 1e6 / hz)                # MAV_CMD_SET_MESSAGE_INTERVAL
 
     # -- adapter -------------------------------------------------------------------------
@@ -275,6 +286,12 @@ class Vehicle:
         stopped coming (the GPS unplugged, the stream lost when the autopilot restarted) is no fix.
         """
         return self.fix >= self.min_fix and time.monotonic() - self.fix_at <= FIX_FRESH_S and not self._inaccurate
+
+    @property
+    def position_known(self) -> bool:
+        """Is the position measured: a receiver with a 3D fix or better, reporting, and an autopilot that uses it?"""
+        ekf = self.ekf is None or (bool(self.ekf & EKF_POSITION) and not self.ekf & (EKF_GUESSING | EKF_GPS_GLITCH))
+        return ekf and self.fix >= 3 and time.monotonic() - self.fix_at <= FIX_FRESH_S and self.disagree < 2
 
     @property
     def _inaccurate(self) -> bool:
@@ -300,6 +317,8 @@ class Vehicle:
         """`vehicleLinkLost` when the vehicle's own heartbeat has not been heard for 3 s; `vehicleManualMode` while
         a person drives it; `vehicleFenceBreach` while it reports being outside its fences (it holds there until a
         person drives it back); `vehiclePositionStale` when its position has stopped coming;
+        `vehiclePositionUncertain` while the autopilot itself does not trust its position (for half a minute after
+        it starts, or when it finds that the receiver jumped);
         `vehiclePositionDisagrees` when the receiver and the autopilot put it in different places;
         `vehicleStoppedItself` when it left our mission without being told to (its own failsafe, or someone on the
         transmitter: either way it is not to be sent off again); `stopUnconfirmed` when an e-stop has not been
@@ -314,6 +333,8 @@ class Vehicle:
             return "stopUnconfirmed"
         if self.pose is not None and now - self.pose_at > POSITION_FRESH_S:
             return "vehiclePositionStale"
+        if self.ekf is not None and (not self.ekf & EKF_POSITION or self.ekf & (EKF_GUESSING | EKF_GPS_GLITCH)):
+            return "vehiclePositionUncertain"
         if self.breached:
             return "vehicleFenceBreach"
         if self.disagree >= 2:
@@ -364,6 +385,10 @@ class Vehicle:
             driving = self.armed and self.mode == MODE_AUTO
             if not self.paused:
                 self.left_auto = self.left_auto or (self.in_auto and not driving)
+                if driving and self.limit:
+                    # A mission's speed limit is forgotten each time the vehicle goes back to AUTO after a hold: it
+                    # then drives at its default. So the limit is given again, with every heartbeat it drives.
+                    self.command(CMD_CHANGE_SPEED, 1, self.limit, -1)
                 self.in_auto = self.in_auto or driving
             if not self.armed:
                 self.disarming = False          # the e-stop has taken effect
@@ -391,6 +416,11 @@ class Vehicle:
                 self.disagree = self.disagree + 1 if far > DISAGREE_M else 0
         elif t == "MISSION_ITEM_REACHED":
             self.reached = msg.seq
+        elif t == "EKF_STATUS_REPORT":
+            self.ekf = msg.flags
+        elif t == "STATUSTEXT" and msg.severity <= 4 and msg.text != self.said:      # warnings and worse
+            self.said = msg.text
+            print(f"dirtlathe: autopilot says: {msg.text}", file=sys.stderr, flush=True)
         elif t == "FENCE_STATUS":
             self.breached = bool(msg.breach_status)
         elif t == "COMMAND_ACK" and msg.command == CMD_SET_RELAY:
@@ -421,6 +451,7 @@ class Vehicle:
         10 s). If it refuses or does not answer, the last mission is still on board: nothing of it may
         count toward this order, and the vehicle must not be put in AUTO to run it again."""
         self.n_wp, self.reached, self.paused, self.failed = 0, -1, True, None
+        self.limit = max_speed_ms
         if not self.person_driving:             # never take the machine from someone driving it
             self.set_mode(MODE_HOLD)
         try:
@@ -615,7 +646,7 @@ class Vehicle:
         """Make the vehicle protect itself, and say what was changed.
 
         * Its ground-station failsafe is switched on and pointed at this bridge: without the bridge's heartbeat
-          for a second and a half (bridge crashed, radio lost), the vehicle holds.
+          for a second (bridge crashed, radio lost), the vehicle holds.
         * `fences` are uploaded and switched on: the vehicle holds if it leaves the working area or enters an
           exclusion zone, and plans its routes around them, whatever mission it is given.
 
@@ -623,7 +654,8 @@ class Vehicle:
         and stay after this program ends. Raises ValueError if the vehicle refuses any of it: better not to
         start than to run unprotected.
         """
-        for names, want, why in VEHICLE_SETUP:
+        top = [(("WP_SPEED",), round(self.top_speed, 2), "m/s: the machine's max_speed")] if self.top_speed else []
+        for names, want, why in [*VEHICLE_SETUP, *top]:
             if not fences and names[0] in ("FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "OA_TYPE"):
                 continue                                  # the program states no boundary and no exclusion zone
             name, have = self.param(names)
@@ -632,6 +664,9 @@ class Vehicle:
                 if abs(now - want) > 1e-6:
                     raise ValueError(f"the vehicle did not accept {name} = {want:g} (it reports {now:g})")
                 print(f"dirtlathe: vehicle parameter {name}: {have:g} -> {want:g} ({why})", file=sys.stderr, flush=True)
+                if name == "OA_TYPE":
+                    print("dirtlathe: RESTART THE AUTOPILOT, then start this again: it takes OA_TYPE only when it "
+                          "starts, and will not arm before (once per autopilot)", file=sys.stderr, flush=True)
         if fences:
             self.upload(fences, kind=FENCE)
             n, i = 0, 0
@@ -715,7 +750,9 @@ def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, mi
     """
     fences = fence_items(model, frame, margin_m) if setup else None
     vehicle = Vehicle(url, frame, min_fix, fences=fences, blade_servo=blade_servo if blade else None,
-                      blade_gps2=bool(blade) and blade_gps2, kill_relay=kill_relay)
+                      blade_gps2=bool(blade) and blade_gps2, kill_relay=kill_relay,
+                      top_speed=float((model.machines[name].get("max_speed") or Quantity(3, "mph")).si)
+                      if name in model.machines else None)
     return run_bridge(model, name, broker, vehicle, sim_world, max_wall_s, blade=(blade, vehicle) if blade else None,
                       margin_m=margin_m)
 

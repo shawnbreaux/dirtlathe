@@ -7,14 +7,14 @@ to the machine, and answers three questions from the order and from the position
   that sat in a queue, and every point of its path must lie in the work area and out of the exclusion zones.
 * **Is the machine where it may be?** Inside the work area, outside the exclusion zones, and not suddenly somewhere
   else: a position that moves faster than the machine can is a bad position.
-* **Does the machine do what it is told?** Told to go, it moves, and keeps to its path. Told to stop, it stands still
-  within `STOP_PROOF_S`. A drive lever held over by a stuck actuator looks exactly like this from outside, whatever
-  the actuator itself reports, so this is the check that catches it.
+* **Does the machine do what it is told?** Told to go, it moves, no faster than it may, and keeps to its path. Told to
+  stop, it stands still within `STOP_PROOF_S`. A drive lever held over by a stuck actuator looks exactly like this
+  from outside, whatever the actuator itself reports, so this is the check that catches it.
 
 Every answer but the last is a reason to hold the machine. One that does not stop when told (`NOT_STOPPING`) needs the
 hardest stop there is, and the bridge gives it that.
 
-Nothing here keeps a history that grows: one second of positions, and a few numbers.
+Nothing here keeps a history that grows: half a second of positions, and a few numbers.
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ STILL_M_S, MOVING_M_S = 0.10, 0.15     # slower than the first is standing still
 CREEP_M = 0.5                 # a held machine that has drifted this far is not being held
 NOT_MOVING_S, NOT_MOVING_M = 20.0, 0.3  # told to go, it must cover the distance within the time
 OFF_PATH_M = 4.0              # farthest from its path (ArduPilot turns up to 2 m early at a corner)
+FAST, FAST_M_S, FAST_S = 1.3, 0.3, 1.0    # faster than 1.3 times its max_speed and 0.3 m/s, for a second: too fast
 NOT_STOPPING = "vehicleNotStopping"
 
 
@@ -100,8 +101,9 @@ class Guard:
     def forget(self) -> None:
         """Start afresh: no position seen yet, nothing asked of the machine."""
         self.last: tuple[float, float, float] | None = None       # when, x, y of the last new position
-        self.track: deque[tuple[float, float, float]] = deque(maxlen=256)    # the last second of positions
+        self.track: deque[tuple[float, float, float]] = deque(maxlen=256)    # the last moments' positions
         self.going = False
+        self.fast_since: float | None = None # since when it has been driving too fast
         self.moved: tuple[float, float, float] | None = None      # where it was when it was last seen to progress
         self.stop_at: float | None = None    # when it was told to stop, until it is seen to stand still
         self.anchor: Point | None = None     # where it came to rest
@@ -169,12 +171,14 @@ class Guard:
 
     # -- the machine, every cycle -------------------------------------------------------------------
     def look(self, pose: tuple[float, float, float] | None, go: bool, hands_off: bool = False, powered: bool = True,
-             trusted: bool = True, now: float | None = None) -> str | None:
+             trusted: bool = True, known: bool = True, now: float | None = None) -> str | None:
         """What is wrong with where the machine is or how it moves, or None.
 
         `go`: the machine has been told to drive (False: to stand still). `hands_off`: a person is driving it, so
         nothing is expected of it. `powered`: it can still drive (armed); one that cannot may be pushed or towed.
-        `trusted`: its position is good (a held machine's drift is judged only then).
+        `trusted`: its position is good (a held machine's drift is judged only then). `known`: its position is a
+        measurement at all. Without a receiver the autopilot goes on guessing, and its guess drifts away from a
+        machine that stands still: nothing can be said about movement then.
         """
         now = time.monotonic() if now is None else now
         if pose is None or hands_off:
@@ -193,7 +197,7 @@ class Guard:
             jumped = far > JUMP_M + max(2 * self.max_speed, 3.0) * dt
             self.last = (now, x, y)
         # Every check runs every time, because each keeps its own count; the worst answer is the one given.
-        moving = self._motion(now, x, y, go, powered, trusted) if self.strict else None
+        moving = self._motion(now, x, y, go, powered, trusted, known) if self.strict else None
         if moving == NOT_STOPPING:
             return moving
         if jumped:
@@ -204,13 +208,28 @@ class Guard:
             return "vehicleInExclusionZone"
         return moving
 
-    def _motion(self, now: float, x: float, y: float, go: bool, powered: bool, trusted: bool) -> str | None:
-        """Whether the machine does what it was told, by its positions over the last second."""
+    def _motion(self, now: float, x: float, y: float, go: bool, powered: bool, trusted: bool,
+                known: bool) -> str | None:
+        """Whether the machine does what it was told, by its positions over the last half second."""
+        if not known:
+            # Judged afresh once it is known again: a machine that was told to stop then has its time once more.
+            self.track.clear()
+            self.anchor = self.fast_since = None
+            if self.going and not go:
+                self.going, self.stop_at = False, now
+            self.stop_at = now if self.stop_at is not None else None
+            return None
         self.track.append((now, x, y))
-        while now - self.track[0][0] > 1.0:
+        while now - self.track[0][0] > 0.6:
             self.track.popleft()
         t0, x0, y0 = self.track[0]
         speed = math.hypot(x - x0, y - y0) * self.u / (now - t0) if now - t0 >= 0.4 else None
+        if not go or speed is None or speed <= FAST * self.max_speed + FAST_M_S:
+            self.fast_since = None
+        elif self.fast_since is None:
+            self.fast_since = now
+        elif now - self.fast_since > FAST_S:
+            return "vehicleTooFast"
         if go:
             if not self.going or self.moved is None:
                 self.going, self.stop_at, self.anchor, self.moved = True, None, None, (now, x, y)
@@ -251,7 +270,7 @@ class Beat:
         self.best: tuple[float, float] | None = None       # (the least delay, when it was last brought up to date)
         self.stamp: float | None = None                    # the time on the latest heartbeat
 
-    def prompt(self, stamp: float, now: float, late: float = 1.0) -> bool:
+    def prompt(self, stamp: float, now: float, late: float = 0.5) -> bool:
         """Take in a heartbeat stamped `stamp`: did it take no more than `late` seconds longer than the quickest?
         One with no time on it (a simple sender) is taken as prompt."""
         if stamp <= wire.UNSTAMPED:

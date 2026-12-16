@@ -32,9 +32,10 @@ from .guard import Beat
 # reports its state this often. The controller beats twice a second, so one lost heartbeat never stops a machine and
 # a dead controller stops every machine within 2 s.
 HEARTBEAT_TIMEOUT_S = 2.0
-# A real machine starts stopping sooner, because it must have *stopped* within the 2 s: half a second is left for the
-# command to reach the levers and the tracks to come to rest. Two lost heartbeats still do not stop it.
-REAL_HEARTBEAT_TIMEOUT_S = 1.5
+# A real machine starts stopping sooner, because it must have *stopped* within the 2 s, and coming to rest from 3 mph
+# takes about a second (measured on ArduPilot's simulator). The controller beats five times a second, so four lost
+# heartbeats do not stop it.
+REAL_HEARTBEAT_TIMEOUT_S = 1.0
 RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for a site that has changed since
 STATE_EVERY_S = 0.25
 

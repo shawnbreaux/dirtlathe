@@ -64,56 +64,58 @@ params.DLK_RELAY = -1
 step(60000, 0)
 assert(relays[0] == 1 and #texts == 0, "DLK_RELAY -1 watches nothing")
 
--- Heard within the timeout: the relay stays on. Silent for longer: off, said once.
-reset(1)
-params.FS_TIMEOUT = 0.5
-assert(step(10000, 9000) == 100 and relays[0] == 1, "heard 1 s ago: still on")
-step(10500, 9000)
-assert(relays[0] == 1, "silent exactly 1.5 s: still on")
-step(10501, 9000)
-assert(relays[0] == 0, "silent over 1.5 s: off")
+-- Heard within the timeout: the relay stays on. Silent for longer: off, said once. The times are whole milliseconds,
+-- and 0.6 + 0.4 need not be exactly 1.
+reset(0.6)
+params.FS_TIMEOUT = 0.4
+assert(step(10000, 9200) == 100 and relays[0] == 1, "heard 0.8 s ago: still on")
+step(10190, 9200)
+assert(relays[0] == 1, "silent just under 1 s: still on")
+step(10201, 9200)
+assert(relays[0] == 0, "silent over 1 s: off")
 assert(#texts == 1 and texts[1][1] == 2 and texts[1][2]:find("relay 0 off"), "one critical message")
 step(10600, 10590)
 assert(relays[0] == 0 and #texts == 1, "never switched back on; nothing more said")
 
 -- Never heard at all (last_seen 0): the silence is the uptime.
-reset(1)
+reset(0.6)
+params.FS_TIMEOUT = 0.4
 step(900, 0)
 assert(relays[0] == 1, "0.9 s after boot: not yet")
 step(3500, 0)
 assert(relays[0] == 0, "never heard, 3.5 s after boot: off")
 
 -- A relay already off is left alone and nothing is said.
-reset(1)
+reset(0.6)
 relays[0] = 0
 step(60000, 0)
 assert(relays[0] == 0 and #texts == 0, "already off: nothing said")
 
--- The timeout is the two failsafe parameters added up, but never over 1.5 s (a vehicle that was not set up, or whose
--- parameters were changed, must not let the engine run on) and never under 1 s.
+-- The timeout is the two failsafe parameters added up, but never over 1 s (a vehicle that was not set up, or whose
+-- parameters were changed, must not let the engine run on) and never under half a second.
 reset(5)
 params.FS_TIMEOUT = 1.5
-step(11500, 10000)
-assert(relays[0] == 1, "at most 1.5 s: not yet")
-step(11501, 10000)
-assert(relays[0] == 0, "FS_GCS_TIMEOUT 5 and FS_TIMEOUT 1.5 still count as 1.5 s")
-reset(1)
-params.FS_TIMEOUT = 0.2
-step(11201, 10000)
-assert(relays[0] == 0, "1 s and 0.2 s: off after 1.2 s")
+step(11000, 10000)
+assert(relays[0] == 1, "at most 1 s: not yet")
+step(11001, 10000)
+assert(relays[0] == 0, "FS_GCS_TIMEOUT 5 and FS_TIMEOUT 1.5 still count as 1 s")
+reset(0.5)
+params.FS_TIMEOUT = 0.25
+step(10751, 10000)
+assert(relays[0] == 0, "0.5 s and 0.25 s: off after 0.75 s")
 reset(nil)
-step(11500, 10000)
-assert(relays[0] == 1, "no timeout parameter at all: 1.5 s")
-step(11501, 10000)
-assert(relays[0] == 0, "no timeout parameter at all: off after 1.5 s")
+step(11000, 10000)
+assert(relays[0] == 1, "no timeout parameter at all: 1 s")
+step(11001, 10000)
+assert(relays[0] == 0, "no timeout parameter at all: off after 1 s")
 reset(0)
-step(10900, 10000)
-assert(relays[0] == 1, "FS_GCS_TIMEOUT 0 counts as 1 s")
+step(10450, 10000)
+assert(relays[0] == 1, "FS_GCS_TIMEOUT 0 counts as half a second")
 
 -- The clock wraps after 49 days: heard just before, looked at just after, 1 s apart.
 reset(3)
-step(500, 4294967296 - 500)
-assert(relays[0] == 1, "across the wrap: 1 s silent, still on")
+step(400, 4294967296 - 400)
+assert(relays[0] == 1, "across the wrap: 0.8 s silent, still on")
 
 -- A relay that is not set up on the autopilot: one warning, however often it looks.
 reset(3)

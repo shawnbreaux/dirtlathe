@@ -179,11 +179,11 @@ class Controller:
         threading.Thread(target=self._hb, daemon=True).start()
 
     def _hb(self):
-        """Send the safety heartbeat every half second, as the real controller must, until closed."""
+        """Send the safety heartbeat five times a second, as the real controller must, until closed."""
         while not self.stop_hb.is_set():
             self.seq += 1
             self.bus.pub(wire.topic(self.site, None, "safety"), wire.safety(self.site, self.seq, ts=time.time()))
-            self.stop_hb.wait(0.5)
+            self.stop_hb.wait(0.2)
 
     def resume(self):
         """A person's resume, for this machine."""
@@ -488,7 +488,7 @@ def test_ardupilot_fences_and_failsafe_sitl(mqtt_broker, tmp_path):
             hb = watch.recv_match(type="HEARTBEAT", blocking=True, timeout=2)
             mode = hb.custom_mode if hb is not None and hb.get_srcSystem() == watch.target_system else mode
         assert mode == 4, "the rover did not go to HOLD by itself"
-        assert time.time() - killed < 3                                     # 1.5 s, plus the heartbeat that shows it
+        assert time.time() - killed < 3                                     # 1 s, plus the heartbeat that shows it
         time.sleep(3)                                                       # let it come to rest
 
         def position():

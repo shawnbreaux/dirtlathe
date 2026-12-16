@@ -8,10 +8,11 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 
 ## A. At home, before anything is loaded
 
-- [ ] The two ArduPilot simulator tests pass with this version: `pytest tests/test_bridges.py -k sitl`
+- [ ] The ArduPilot simulator tests pass with this version: `pytest -k sitl` (how: `tests/test_sitl_faults.py`)
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
 - [ ] Boundary and exclusion zones drawn on the map match the real field
 - [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card (the older one waits longer), autopilot restarted
+- [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
 - [ ] The broker is the secured one (`dirtlathe broker`), not an open one
 - [ ] Clocks of the site computer and the machine's computer are within 2 s
 
