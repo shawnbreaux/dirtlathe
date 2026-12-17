@@ -704,7 +704,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
     """Run a site from its dirtlathe program until every task is done or `max_minutes` pass, and return the report.
 
     Each loop: take in the messages that have arrived, do one planning step, send the safety heartbeat that
-    machines must keep hearing (twice a second), and publish the site status. `wait_for_clock=False` is for a real
+    machines must keep hearing (every 0.2 s), and publish the site status. `wait_for_clock=False` is for a real
     site, where site time is simply the time of day. With `status_dir` (and the `program` path) the schedule files
     are kept current there (see `StatusFiles`).
     """
@@ -738,7 +738,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             ctl.t = clock.minutes()
             done = ctl.step()
             now = time.monotonic()                   # not the time of day, which can be set back
-            if now - last_hb >= HEARTBEAT_EVERY_S:   # spec: at least twice a second
+            if now - last_hb >= HEARTBEAT_EVERY_S:   # five a second; the spec asks for two
                 last_hb, hb_seq = now, hb_seq + 1
                 bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts()))
             if now - last_status >= 1.0 or done:

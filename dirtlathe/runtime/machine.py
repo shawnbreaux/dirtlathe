@@ -29,7 +29,7 @@ from .bus import Bus, Clock, tolerant, wait_clock
 from .guard import Beat
 
 # A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule), and
-# reports its state this often. The controller beats twice a second, so one lost heartbeat never stops a machine and
+# reports its state this often. The controller beats five times a second, so a lost heartbeat never stops a machine and
 # a dead controller stops every machine within 2 s.
 HEARTBEAT_TIMEOUT_S = 2.0
 # A real machine starts stopping sooner, because it must have *stopped* within the 2 s, and coming to rest from 3 mph

@@ -58,7 +58,7 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | Position stops coming | **Not handled**: the last one stood for ever | Older than 1 s → stopped (`mavlink.fault`) |
 | Controller or broker lost | Stopping *began* at 2 s; **went on by itself** when the link came back | Begins at 0.8 s; the order is dropped; a resume is needed |
 | Heartbeats held up on the radio, then delivered | Counted as fresh | Over half a second late does not count (`guard.Beat`) |
-| The computer's clock is set back | **The heartbeat timeout stopped working** for as long as the step | Timeouts use a clock that cannot be set |
+| The computer's clock is set back | **The heartbeat timeout stopped working** for as long as the step | The machines' timeouts use a clock that cannot be set. `dirtlathe sense` did not until the second review (below) |
 | Bridge crashes | HOLD after 4.5 s (3 s, plus a second timeout nobody had counted), engine at 3 s | Both 0.8 s |
 | Bridge restarts | **Ready to drive at once**; the old mission went on during the set-up | HOLD is the first command; a resume is needed |
 | E-stop or stop during a mission upload | **Waited up to 10 s** | Acted on at once, and the upload is given up |
