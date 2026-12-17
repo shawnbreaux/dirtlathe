@@ -293,7 +293,7 @@ def test_a_stuck_drive_lever_kills_the_engine(rig):
     r.stays_stopped()
 
 
-def test_a_lever_that_does_not_quite_return_kills_the_engine(rig):
+def test_a_lever_that_does_not_quite_return_kills_the_engine(rig, capfd):
     """The same actuator comes back almost to neutral: told to stop, the machine creeps on at 0.13 m/s (5 in a
     second) with the autopilot in HOLD. That is under the speed that used to count as moving, so the engine ran on.
     Now the bridge sees it has not stopped 1.5 s after the stop and drops the engine's relay."""
@@ -308,7 +308,10 @@ def test_a_lever_that_does_not_quite_return_kills_the_engine(rig):
     # crawl read under 0.10 m/s for half a second, the creep limit of 0.5 m (about 4 s at this speed). Seen both on
     # slow CI runners. The bound is the second, with room for a busy computer.
     assert time.time() - t0 < 1.5 + CREEP_M / 0.13 + 2.0 and (400, 0.0, 21196.0) in r.rover.commands
-    r.stopped("vehicleNotStopping")
+    # The bridge says why. (Its state message names the newest cause, which once the machine stands is the stop
+    # itself, so on a slow runner the moment it named vehicleNotStopping can be missed: the bridge's own word is
+    # read instead.)
+    assert "STILL MOVING after it was told to stop" in capfd.readouterr().err
     r.ctl.resume()
     r.stays_stopped()
 
