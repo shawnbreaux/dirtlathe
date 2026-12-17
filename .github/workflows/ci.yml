@@ -1,6 +1,7 @@
-# Every push and pull request: the test suite on each supported Python, the secured broker as installed on Ubuntu,
-# and lint, types and the example surfaces. Integrations that need conda (ArduPilot SITL, ROS 2, Chrono, PDAL) are
-# set up by tools/integration-envs.sh and run locally; their tests skip here.
+# Every push and pull request: the test suite on each supported Python, the faults on ArduPilot Rover's own firmware
+# in its simulator (SITL), the secured broker as installed on Ubuntu, and lint, types and the example surfaces.
+# Integrations that need conda (ROS 2, Chrono, PDAL) are set up by tools/integration-envs.sh and run locally; their
+# tests skip here.
 name: ci
 
 on:
@@ -48,8 +49,63 @@ jobs:
           echo "STR2STR=/tmp/RTKLIB/app/consapp/str2str/gcc/str2str" >> "$GITHUB_ENV"
       - run: pip install -e ".[test,plot,all]"
       # Every test also fails if it leaves a thread, child process or open file behind (tests/conftest.py).
-      # ArduPilot SITL, ROS 2 (OPERA), Project Chrono and PDAL tests need tools/integration-envs.sh and skip here.
+      # ROS 2 (OPERA), Project Chrono and PDAL tests need tools/integration-envs.sh and skip here. The ArduPilot
+      # simulator's tests skip here too and run in the `sitl` job, which builds the firmware.
       - run: pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
+
+  sitl:
+    # The safety tests on the real ArduPilot Rover firmware, running in its own simulator with the engine kill
+    # watchdog script on board: every fault of tests/test_sitl_faults.py, a whole real-time site killed part by
+    # part, and the two firmware tests of tests/test_bridges.py. The firmware is built once per version and kept.
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      ARDUPILOT: Rover-4.7.3                   # the version docs/SAFETY.md was measured on
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Mosquitto (the whole-site test runs a real broker, and kills it)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q mosquitto
+          for profile in /etc/apparmor.d/mosquitto /etc/apparmor.d/usr.sbin.mosquitto; do
+            if [ -e "$profile" ]; then sudo apparmor_parser -R "$profile"; fi
+          done
+      - name: The simulator, if this version has been built before
+        id: rover
+        uses: actions/cache@v6
+        with:
+          # The program, and the parameter files it is started with (the tests look for them beside it).
+          path: |
+            ardupilot/build/sitl/bin/ardurover
+            ardupilot/Tools/autotest/default_params
+          key: ardurover-${{ env.ARDUPILOT }}-${{ runner.os }}-${{ runner.arch }}-1
+      - name: Build the simulator (about 2 GB of source; a quarter of an hour)
+        if: steps.rover.outputs.cache-hit != 'true'
+        run: |
+          # ArduPilot's build needs empy 3.3.4, which only installs with an older setuptools: a Python environment
+          # of its own, so that nothing of it reaches the one the tests run in.
+          python -m venv "$RUNNER_TEMP/ap"
+          "$RUNNER_TEMP/ap/bin/pip" install -q "setuptools<70" wheel
+          "$RUNNER_TEMP/ap/bin/pip" install -q "empy==3.3.4" pexpect future
+          git clone -q --depth 1 --branch "$ARDUPILOT" --recurse-submodules --shallow-submodules \
+            https://github.com/ArduPilot/ardupilot.git
+          cd ardupilot
+          PATH="$RUNNER_TEMP/ap/bin:$PATH" ./waf configure --board sitl
+          PATH="$RUNNER_TEMP/ap/bin:$PATH" ./waf rover
+      - run: pip install -e ".[test,mavlink]"
+      - name: The firmware tests (none may skip)
+        run: |
+          set -o pipefail                      # a failing pytest fails the step, although its output is piped
+          export ARDUROVER="$PWD/ardupilot/build/sitl/bin/ardurover"
+          test -x "$ARDUROVER"
+          test -x /usr/sbin/mosquitto
+          # -s prints each fault's times (HOLD, at rest, distance), as in docs/SAFETY.md.
+          pytest -q -s -rs tests/test_sitl_faults.py tests/test_bridges.py -k sitl | tee sitl.log
+          # A test that skipped proved nothing: fail if any did.
+          if grep -E "^SKIPPED|[0-9]+ skipped" sitl.log; then exit 1; fi
 
   broker:
     # The secured site broker exactly as docs/RUNTIME.md sets it up, on Ubuntu's packaged Mosquitto service with

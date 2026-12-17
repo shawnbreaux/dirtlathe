@@ -308,6 +308,36 @@ def test_a_missing_baseline_is_made_in_a_child_process(site):
         files.close()
 
 
+def test_a_baseline_child_that_will_not_end_is_killed(monkeypatch):
+    """The baseline's child process is asked to end when the controller stops. One that takes no notice (deep in a
+    long calculation, or hung) used to be waited for without limit, so the controller never finished stopping.
+    Now it is killed after a few seconds and collected: nothing is left running, and nothing is left as a zombie."""
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    from dirtlathe.runtime import controller as rc
+    monkeypatch.setattr(rc, "CHILD_EXIT_S", 0.5)
+    deaf = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('deaf', flush=True); "
+            "time.sleep(120)")
+    child = subprocess.Popen([sys.executable, "-c", deaf], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    try:
+        with child.stdout as out:                            # closed here: the test must leave no file open
+            assert out.readline().strip() == b"deaf"         # from now on it ignores being asked
+        files = rc.StatusFiles.__new__(rc.StatusFiles)       # only its child matters here, not its folder
+        files.child = child
+        t0 = time.monotonic()
+        files.close()
+        assert time.monotonic() - t0 < 5.0
+        assert files.child is None and child.poll() == -signal.SIGKILL       # killed, and collected
+        files.close()                                        # closing again does nothing
+    finally:
+        if child.poll() is None:                             # the test failed before the child was dealt with
+            child.kill()
+            child.wait()
+
+
 def test_the_planned_schedule_and_the_run_share_ids(site, capsys):
     """`dirtlathe schedule` writes the plan before the job, with the IDs a run will use, so a tool that imported
     the plan updates the same activities."""

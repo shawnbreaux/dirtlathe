@@ -45,11 +45,11 @@ local function watched()
   return math.floor(r)
 end
 
--- How long the bridge may be silent, in milliseconds: as long as the ground-station failsafe allows, which is its two
--- timeouts added up, but between 0.5 and 0.8 s.
+-- How long the bridge may be silent, in whole milliseconds: as long as the ground-station failsafe allows, which is
+-- its two timeouts added up, but between 0.5 and 0.8 s.
 local function timeout_ms()
   local s = (param:get("FS_GCS_TIMEOUT") or MAX_TIMEOUT_S) + (param:get("FS_TIMEOUT") or 0)
-  return math.min(math.max(s, MIN_TIMEOUT_S), MAX_TIMEOUT_S) * 1000
+  return math.floor(math.min(math.max(s, MIN_TIMEOUT_S), MAX_TIMEOUT_S) * 1000)
 end
 
 -- One look: if the watched relay is on and the bridge has been silent too long, switch it off.
@@ -69,12 +69,18 @@ local function check()
   if relay:get(r) == 0 then
     return                      -- already off: nothing to do
   end
-  -- Both are milliseconds since boot as unsigned 32-bit numbers, so the difference stays right when they wrap
-  -- (after 49 days). Never seen at all, last_seen is 0 and the silence is the whole uptime.
-  local silent = (millis() - gcs:last_seen()):toint()
-  if silent > timeout_ms() then
+  -- Both are milliseconds since boot as unsigned 32-bit numbers (uint32_t), so the difference stays right when they
+  -- wrap (after 49 days). Never seen at all, last_seen is 0 and the silence is the whole uptime.
+  -- The silence is compared as the unsigned number it is. ArduPilot's Lua has 32-bit signed integers, so :toint()
+  -- turns a silence of more than 2^31 ms (24.9 days: an autopilot left switched on that has never heard the bridge)
+  -- into a negative number, which is not "longer than the timeout": the relay would have stayed on. The timeout is
+  -- made a uint32_t too, so both sides of the comparison are the same kind and none of it goes through an integer.
+  local silent = millis() - gcs:last_seen()
+  if silent > uint32_t(timeout_ms()) then
     relay:off(r)
-    gcs:send_text(CRITICAL, string.format("dirtlathe kill: bridge silent %.1f s, relay %d off", silent / 1000, r))
+    -- :tofloat() for the message only: a float holds any uint32_t's size, if not its last digits.
+    gcs:send_text(CRITICAL, string.format("dirtlathe kill: bridge silent %.1f s, relay %d off",
+                                          silent:tofloat() / 1000, r))
   end
 end
 

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import sys
 import time
+from collections import deque
 from typing import Any, Protocol
 
 from .. import wire
@@ -42,6 +43,12 @@ from .blade import Blade, Grader
 from .bus import Bus, Clock, tolerant, wait_clock
 from .guard import NOT_STOPPING, Guard
 from .machine import STATE_EVERY_S, MachineSim
+
+# The most messages kept for later while the adapter is busy with its vehicle (a mission upload takes up to 10 s, and
+# a flood on the broker can deliver thousands in that time). Stops are never among them: they are acted on at once.
+# What is kept is orders, surveys and the simulated world's answers, of which only the newest matter, so past the
+# limit the oldest go.
+MAX_LATER = 1000
 
 
 class Adapter(Protocol):
@@ -137,7 +144,10 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
         bus = ms.connect((wire.topic(ms.site, None, "terrain"),) if blade else ())
         clock = wait_clock(bus, ms.site) if sim_world else Clock(time.time())
         started, last_state = time.monotonic(), -1.0e9
-        later: list[tuple[str, Any]] = []        # messages that arrived while the adapter was busy with its vehicle
+        # Messages that arrived while the adapter was busy with its vehicle, oldest first. Bounded: a deque of at
+        # most `MAX_LATER` drops its oldest by itself, and the loop below empties it on every pass.
+        later: deque[tuple[str, Any]] = deque(maxlen=MAX_LATER)
+        later_lost = 0                           # how many it has dropped, to say so once per busy spell
         go = False                               # the vehicle was told to drive
         escalated = False                        # it did not stop when told, and has been given the hardest stop
 
@@ -173,8 +183,12 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
         def urgent() -> bool:
             """For an adapter that is waiting for its vehicle (a mission upload takes seconds): act on stops at once,
             keep everything else for later, and say whether the wait should end."""
+            nonlocal later_lost
             assert bus is not None
-            later.extend(m for m in bus.drain() if not command(*m))
+            for m in bus.drain():
+                if not command(*m):              # a stop, resume, heartbeat or e-stop has been acted on already
+                    later_lost += len(later) == later.maxlen       # full: appending drops the oldest
+                    later.append(m)
             check(False)
             return ms.stop_reason() is not None
 
@@ -185,7 +199,13 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
             ms.gnss_bad = not adapter.fix_ok
             t = clock.minutes()
             dropped: str | None = None               # why the current order is given up, apart from the vehicle
-            batch, later = later + bus.drain(0.0 if later else 0.02), []
+            if later_lost:
+                print(f"dirtlathe: {name}: {later_lost} message(s) dropped while the vehicle was being given an order "
+                      f"(more than {MAX_LATER} arrived meanwhile); stops were all acted on", file=sys.stderr,
+                      flush=True)
+                later_lost = 0
+            batch = [*later, *bus.drain(0.0 if later else 0.02)]
+            later.clear()                            # emptied in place: `urgent` holds this same deque
             # Stops first: an order takes time to pass to the vehicle, and a stop behind it must not wait for that.
             batch = [m for m in batch if not command(*m)]
             for topic, msg in batch:

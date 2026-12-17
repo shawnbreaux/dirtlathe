@@ -3,6 +3,36 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+Safety findings of a second review (Gemini), each checked against the code and fixed; docs/SAFETY.md has them marked
+*(second review)*. **Copy `kill_watchdog.lua` to the autopilot again.**
+- **A machine creeping after a stop is stopped the hard way.** Told to stop, a machine moving at 0.10 to 0.15 m/s was
+  neither "standing" nor "moving" to the bridge's guard: its 1.5 s ran out unnoticed, its resting place was never
+  taken, and the engine's relay never dropped. There is one threshold now: 1.5 s after a stop, 0.10 m/s or more is
+  `vehicleNotStopping` (`runtime/guard.py`; `MOVING_M_S` is gone). Slower creep is caught after 0.5 m, as before.
+- **A frozen Frigate is noticed in 2.5 s, not 6** (`sensors.SILENT_S`), and is asked every 0.5 s (was 1.5). While
+  Frigate was frozen `dirtlathe sense` went on repeating its last picture every second, so the controller's own 4 s
+  limit for a silent sensor never ran and "nobody here" stood for 6 s.
+- **A camera with no reported picture rate is "unknown"**, not live (`sensors.People`). **After `dirtlathe sense`
+  starts, every camera is unknown until Frigate's first statistics message**: up to a minute, or 15 s with
+  `mqtt: stats_interval: 15`. A rule about people holds the machines until then.
+- `dirtlathe sense` measures every interval on the monotonic clock; the time of day only stamps its messages. A clock
+  set back an hour while Frigate was frozen made its last picture stand for an hour. `Tags.feed` takes the time of
+  day separately (`wall=`), so the ages of phone and scanner fixes are kept on the same steady clock.
+- The bridge keeps at most 1,000 messages for later while it hands its vehicle an order (it kept every one), and
+  says how many it dropped. Stops were and are acted on at once.
+- The controller kills its schedule child process if it has not ended 5 s after being asked, instead of waiting for
+  ever (`StatusFiles.close`).
+- `kill_watchdog.lua` compares the bridge's silence as the unsigned number it is. On ArduPilot's 32-bit Lua a
+  silence of more than 24.9 days came out negative, and a relay switched on then was never dropped.
+- `Vehicle.fix_ok` said 2 s where the limit is 1 s (`FIX_FRESH_S`); `Vehicle.fault` read the clock twice.
+- Tests for each: a creep at every speed from 0.02 to 0.5 m/s, and at 0.13 m/s against the stand-in vehicle; a
+  camera before Frigate's first statistics; a clock set back an hour as Frigate freezes, with the real limits; a
+  flood during an upload; a child that ignores SIGTERM; the watchdog at 24.9, 34.7 and 49.7 days of uptime.
+- CI builds ArduPilot Rover 4.7.3's simulator (kept between runs) and runs the firmware tests on every push: the
+  `sitl` job. They used to run only on a computer that had the simulator.
+
 ## [0.0.18] - 2026-12-16
 
 Safety review before the first field test (docs/SAFETY.md has every failure, before and after)

@@ -282,8 +282,8 @@ class Vehicle:
 
     @property
     def fix_ok(self) -> bool:
-        """Is the GNSS fix good enough to grade by, and was it reported within the last 2 s? A fix type that has
-        stopped coming (the GPS unplugged, the stream lost when the autopilot restarted) is no fix.
+        """Is the GNSS fix good enough to grade by, and was it reported within the last second (`FIX_FRESH_S`)? A
+        fix type that has stopped coming (the GPS unplugged, the stream lost when the autopilot restarted) is no fix.
         """
         return self.fix >= self.min_fix and time.monotonic() - self.fix_at <= FIX_FRESH_S and not self._inaccurate
 
@@ -324,8 +324,8 @@ class Vehicle:
         transmitter: either way it is not to be sent off again); `stopUnconfirmed` when an e-stop has not been
         confirmed: use the button on the machine. Else None.
         """
-        now = time.monotonic()
-        if time.monotonic() - self.last_hb >= VEHICLE_LINK_TIMEOUT_S:
+        now = time.monotonic()                  # read once: every age below is measured from the same moment
+        if now - self.last_hb >= VEHICLE_LINK_TIMEOUT_S:
             return "vehicleLinkLost"
         if self.person_driving:
             return "vehicleManualMode"
