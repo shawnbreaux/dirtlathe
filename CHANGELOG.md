@@ -27,6 +27,9 @@ Safety findings of a second review (Gemini), each checked against the code and f
 - `kill_watchdog.lua` compares the bridge's silence as the unsigned number it is. On ArduPilot's 32-bit Lua a
   silence of more than 24.9 days came out negative, and a relay switched on then was never dropped.
 - `Vehicle.fix_ok` said 2 s where the limit is 1 s (`FIX_FRESH_S`); `Vehicle.fault` read the clock twice.
+- Numbers in docstrings and in the 0.0.18 notes brought in line with the code: the heartbeat goes out every 0.2 s
+  (not "twice a second"), a real machine starts stopping 0.8 s after the last one (2 s is the simulated machine's
+  limit and the Wire rule), a fix is stale after 1 s, and the real-time loop sleeps 0.1 s at most.
 - Tests for each: a creep at every speed from 0.02 to 0.5 m/s, and at 0.13 m/s against the stand-in vehicle; a
   camera before Frigate's first statistics; a clock set back an hour as Frigate freezes, with the real limits; a
   flood during an upload; a child that ignores SIGTERM; the watchdog at 24.9, 34.7 and 49.7 days of uptime.
@@ -40,7 +43,8 @@ Safety review before the first field test (docs/SAFETY.md has every failure, bef
   stays stopped (`restartNeeded`) until `dirtlathe resume`. **This changes how a run begins**: start the bridge, the
   controller, then resume.
 - A rule that clears no longer lifts an e-stop's latch or a person's stop.
-- `dirtlathe run --real-time` slept 15 s between heartbeats and looks at its rules; now a quarter of a second at most.
+- `dirtlathe run --real-time` slept 15 s between heartbeats and looks at its rules; now a tenth of a second at most
+  (`MAX_SLEEP_S`), with a heartbeat every 0.2 s.
 - A crashed bridge's vehicle holds after 0.8 s, engine kill included, and so does one whose controller or broker dies.
   It took 4.5 s: Rover adds `FS_TIMEOUT` to `FS_GCS_TIMEOUT`. **Copy `kill_watchdog.lua` to the autopilot again.**
 - New checks in the bridge (`runtime/guard.py`): the work area and exclusion zones, in orders and all the time;
@@ -49,7 +53,8 @@ Safety review before the first field test (docs/SAFETY.md has every failure, bef
 - The bridge no longer arms and restarts a vehicle that went to HOLD by its own failsafe, or was held and disarmed by
   someone.
 - Stops are acted on during a mission upload; a lost HOLD is sent again after 0.2 s; the blade no longer rises by
-  itself when the machine stops; timeouts no longer depend on the time of day.
+  itself when the machine stops; the machines' heartbeat and vehicle timeouts no longer depend on the
+  time of day (`dirtlathe sense` still did until the release after this one).
 - `dirtlathe estop` works on a program that no longer checks, and fails loudly when the broker did not get it.
 - A site with a rule about people and no people sensor is stopped, and says so. A people sensor that freezes is
   noticed after 4 s with real machines (was 15); `dirtlathe sense` repeats everything every second (was 5).
@@ -64,7 +69,8 @@ Safety review before the first field test (docs/SAFETY.md has every failure, bef
 
 Safety, for a machine with nobody aboard (`dirtlathe mavlink`)
 - **Wire change:** a machine now stops after 2 s without the controller's safety heartbeat (was 3 s), and the
-  controller sends it twice a second (was once), so one lost heartbeat stops nothing. `dirtlathe conform` expects
+  controller sends it twice a second (was once), so one lost heartbeat stops nothing. (Superseded above: the
+  controller now sends it every 0.2 s, and a real machine starts stopping after 0.8 s so as to stand within the 2 s.) `dirtlathe conform` expects
   a machine stopped within 4 s of the controller falling silent (was 5 s). A vehicle's own heartbeat to its
   bridge (ArduPilot's, once a second) still counts as lost after 3 s.
 - The e-stop's HOLD and forced disarm are sent again every half second until the vehicle's heartbeat shows it
@@ -81,7 +87,7 @@ Safety, for a machine with nobody aboard (`dirtlathe mavlink`)
   adds the stop button, the receiver's no-pulses failsafe and the starting order.
 - The vehicle setup adds `MOT_SAFE_DISARM` 0, so the drive outputs send neutral while disarmed. With silent
   outputs, actuator controllers such as the Pololu Jrk freeze the levers where they are.
-- A GNSS fix type not reported for 2 s counts as no fix (`no-report`), and message rates are asked for again when
+- A GNSS fix type not reported for 1 s (`FIX_FRESH_S`) counts as no fix (`no-report`), and message rates are asked for again when
   the autopilot comes back after a restart. Before, a GPS that stopped talking left its last fix standing.
 - A person driving the vehicle (armed in MANUAL, ACRO, STEERING or SIMPLE) is reported as `vehicleManualMode`, and
   the bridge sends no mode or arming commands. Before, it switched the vehicle back to AUTO every second. Taken

@@ -5,7 +5,8 @@ loop owns the Wire side and the safety rules, so they are the same for every
 protocol and the same as the simulated machines:
 
 * an order becomes the same path the simulated machine drives (`MachineSim.take`);
-* `stop`, site stop, no safety heartbeat for 2 s, or a bad GNSS fix pause the
+* `stop`, site stop, no safety heartbeat for 0.8 s on a real machine (2 s on a
+  simulated site), or a bad GNSS fix pause the
   vehicle; `resume` lets it go on; e-stop calls the adapter's hardest stop;
 * on a real machine (not `sim_world`), whatever stopped it keeps it stopped until a person's `resume`: a fault
   that has gone, a link that is back or this program starting again never moves it. After losing the controller
