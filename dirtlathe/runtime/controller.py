@@ -655,7 +655,8 @@ class StatusFiles:
             n = t["name"]
             if n in started and t.get("actual_start") is not None:
                 was = (t["actual_start"] - e0) / 60
-                started[n] = was if started[n] is None else min(started[n], was)
+                cur = started[n]
+                started[n] = was if cur is None else min(cur, was)
             if n in done and done[n] is None and t.get("actual_finish") is not None:
                 done[n] = (t["actual_finish"] - e0) / 60
         known = {(s.cause, s.start) for s in stops}
