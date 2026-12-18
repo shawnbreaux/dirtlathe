@@ -162,3 +162,117 @@ def test_who_may_report_a_find():
     assert "topic write dirtlathe/v0/+/obstacle" in users["sensors"]
     from dirtlathe.broker import MACHINE_ACL
     assert "topic write dirtlathe/v0/+/dz1/obstacle" in MACHINE_ACL.format(name="dz1")
+
+
+# ---------------------------------------------------------------------------
+# Edge-case tests for judge / estimated_mass / limit
+# ---------------------------------------------------------------------------
+
+def test_judge_requires_both_size_and_mass():
+    """A machine is able only when BOTH size AND mass pass. One passing dimension is not enough."""
+    # A loader with known size (3 ft) but unknown mass (no lift/weight).
+    m = fleet(
+        "machine ld { class loader; bucket_width 6 ft }",       # size=3 ft, mass=None
+        "machine ex { class excavator; lift 5000 kg }",         # size=HUMAN_M, mass=5000 kg
+    )
+    # ld has size known but mass None. A rock of 4000 kg cannot be judged able.
+    v = judge(m, "rock", 2 * FT, 4000.0, working={"ld"})
+    assert v.stop is True           # loader with no lift cannot be judged able
+    assert "mass unknown" in v.why
+
+    # ex has both size (HUMAN_M) and mass (5000 kg). A 4000 kg rock within size passes → able.
+    v2 = judge(m, "rock", 2 * FT, 4000.0, working={"ex"})
+    assert v2.stop is False         # excavator with known lift → can move it
+
+    # Size-only find (no explicit mass_kg). For loader: size passes but mass=None → skip.
+    # For excavator: estimated_mass(rock, 0.61m) ≈ 321 kg < lift 5000 → both pass → able.
+    v3 = judge(m, "rock", 2 * FT, working={"ex"})
+    assert v3.stop is False         # small rock; excavator handles it
+
+
+def test_empty_or_disconnected_machines():
+    """With no machines at all, or none connected, the work stops — but the reason must say 'no machine'.
+    An empty fleet should never silently pass."""
+    m = {"dz": {"class": "dozer", "blade_height": 4, "weight": 20000}}
+    # All disconnected: empty working set → no machine to move it.
+    v = judge(m, "rock", 2 * FT, working=set())
+    assert v.stop is True
+    assert "no machine" in v.why.lower() and "work" in v.why
+
+    # Empty machines dict: no machines at all.
+    v2 = judge({}, "rock", 2 * FT)
+    assert v2.stop is True
+    assert "no machine" in v2.why.lower()
+
+
+def test_unknown_machine_class():
+    """An unknown class returns limits(0, 0) and does not move objects.
+    A stone beyond zero cannot be moved by it."""
+    # Bypass parsing; directly construct an unknown-class machine.
+    m = {"u": {"class": "unknown_hybrid"}}
+    lim = limits(m["u"])
+    assert lim.size == 0.0 and lim.mass == 0.0 and lim.basis == "it does not move objects"
+
+    # A rock beyond zero → stop; the unknown class cannot be counted as able.
+    v = judge(m, "rock", 0.5 * FT)
+    assert v.stop is True             # no machine at all (only one, and it's unknown)
+
+
+def test_human_m_boundary_precision():
+    """The HUMAN_M threshold must be exact: size == HUMAN_M stops; just below does not."""
+    # Blade tall enough that a boulder at HUMAN_M - 0.001 passes the size check.
+    m = fleet("machine dz { class dozer; blade 12 ft; blade_height 6 ft; weight 30 tonne }")
+
+    # Exactly at the threshold → stop (rule 2 of the module).
+    v = judge(m, "boulder", HUMAN_M, working={"dz"})
+    assert v.stop is True
+    assert "size of a person" in v.why
+
+    # One millimetre below HUMAN_M → does not trigger rule 2; dozer can move it.
+    v2 = judge(m, "boulder", HUMAN_M - 0.001, working={"dz"})
+    assert v2.stop is False           # just under the threshold; work goes on
+
+
+def test_mass_only_find_with_partial_specs():
+    """A find with size=None but mass_kg given: only machines that have a known mass limit can be judged."""
+    m = fleet(
+        "machine ex { class excavator; lift 3000 kg }",     # has both size (HUMAN_M) and mass (lift)
+        "machine ld { class loader; bucket_width 5 ft; lift 2000 kg }",
+        "machine gr { class grader; blade_height 2 ft; weight 20 tonne }",   # has mass via weight/10
+    )
+
+    # A small-ish mass that any of them could handle.
+    v = judge(m, "material", None, 500.0, working={"ex", "ld", "gr"})
+    assert v.stop is False        # all have known mass limits; 500 kg fits in each
+
+    # A mass beyond every one: size=None → estimated_mass returns None → only lift-based or weight/10 can judge.
+    v2 = judge(m, "material", None, 50000.0, working={"ex", "ld", "gr"})
+    assert v2.stop is True        # too heavy for any machine
+
+
+def test_mass_only_find_all_unknown():
+    """All machines have insufficient mass; a mass-only find
+    cannot be judged and the work stops."""
+    m = fleet(
+        "machine ex { class excavator; weight 3000 lb }",     # has mass (~1358 kg) but small
+        "machine ld { class loader; bucket_width 6 ft }",     # lift missing → mass=None
+    )
+    # A 2000 kg material. ex: mass ~1358 < 2000 → fail. ld: mass=None → fail.
+    v = judge(m, "material", None, 2000.0, working={"ex", "ld"})
+    assert v.stop is True         # both machines insufficient or unknown
+
+
+def test_empty_working_set_with_size_only():
+    """A size-only find (no mass) with all machines disconnected: no estimated_mass possible, no work → stop."""
+    m = fleet("machine dz { class dozer; blade 12 ft; blade_height 4 ft; weight 20 tonne }")
+    v = judge(m, "rock", 3 * FT, working=set())
+    assert v.stop is True
+    assert "no machine" in v.why
+
+
+def test_size_and_mass_both_none():
+    """No size and no mass given, not reported as immovable: work goes on; cannot be judged beyond machines."""
+    m = fleet("machine dz { class dozer; blade 12 ft; blade_height 4 ft; weight 20 tonne }")
+    v = judge(m, "debris", None, None, working={"dz"})
+    assert v.stop is False
+    # No size or mass given → cannot be judged too big
