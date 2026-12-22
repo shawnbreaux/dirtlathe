@@ -15,6 +15,10 @@ before 1.0 any minor release may change the language.
   after 0.1 s and not after 1 s.
 
 For the first field test. **None of it has run on a machine.**
+- **`dirtlathe preflight`** reads, before the bridge is started, what the bridge does not look at: the kill relay's
+  settings, which outputs move the levers, the arming checks, the firmware's version, the fix and how much a standing
+  machine's position wanders, whether the machine is on the site at all, a known mark (good only when two readings ten
+  minutes apart are within 5 cm), and the broker, the site e-stop and the clocks. It changes nothing.
 - **`dirtlathe stoptime`** times a stop and measures how far the machine goes, from the autopilot's own reports on a
   telemetry port of its own: when it went to HOLD, disarmed, dropped the kill relay and stood still, and whether it
   then stayed. The stop is a command (`--do`) or given by hand. `--standing` measures how much a standing machine's

@@ -30,10 +30,13 @@ from test_bridges import ARDUROVER, Controller
 from test_safety import free_port, until
 
 from dirtlathe import wire
+from dirtlathe.checker import check
 from dirtlathe.geo import Frame
 from dirtlathe.landxml import write_grid_tin
+from dirtlathe.parser import parse
 from dirtlathe.runtime.bus import Bus
 from dirtlathe.runtime.mavlink import watchdog_script
+from dirtlathe.runtime.preflight import run_preflight, text
 from dirtlathe.runtime.stoptime import run_stoptime
 
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(ARDUROVER is None, reason="needs ArduPilot Rover SITL (ARDUROVER)")]
@@ -306,6 +309,23 @@ def test_the_stop_timer_agrees_with_the_simulator(field):
     still = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "", standing_s=15.0)
     print(f"      standing: {still}", flush=True)
     assert still["ok"] is True
+
+
+def test_preflight_reads_the_real_firmware(field):
+    """`dirtlathe preflight` on the third port: the firmware has every parameter it asks for, under that name, and one
+    the bridge has set up passes. (The arming checks are the simulator's own: any answer but "not there" will do.)"""
+    f, ctl = field
+    t0 = time.time()
+    ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
+    f.rover.stops(t0)
+    model, _ = check(parse(SITE))
+    got = {c.name: c for c in run_preflight(model, "dz1", f"tcp:127.0.0.1:{f.rover.port + 1}", f.rover.frame, 0, 3)}
+    print("\n" + text(list(got.values())), flush=True)
+    for name in ("firmware", "kill relay", "engine kill watchdog", "drive outputs", "bridge's settings",
+                 "autopilot's position", "fix", "standing still", "on the site"):
+        assert got[name].ok is True, got[name]
+    assert got["arming checks"].ok is not None
+    assert f.rover.relay is True and f.rover.mode == 4             # and it has changed nothing
 
 
 def test_the_controller_falls_silent(field):

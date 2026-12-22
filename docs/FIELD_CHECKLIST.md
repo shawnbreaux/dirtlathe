@@ -16,6 +16,9 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
 - [ ] The broker is the secured one (`dirtlathe broker`), not an open one
 - [ ] Clocks of the site computer and the machine's computer are within 2 s
+- [ ] `dirtlathe preflight site.dirt --machine dz1 --vehicle PORT --origin LAT,LON --kill-relay 0` says `NOT OK` to
+      nothing but the fix (indoors there is none), and every `look` has been looked at. It reads the autopilot's
+      settings and changes nothing; the wiring is B's to prove
 
 ## B. Wiring, engine off, with a meter
 
@@ -54,6 +57,8 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] Buried lines marked (in the US: call 811 days before). Overhead lines, slopes and drop-offs inside the fence: none
 - [ ] GPS antenna on a known mark: reads within 5 cm. Off by ______
 - [ ] The same mark again after 10 minutes: within 5 cm. Off by ______
+      (`dirtlathe preflight ... --mark X,Y --marks marks.jsonl` reads it both times, and is content only with both)
+- [ ] The whole of `dirtlathe preflight`, with `--broker`: nothing `NOT OK`
 - [ ] The bridge printed the fences it uploaded, and says `restartNeeded`, not `ok`
 - [ ] `--fence-margin` is as small as the machine can turn in: ______ m
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay

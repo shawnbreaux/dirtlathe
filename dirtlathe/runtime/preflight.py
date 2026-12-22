@@ -1,0 +1,322 @@
+"""Before the bridge is started: `dirtlathe preflight` reads the autopilot, the position, the program and the broker,
+and says what is not as the field test needs it.
+
+The bridge sets up what it can and refuses to start without the engine's watchdog. This looks at what the bridge does
+not: the wiring settings a person typed in, the version of the firmware, where on the site the machine says it is, and
+the known mark. The mark is the only thing that shows a fix on a wrong solution, a base station that was moved or a
+wrong `--origin` (docs/SAFETY.md, "Still open", 3): every other check is content with a position that is a metre off.
+
+**It changes nothing.** It reads parameters and listens. Start it with the bridge stopped, on the bridge's port, or on
+a port of its own.
+
+Each line of the result is one of three:
+
+* `ok`      it was looked at and is as it should be;
+* `NOT OK`  it was looked at and is wrong: do not go on. The command exits with status 1;
+* `look`    it could not be told from here, or is a person's to judge.
+
+"All ok" is not permission to start. It says nothing about wires, levers, people or ground: that is the rest of
+docs/FIELD_CHECKLIST.md.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import time
+from collections import deque
+from collections.abc import Sequence
+from typing import Any, NamedTuple
+
+import numpy as np
+
+from .. import wire
+from ..checker import Model
+from ..geo import Frame
+from ..grid import points_in_polygon
+from .bus import Bus, parse_broker
+from .guard import site_limits
+from .mavlink import FIX_NAMES, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM
+from .stoptime import Listener, standing
+
+FIRST_SPEED_M_S = 0.45                  # 1 mph, and a hair: the checklist's speed for the first movement
+MARK_OFF_M = 0.05                       # the checklist's limit at the known mark
+MARK_AGAIN_S, MARK_OLD_S = 600.0, 12 * 3600.0    # a second reading at least ten minutes after one of today's
+CLOCKS_S = 2.0                          # the controller gives a machine whose clock is further off no orders
+TESTED = (4, 7, 3)                      # the ArduPilot Rover that docs/SAFETY.md was measured on
+MAV_TYPE_ROVER = 10
+LEFT, RIGHT = 73, 74                    # SERVOn_FUNCTION: throttle left and throttle right, the two drive levers
+OUTPUTS = range(1, 17)                  # SERVO1 to SERVO16
+
+
+class Check(NamedTuple):
+    """One line of the result: what was looked at, whether it is right (None: a person has to look), and what was
+    seen."""
+    name: str
+    ok: bool | None
+    detail: str
+
+
+# -- what the values mean (no vehicle needed) ---------------------------------------------------------------------
+def program_checks(model: Model, machine: str) -> list[Check]:
+    """The program: a fence to keep to, and a first movement no faster than the checklist says."""
+    out = []
+    boundary = (model.site.get("boundary") or {}).get("polygon")
+    out.append(Check("work area", bool(boundary), "the site states a boundary" if boundary else
+                     "the site states no boundary: only its zones and stockpiles would fence the machine in"))
+    q = model.machines[machine].get("max_speed")
+    slow = q is not None and float(q.si) <= FIRST_SPEED_M_S
+    out.append(Check("speed", True if slow else None, f"max_speed is {float(q.si) / 0.44704:.1f} mph" + (
+        "" if slow else ": the first movements are to be made at 1 mph") if q is not None else
+        "the machine has no max_speed, which means 3 mph: the first movements are to be made at 1 mph"))
+    return out
+
+
+def wanted_params(relay: int | None) -> list[str]:
+    """The parameters `param_checks` looks at, besides those the bridge sets (`VEHICLE_SETUP`)."""
+    n = None if relay is None else relay + 1
+    names = ["ARMING_SKIPCHK", "ARMING_CHECK", *(f"SERVO{i}_FUNCTION" for i in OUTPUTS)]
+    if n is not None:
+        names += ["SCR_ENABLE", WATCHDOG_PARAM, *(f"RELAY{n}_{w}" for w in ("FUNCTION", "PIN", "DEFAULT", "INVERTED"))]
+    return names
+
+
+def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
+    """The autopilot's settings, from the parameters it answered for (one it does not have is not in `p`)."""
+    out = []
+    if relay is None:
+        out.append(Check("engine kill", False, "no --kill-relay: a stuck lever could not be stopped by software"))
+    else:
+        n = f"RELAY{relay + 1}"
+        bad = [f"{name} is {p[name]:g}, not {want:g}" if name in p else f"{name} is not there"
+               for name, want in ((f"{n}_FUNCTION", 1), (f"{n}_DEFAULT", 0), (f"{n}_INVERTED", 0))
+               if p.get(name) != want]
+        if p.get(f"{n}_PIN", -1) < 0:
+            bad.append(f"{n}_PIN is not set")
+        out.append(Check("kill relay", not bad, "; ".join(bad) or
+                         f"{n} on pin {p[f'{n}_PIN']:g}, off at power-up, not inverted"))
+        runs = p.get("SCR_ENABLE") == 1 and WATCHDOG_PARAM in p
+        out.append(Check("engine kill watchdog", runs, "kill_watchdog.lua is running" if runs else
+                         "kill_watchdog.lua is not running: copy it to APM/scripts/ on the SD card, set SCR_ENABLE to "
+                         "1 and restart the autopilot"))
+    sides = {side: [i for i in OUTPUTS if p.get(f"SERVO{i}_FUNCTION") == code]
+             for side, code in (("left", LEFT), ("right", RIGHT))}
+    both = all(len(v) == 1 for v in sides.values())
+    out.append(Check("drive outputs", both, f"left lever on output {sides['left'][0]}, right on {sides['right'][0]}"
+                     if both else f"left lever (SERVOn_FUNCTION {LEFT}) on outputs {sides['left'] or 'none'}, right "
+                     f"({RIGHT}) on {sides['right'] or 'none'}: one each is needed"))
+    if "ARMING_SKIPCHK" in p:                                    # 4.7 names the checks left out; older ones those made
+        skips = p["ARMING_SKIPCHK"] != 0
+    elif "ARMING_CHECK" in p:
+        skips = p["ARMING_CHECK"] != 1
+    else:
+        skips = None
+    out.append(Check("arming checks", None if skips is None else not skips,
+                     "could not be read" if skips is None else
+                     "some of the autopilot's own checks before arming are switched off" if skips else "all are on"))
+    differ = [names[0] for names, want, _ in VEHICLE_SETUP
+              if (have := next((p[k] for k in names if k in p), None)) is None or abs(have - want) > 1e-6]
+    out.append(Check("bridge's settings", None if differ else True,
+                     f"the bridge will set {', '.join(differ)}" + (
+                         ". Start it once, then RESTART the autopilot: OA_TYPE counts only from its start"
+                         if "OA_TYPE" in differ else "") if differ else "already as the bridge wants them"))
+    return out
+
+
+def position_checks(gps: Any, ekf: bool | None, wander: dict | None, at: tuple[float, float] | None,
+                    inside: Sequence | None, min_fix: int) -> list[Check]:
+    """The position: the receiver's fix and its own error estimate, the autopilot's trust in it, whether a standing
+    machine would be taken for standing, and whether it is on the site at all."""
+    fix = getattr(gps, "fix_type", 0)
+    error = (getattr(gps, "h_acc", 0) or 0) / 1000.0
+    good = fix >= min_fix and (min_fix < 5 or error <= MAX_H_ACC_M)
+    out = [Check("fix", good, f"{FIX_NAMES.get(fix, fix)}, {getattr(gps, 'satellites_visible', '?')} satellites"
+                 + (f", its own error estimate {error:.3f} m" if error else ", no error estimate given")
+                 + ("" if good else f": {FIX_NAMES[min_fix]} is needed")),
+           Check("autopilot's position", ekf, "it trusts it" if ekf else
+                 "it does not trust it (yet): wait a minute, sky in view" if ekf is False else "not reported")]
+    if wander is not None:
+        out.append(Check("standing still", wander["ok"], f"fastest {wander['fastest_m_s']} m/s (the engine is cut at "
+                         f"{wander['limit_m_s']}), spread {wander['spread_m']} m in {wander['seconds']:.0f} s"))
+    if at is not None and inside is not None:
+        on = bool(points_in_polygon(list(inside), np.array([at[0]]), np.array([at[1]]))[0])
+        out.append(Check("on the site", on, f"it is at ({at[0]:.1f}, {at[1]:.1f})" + (
+            "" if on else ", outside the work area: is --origin right?")))
+    return out
+
+
+def mark_check(read: tuple[float, float], mark: tuple[float, float], unit_m: float, fix: int, earlier: list[dict],
+               now: float, spread_m: float = 0.0, min_fix: int = 6) -> tuple[Check, dict]:
+    """The receiver's reading at a known mark, in site units, beside those taken before (`earlier`). Good only when
+    it is within `MARK_OFF_M` and so was one taken at least ten minutes ago, today: one good reading can be luck, and
+    a base that settles or drifts shows only in time. A reading without the fix that is needed counts for nothing, and
+    one that jumped about (`spread_m`, from its mean) is not a reading. Also returns the line for the record."""
+    off = math.hypot(read[0] - mark[0], read[1] - mark[1]) * unit_m
+    row = {"mark": [round(c, 4) for c in mark], "read": [round(c, 4) for c in read], "off_m": round(off, 3),
+           "fix": fix, "wall": round(now, 1), "when": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now))}
+    said = f"the antenna reads {off * 100:.1f} cm from the mark"
+    row["spread_m"] = round(spread_m, 3)
+    if fix < min_fix:
+        return Check("known mark", False, f"{said}, but only with a {FIX_NAMES.get(fix, fix)} position"), row
+    if spread_m > MARK_OFF_M:
+        return Check("known mark", False, f"the readings jumped about, up to {spread_m * 100:.0f} cm: no use"), row
+    if off > MARK_OFF_M:
+        return Check("known mark", False, f"{said}, over {MARK_OFF_M * 100:.0f}: a wrong base position, --origin, "
+                                          "rotation or fix. Do not go on"), row
+    before = [r for r in earlier if r.get("mark") == row["mark"] and r.get("fix", 0) >= min_fix
+              and r.get("spread_m", 0.0) <= MARK_OFF_M and MARK_AGAIN_S <= now - r["wall"] <= MARK_OLD_S]
+    if not before:
+        return Check("known mark", None, f"{said}. Read it again in ten minutes (with --marks FILE, to compare)"), row
+    then = before[-1]
+    return Check("known mark", then["off_m"] <= MARK_OFF_M,
+                 f"{said}, and read {then['off_m'] * 100:.1f} cm {(now - then['wall']) / 60:.0f} minutes ago"), row
+
+
+def version_check(msg: Any, vehicle_type: int | None) -> Check:
+    """The firmware: an ArduPilot Rover, and the version the failsafe times were measured on."""
+    if vehicle_type != MAV_TYPE_ROVER:
+        return Check("firmware", False, f"this is not a ground rover (MAV_TYPE {vehicle_type}): load ArduPilot Rover")
+    v = getattr(msg, "flight_sw_version", 0)
+    if not v:
+        return Check("firmware", None, "a rover; it does not say which version")
+    have = (v >> 24 & 255, v >> 16 & 255, v >> 8 & 255)
+    text = "ArduPilot Rover " + ".".join(map(str, have))
+    return Check("firmware", True if have == TESTED else None, text + ("" if have == TESTED else
+                 f": docs/SAFETY.md was measured on {'.'.join(map(str, TESTED))}, others have not been tried"))
+
+
+# -- reading it ---------------------------------------------------------------------------------------------------
+class Reader(Listener):
+    """The listener of `stoptime`, which also reads parameters and keeps the receiver's own positions."""
+
+    def __init__(self, url: str, timeout: float = 30.0, relay: int = 0):
+        """Connect; see `Listener`."""
+        self.antenna: deque[tuple[float, float]] = deque(maxlen=2_000)     # (lat, lon) as the receiver gave them
+        self.params: dict[str, float] = {}
+        super().__init__(url, timeout, relay)
+
+    def take(self, msg: Any) -> None:
+        """Take in one message."""
+        super().take(msg)
+        if msg.get_srcSystem() != self.system:
+            return
+        if msg.get_type() == "GPS_RAW_INT" and msg.fix_type >= 3:
+            self.antenna.append((msg.lat / 1e7, msg.lon / 1e7))
+        elif msg.get_type() == "PARAM_VALUE":
+            self.params[str(msg.param_id).rstrip("\x00")] = float(msg.param_value)
+
+    def read_params(self, names: list[str], tries: int = 3) -> dict[str, float]:
+        """The parameters it answers for. One it does not have it does not answer for, so what is missing is asked for
+        `tries` times: a request can be lost."""
+        for _ in range(tries):
+            missing = [n for n in names if n not in self.params]
+            for i in range(0, len(missing), 10):                 # a few at a time: a slow radio link has little room
+                part = missing[i:i + 10]
+                for n in part:
+                    self.m.mav.param_request_read_send(self.system, self.component, n.encode(), -1)
+                self.listen(1.0, lambda: self.params.keys() >= set(part))     # noqa: B023 (called before `part` changes)
+        return {n: self.params[n] for n in names if n in self.params}
+
+    def version(self) -> Any:
+        """Its AUTOPILOT_VERSION message, or None."""
+        self.m.mav.command_long_send(self.system, self.component, 512, 0, 148, 0, 0, 0, 0, 0, 0)
+        self.listen(2.0, lambda: "AUTOPILOT_VERSION" in self.newest)
+        return self.newest.get("AUTOPILOT_VERSION")
+
+
+def broker_checks(site: str, broker: str, seconds: float = 3.0) -> list[Check]:
+    """The broker: that not just anybody may use it, that no e-stop is pressed, and, by the controller's heartbeat,
+    that this computer's clock agrees with the site computer's."""
+    b = parse_broker(broker)
+    closed = b.tls and bool(b.user or os.environ.get("DIRTLATHE_BROKER_USER"))
+    out = [Check("broker", closed, "encrypted, with a name and password" if closed else
+                 "open: anybody on the network could resume the machine. Use `dirtlathe broker` and mqtts://NAME@HOST")]
+    bus = Bus(broker, f"dirtlathe-preflight-{os.getpid()}").start(
+        [wire.topic(site, None, "safety"), wire.topic(site, None, "estop")])
+    pressed: bool | None = None
+    least: float | None = None                                   # the quickest heartbeat says most about the clocks
+    try:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            for topic, msg in bus.drain(0.1):
+                if topic.endswith("/estop"):
+                    pressed = msg.get("pressed") is not False    # one that cannot be read is a pressed one
+                elif isinstance(msg.get("timestamp"), str):
+                    try:
+                        d = time.time() - wire.parse_ts(msg["timestamp"])
+                    except ValueError:
+                        continue
+                    least = d if least is None or abs(d) < abs(least) else least
+    finally:
+        bus.stop()
+    out.append(Check("site e-stop", not pressed, "PRESSED" if pressed else "not pressed"))
+    out.append(Check("clocks", None if least is None else abs(least) <= CLOCKS_S,
+                     "the controller is not running: start `dirtlathe run` to compare them" if least is None else
+                     f"{abs(least):.1f} s apart from the site computer's"))
+    return out
+
+
+def _rows(path: str | None) -> list[dict]:
+    """The readings of the mark kept in a file, if there is one."""
+    if not path or not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(ln) for ln in f if ln.strip()]
+
+
+def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int | None = 0, min_fix: int = 6,
+                  broker: str | None = None, mark: tuple[float, float] | None = None, marks: str | None = None,
+                  margin_m: float = 10.0, seconds: float = 10.0) -> list[Check]:
+    """`dirtlathe preflight`: every check, in the order they are printed."""
+    if machine not in model.machines:
+        raise ValueError(f"no machine named {machine!r}")
+    out = program_checks(model, machine)
+    earlier = _rows(marks)                                       # read first: a broken file is told before the wait
+    v = Reader(url, relay=relay or 0)
+    try:
+        out.append(version_check(v.version(), v.kind))
+        names = [n for group, _, _ in VEHICLE_SETUP for n in group]
+        out += param_checks(v.read_params([*wanted_params(relay), *names]), relay)
+        # The position is judged by what comes from here on: one that has stopped coming must not pass on its last word.
+        v.track.clear()
+        v.antenna.clear()
+        for old in ("GPS_RAW_INT", "GLOBAL_POSITION_INT"):
+            v.newest.pop(old, None)
+        v.now.pop("ekf", None)
+        v.listen(seconds)
+        track, antenna = list(v.track), list(v.antenna)
+        try:
+            wander = standing(track)
+        except ValueError:
+            wander = None                                        # no positions: "autopilot's position" says so
+        gps, where = v.newest.get("GPS_RAW_INT"), v.newest.get("GLOBAL_POSITION_INT")
+        at = None
+        if where is not None and (where.lat or where.lon):
+            x, y = frame.wgs84_to_local(where.lat / 1e7, where.lon / 1e7)
+            at = (float(x), float(y))
+        out += position_checks(gps, v.now.get("ekf"), wander, at, site_limits(model, margin_m)[0], min_fix)
+    finally:
+        v.close()
+    if mark is not None:
+        if not antenna:
+            out.append(Check("known mark", False, "the receiver gave no position"))
+        else:
+            # The receiver's own position, not the autopilot's: the mark is under the antenna.
+            xs, ys = frame.wgs84_to_local([a[0] for a in antenna], [a[1] for a in antenna])
+            mx, my = float(xs.mean()), float(ys.mean())
+            spread = float(np.hypot(xs - mx, ys - my).max()) * frame.unit_m
+            check, row = mark_check((mx, my), mark, frame.unit_m, getattr(gps, "fix_type", 0), earlier, time.time(),
+                                    spread, min_fix)
+            out.append(check)
+            if marks:
+                with open(marks, "a", encoding="utf-8") as f:
+                    f.write(json.dumps(row) + "\n")
+    if broker:
+        out += broker_checks(model.site["name"], broker)
+    return out
+
+
+def text(checks: list[Check]) -> str:
+    """The result for people, one check a line."""
+    word = {True: "ok", False: "NOT OK", None: "look"}
+    return "\n".join(f"{word[c.ok]:7} {c.name:22} {c.detail}" for c in checks)
