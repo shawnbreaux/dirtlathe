@@ -329,6 +329,18 @@ def test_levers_that_do_not_return(field):
     assert off < 2.5 and "STILL MOVING" in f.text("bridge")
 
 
+def test_the_watchdog_script_stops_running(field):
+    """The autopilot's scripting is stopped while the rover drives: nothing would cut the engine if the bridge crashed
+    now. The bridge hears that the script is silent, holds the rover, and leaves it held."""
+    f, _ = field
+    f.rover.m.mav.command_long_send(f.rover.m.target_system, 1, 42701, 0, 2, 0, 0, 0, 0, 0, 0)   # SCRIPTING: stop
+    t0 = time.time()
+    hold, rest, far = f.rover.stops(t0, timeout=12.0)
+    show("watchdog script stopped", hold, rest, far)
+    assert hold < 5.0 and "killWatchdogLost" in f.text("bridge")
+    stays(f)
+
+
 def test_the_autopilot_or_a_person_stops_it(field):
     """Another ground station puts it in HOLD: the bridge leaves it there until a person's resume."""
     f, ctl = field

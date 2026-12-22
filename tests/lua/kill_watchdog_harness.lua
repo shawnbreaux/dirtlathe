@@ -1,6 +1,6 @@
 --[[
 Runs dirtlathe/kill_watchdog.lua against stand-ins for the ArduPilot bindings it uses (millis, gcs, param,
-relay) and checks what it does. Usage: lua5.4 kill_watchdog_harness.lua PATH/TO/kill_watchdog.lua
+relay) and checks what it does. Usage: lua5.4 kill_watchdog_harness.lua PATH/TO/kill_watchdog.lua VERSION
 Prints "all ok" and exits 0, or stops at the first failed assert. Driven by tests/test_safety.py.
 ]]
 
@@ -47,6 +47,11 @@ function millis() return after(u32(now)) end
 gcs = {}
 function gcs:last_seen() return after(u32(seen)) end
 function gcs:send_text(severity, text) texts[#texts + 1] = { severity, text } end
+local alive = {}                 -- the values it sent as DLK_WDOG
+function gcs:send_named_float(name, value)
+  assert(name == "DLK_WDOG", "the name the bridge listens for")
+  alive[#alive + 1] = value
+end
 param = {}
 function param:add_table(key, prefix, n) return key >= 0 and key <= 200 and prefix == "DLK_" and n == 1 end
 function param:add_param(key, i, name, default)
@@ -80,6 +85,29 @@ local function reset(timeout)
   params = { DLK_RELAY = 0, FS_GCS_TIMEOUT = timeout }
   relays, texts, broken, between = { [0] = 1, [1] = 0 }, {}, false, nil
 end
+
+-- It says that it is alive, twice a second and no more, with its version and its relay, and with 0
+-- while it watches none or one that is not set up. A binding that fails silences it.
+local version = tonumber(arg[2]) * 100   -- plus the relay it watches, which is 0
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+alive = {}
+for t = 0, 1900, 100 do step(200000 + t, 200000 + t) end
+assert(#alive == 4 and alive[1] == version and alive[4] == version, "alive twice a second, with its version")
+params.DLK_RELAY = -1
+step(202500, 202500)
+assert(alive[#alive] == 0, "watching none: 0")
+params.DLK_RELAY = 5
+step(203100, 203100)
+assert(alive[#alive] == 0, "watching a relay that is not set up: 0")
+params.DLK_RELAY = 1
+step(203700, 203700)
+assert(alive[#alive] == version + 1, "it says which relay it watches")
+reset(0.5)
+broken = true
+local before = #alive
+step(204400, 204400)
+assert(#alive == before and relays[0] == 0, "an error: the relay is off and it says nothing")
 
 -- Watching nothing: a silent bridge changes nothing.
 reset(3)

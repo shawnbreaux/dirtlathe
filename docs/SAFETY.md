@@ -42,6 +42,7 @@ review)*, each with a test that fails on the code as it was.
 | Autopilot dead | Its relay output goes low → relay drops | The wiring |
 | Vehicle not heard from while it drives or is stopping | Bridge, 3 s after its last heartbeat → e-stop and relay off (the vehicle may still hear) | Bridge, autopilot's receiving side |
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
+| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after it last said that it watches the relay. The engine keeps running: the bridge is there to stop it | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
@@ -153,7 +154,9 @@ dropped.
 5. **A blade measured from the machine's body** (`--blade-travel`) works its edge out from the command, so a stuck
    actuator cannot be seen.
 6. **Actuators report nothing to dirtlathe.** A wrong position is noticed only by what the machine then does.
-7. **The watchdog script** is checked when the bridge starts, not afterwards.
+7. **The watchdog script is heard, not proved.** It says twice a second that it runs, which copy it is and which relay
+   it watches, and the bridge stops the machine 3 s after the last time (`killWatchdogLost`). That it would cut the
+   engine is shown only by the checklist's `kill -9`.
 8. **The fence has a margin** for turning: 10 m unless `--fence-margin` says less.
 9. **`slow` rules** change the next order, not the one being driven.
 10. **`vda5050`, `nav2` and `opera` have weaker checks**: no stuck-lever or off-path check, a VDA 5050 robot may be
@@ -165,8 +168,8 @@ dropped.
     a stop for nothing. That fails the safe way, and it has not been seen in the simulator (GPS lost, GPS jumping),
     but it has never been tried on a real receiver: **stop the machine a few times on the stands and at the field
     before trusting it**, and expect to restart the engine if the fix is poor.
-13. **The bridge does not check which copy of `kill_watchdog.lua` the autopilot runs**, only that one runs. An older
-    copy is accepted. The checklist's line about copying it again is the only safeguard.
+13. **The version of `kill_watchdog.lua`** is a number written in it by hand. The bridge refuses another number, and a
+    copy from before it had one; a copy that somebody has edited and left the number alone is accepted.
 14. **People located by phone still lean on the time of day at the moment a fix arrives**, to know how old the phone
     says it is. A clock that is wrong at that moment makes that one fix look older (a wider circle) or newer than it
     is, until the phone's next fix.

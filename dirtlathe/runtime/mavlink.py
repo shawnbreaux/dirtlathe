@@ -90,6 +90,12 @@ ARM_RESEND_S = 1.0                    # how often an arming command not yet take
 # bridge reads the parameter to know the script is running, and sets it to the relay to watch.
 WATCHDOG_SCRIPT = "kill_watchdog.lua"
 WATCHDOG_PARAM = "DLK_RELAY"
+# Twice a second the script says that it is alive (NAMED_VALUE_FLOAT), which copy of it is on the SD card (an older one
+# had faults that are mended since) and which relay it watches: the version times 100, plus the relay; 0 for none.
+# Six of its messages can be lost before the machine is stopped.
+WATCHDOG_ALIVE = "DLK_WDOG"
+WATCHDOG_VERSION = 2                  # VERSION in kill_watchdog.lua: raise both with every change to the script
+WATCHDOG_SILENT_S = 3.0
 
 
 def watchdog_script() -> str:
@@ -245,6 +251,8 @@ class Vehicle:
         self.relay_unconfirmed = False          # an e-stop's relay-off not yet acknowledged by the vehicle
         self.ons = 0                            # relay-on commands not yet answered: their answers come first
         self.relay_answer: tuple[bool, int] | None = None     # the latest answer: (to an "on", MAV_RESULT)
+        self.dog: float | None = None           # what the autopilot's watchdog script last said (WATCHDOG_ALIVE)
+        self.dog_at = 0.0                       # and when it last said that it watches the relay
         try:
             # Before anything else, and above all before our heartbeat is sent: a vehicle still driving the mission
             # of a bridge that crashed must not be kept going by the next one while it is being set up.
@@ -339,6 +347,8 @@ class Vehicle:
             return "vehicleManualMode"
         if (self.disarming or self.relay_unconfirmed) and now - self.estop_at > UNCONFIRMED_S:
             return "stopUnconfirmed"
+        if self.kill_relay is not None and now - self.dog_at > WATCHDOG_SILENT_S:
+            return "killWatchdogLost"
         if self.pose is not None and now - self.pose_at > POSITION_FRESH_S:
             return "vehiclePositionStale"
         if self.ekf is not None and (not self.ekf & EKF_POSITION or self.ekf & (EKF_GUESSING | EKF_GPS_GLITCH)):
@@ -431,6 +441,10 @@ class Vehicle:
         elif t == "STATUSTEXT" and msg.severity <= 4 and msg.text != self.said:      # warnings and worse
             self.said = msg.text
             print(f"dirtlathe: autopilot says: {msg.text}", file=sys.stderr, flush=True)
+        elif t == "NAMED_VALUE_FLOAT" and str(msg.name).rstrip("\x00") == WATCHDOG_ALIVE:
+            self.dog = float(msg.value)
+            if self.kill_relay is not None and self.dog == WATCHDOG_VERSION * 100 + self.kill_relay:
+                self.dog_at = now               # any other value is no watchdog: another copy, or not this relay
         elif t == "FENCE_STATUS":
             self.breached = bool(msg.breach_status)
         elif t == "COMMAND_ACK" and msg.command == CMD_SET_RELAY:
@@ -708,6 +722,22 @@ class Vehicle:
                 raise ValueError(f"the vehicle did not accept {name} = {relay} (it reports {now:g})")
             print(f"dirtlathe: vehicle parameter {name}: {have:g} -> {relay} (the engine kill watchdog watches this "
                   "relay)", file=sys.stderr, flush=True)
+        # It now has to say that it is this version's copy and watches this relay. What it said before does not count.
+        self.dog, self.dog_at, asked = None, -1.0e9, time.monotonic()
+        while self.dog_at < asked and time.monotonic() - asked < WATCHDOG_SILENT_S:
+            self._beat()
+            msg = self.m.recv_match(blocking=True, timeout=0.1)
+            if msg is not None:
+                self._take(msg)
+        if self.dog_at < asked:
+            said = self.dog
+            pin = f"RELAY{relay + 1}_FUNCTION and RELAY{relay + 1}_PIN"
+            raise ValueError("the engine kill watchdog on the autopilot " + (
+                "is an older copy, which does not say what it is" if said is None else
+                f"watches no relay that is set up: check {pin}" if said == 0 else
+                f"says it is version {said // 100:g} and watches relay {said % 100:g}")
+                + f". This dirtlathe needs version {WATCHDOG_VERSION} on relay {relay}: copy "
+                f"{watchdog_script()} to APM/scripts/ on its SD card again and restart it")
 
     def _watched(self) -> None:
         """With the vehicle's set-up left alone (`--no-vehicle-setup`): check that the autopilot counts this bridge

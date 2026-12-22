@@ -276,6 +276,7 @@ class FakeRover(threading.Thread):
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
         self.h_acc = 0                            # the receiver's own error estimate, mm
         self.no_arm = False                       # refuse to arm (a pre-arm check fails)
+        self.dog = 2                              # the version of the watchdog script on board, where there is one
 
     def send_state(self):
         """Send what a vehicle streams: heartbeat, position and GPS status (RTK fixed)."""
@@ -289,6 +290,9 @@ class FakeRover(threading.Thread):
         if self.gps_on:
             mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
                                  h_acc=self.h_acc)
+        if "DLK_RELAY" in self.params and self.dog is not None:       # the script is on board and says it is alive
+            r = self.params["DLK_RELAY"]
+            mav.named_value_float_send(0, b"DLK_WDOG", self.dog * 100 + r if r >= 0 else 0.0)
         mav.ekf_status_report_send(self.ekf, 0.1, 0.1, 0.1, 0.1, 0.0)
         mav.fence_status_send(int(self.breach), int(self.breach), 0, 0)
         if self.gps2 is not None:
@@ -761,6 +765,50 @@ def test_mavlink_kill_relay_drops_when_the_bridge_stops(mqtt_broker):
         bridge.join(5)
 
 
+def test_an_older_watchdog_script_is_refused():
+    """The bridge starts only with this version's copy of the script, watching its relay: one that does not say what it
+    is, another version, and one that falls silent once the machine is at work are each no watchdog."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import WATCHDOG_VERSION, Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.origin, rover.params["DLK_RELAY"] = True, -1.0
+    assert rover.dog == WATCHDOG_VERSION                                  # raise the stand-in's with the script's
+    rover.start()
+    try:
+        for dog, says in ((None, "older copy"), (WATCHDOG_VERSION - 1, f"version {WATCHDOG_VERSION - 1}")):
+            rover.dog = dog
+            with pytest.raises(ValueError, match=says):
+                Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0, fences=[])
+            assert not rover.relays.get(0)                                # the engine was never let run
+        rover.dog = WATCHDOG_VERSION
+        v = Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0, fences=[])
+        try:
+            def fault_within(seconds: float, want) -> bool:
+                """Whether its fault becomes `want` within so long."""
+                end = time.time() + seconds
+                while time.time() < end:
+                    v.poll()
+                    if v.fault == want:
+                        return True
+                    time.sleep(0.02)
+                return False
+            assert fault_within(3.0, None)
+            rover.dog = None                                              # the script has failed, or was stopped
+            assert not fault_within(2.0, "killWatchdogLost")              # a few lost messages are not a fault
+            assert fault_within(2.0, "killWatchdogLost")
+            rover.dog = WATCHDOG_VERSION
+            assert fault_within(1.0, None)
+            rover.params["DLK_RELAY"] = 1.0                               # somebody pointed it at another relay
+            assert fault_within(4.0, "killWatchdogLost")
+        finally:
+            v.close()
+    finally:
+        rover.running = False
+        rover.join(5)
+
+
 def test_kill_watchdog_script_on_the_autopilot():
     """The autopilot's watchdog script, run by a real Lua 5.4 against stand-ins for ArduPilot's bindings: it switches
     the watched relay off once the bridge has been silent for FS_GCS_TIMEOUT, never switches it on, survives the
@@ -771,17 +819,18 @@ def test_kill_watchdog_script_on_the_autopilot():
     import shutil
     import subprocess
 
-    from dirtlathe.runtime.mavlink import watchdog_script
+    from dirtlathe.runtime.mavlink import WATCHDOG_VERSION, watchdog_script
     lua = shutil.which("lua5.4") or shutil.which("lua")
     harness = os.path.join(os.path.dirname(__file__), "lua", "kill_watchdog_harness.lua")
     if lua is None:                                    # no Lua program here: the same interpreter as a Python package
         lua54 = pytest.importorskip("lupa.lua54", reason="needs Lua 5.4 (or: pip install lupa)")
         vm = lua54.LuaRuntime()
-        vm.globals().arg = vm.table(watchdog_script())
+        vm.globals().arg = vm.table(watchdog_script(), WATCHDOG_VERSION)
         with open(harness, encoding="utf-8") as f:
             vm.execute(f.read())                       # an assert that fails raises here
         return
-    run = subprocess.run([lua, harness, watchdog_script()], capture_output=True, text=True, timeout=30)
+    run = subprocess.run([lua, harness, watchdog_script(), str(WATCHDOG_VERSION)], capture_output=True, text=True,
+                         timeout=30)
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == "all ok"
 
