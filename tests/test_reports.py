@@ -86,6 +86,140 @@ def test_late_reports_do_not_cut_the_engine_of_a_machine_that_stops():
     assert m.run(3.0) is None and m.g.standing
 
 
+# -- a machine that moves when it was said to stand ---------------------------------------------------------------
+def moving(m: Watched, seconds: float, speed=0.0, off=lambda t: 0.0, **how) -> tuple[float, float | None]:
+    """Let it move as `Watched.run` does, look by look: (for how long it was said to stand while it went at 0.1 m/s or
+    more, after how long its engine would be cut or None). `speed` and `off` are given the time in these seconds."""
+    wrong = 0.0
+    for i in range(round(seconds * 50)):
+        v = speed(i * 0.02) if callable(speed) else speed
+        if m.run(0.02, v, off=lambda t, i=i: off(i * 0.02), **how) is not None:
+            return wrong, i * 0.02
+        wrong += 0.02 if m.g.standing and abs(v) >= 0.1 else 0.0
+    return wrong, None
+
+
+def restless(m: Watched, seconds: float, **how) -> float:
+    """For how long a machine that does not move was said not to stand. Its engine is not to be cut."""
+    said = 0.0
+    for i in range(round(seconds * 50)):
+        assert m.run(0.02, off=lambda t, i=i: how["off"](i * 0.02) if "off" in how else 0.0,
+                     **{k: v for k, v in how.items() if k != "off"}) is None
+        said += 0.0 if m.g.standing else 0.02
+    return said
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0, 3.0])
+@pytest.mark.parametrize("back", [lambda t: MPH1 - 10 * MPH1 * (t - 0.2) if t < 0.4 else -MPH1,
+                                  lambda t: -0.2, lambda t: -MPH1 if t > 0.3 else 0.0])
+def test_a_machine_that_reverses_after_the_stop_is_not_seen_to_stand(hz, back):
+    """Told to stop, it goes on for 0.2 s and then backwards, on a lever thrown the other way. It was back where it had
+    been half a second before, which was taken for standing: for one to two and a half seconds it drove with nothing
+    owed, and a vehicle that fell silent then kept its engine."""
+    m = Watched(hz)
+    m.run(3.0, MPH1, go=True)
+    wrong, cut = moving(m, 8.0, lambda t: MPH1 if t < 0.2 else back(t))
+    assert wrong == 0.0 and cut is not None
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0])
+@pytest.mark.parametrize("speed", [MPH1, -MPH1, 0.2, -0.2])
+def test_a_machine_that_sets_off_after_it_stood_does_not_stand(hz, speed):
+    """It stopped and was seen to stand. Then it sets off by itself, either way. It was said to stand until it had gone
+    half a metre, and then its engine was cut: for 1.1 s at 1 mph, and for 2.5 s at 0.2 m/s. Now for as long as it takes
+    to go 15 cm, and two reports. Its engine is cut when it was before."""
+    m = Watched(hz)
+    m.run(3.0, MPH1, go=True)
+    assert m.run(2.0) is None and m.g.standing
+    wrong, cut = moving(m, 8.0, speed)
+    assert wrong <= 0.15 / abs(speed) + 2 / hz + 0.05
+    assert cut is not None and abs(cut - CREEP_M / abs(speed)) <= 2 / hz
+
+
+def test_a_machine_that_moved_and_stands_again_is_seen_to_stand():
+    """The other side: it rolls a foot and comes to rest. It does not stand while it rolls, and does a second later."""
+    for hz in (10.0, 5.0):
+        m = Watched(hz)
+        m.run(5.0)
+        wrong, cut = moving(m, 1.0, 0.3)
+        assert cut is None and wrong <= 0.5 + 2 / hz + 0.05 and not m.g.standing
+        assert restless(m, 4.0) <= 1.2 + 1 / hz and m.g.standing
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0, 3.0])
+def test_noise_does_not_make_a_standing_machine_move(hz):
+    """The other side: a minute and a half on the spot with an RTK fix, each position a centimetre off and wandering by
+    two more, one report in ten lost. It stands all the while: a link lost at any moment leaves its engine running."""
+    rng, m = random.Random(21), Watched(hz)
+    m.run(2.0)
+    slow, at = 0.0, 0.0
+
+    def off(t: float) -> float:
+        """A part that wanders over some twenty seconds, and a part that is new with every report."""
+        nonlocal slow, at
+        if m.t >= m.due - 1e-9:
+            m.sends = rng.random() > 0.1
+            slow = 0.995 * slow + rng.gauss(0.0, 0.002)
+            at = slow + rng.gauss(0.0, 0.01)
+        return at
+    assert restless(m, 90.0, off=off) == 0.0
+
+
+def test_a_nudge_and_a_bad_report_do_not_make_a_standing_machine_move():
+    """The other side: it is pushed a hand's width (9 cm, at once or over a second), and now and then one report is 20
+    to 40 cm off, which is not far enough to be taken for a leap. Neither is driving."""
+    rng = random.Random(8)
+    for hz in (10.0, 5.0, 3.0):
+        m = Watched(hz)
+        m.run(2.0)
+        noise = lambda t: rng.gauss(0.0, 0.008)                           # noqa: E731
+        for way in (1, -1, 1, -1):
+            m.x += way * 0.09 / FT
+            assert restless(m, 3.0, off=noise) == 0.0
+            assert moving(m, 1.0, -way * 0.09, off=noise)[1] is None and m.g.standing
+            assert restless(m, 2.0, off=noise) == 0.0
+            restless(m, max(m.due - m.t, 0.0))                            # until the next report is due: the bad one
+            bad = way * rng.uniform(0.2, 0.4)
+            assert restless(m, 1 / hz, off=lambda t, b=bad: b) == 0.0
+            assert restless(m, 2.0, off=noise) == 0.0
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0])
+def test_leaps_and_a_flickering_fix_do_not_make_a_standing_machine_move(hz):
+    """The other side: its position leaps by metres and back, and its fix goes for a moment while the position wanders
+    off by up to half a metre and comes back. It is held for the leaps, and it stands all the while."""
+    rng, m = random.Random(13), Watched(hz)
+    m.run(2.0)
+    for _ in range(12):
+        at = float(rng.randint(-3, 3))
+        assert restless(m, rng.uniform(0.7, 2.0), off=lambda t, a=at: a) == 0.0
+    m = Watched(hz)
+    m.run(2.0)
+    wander, aim = 0.0, 0.0
+
+    def off(t: float) -> float:
+        """How far the position is off, eased toward where it is going (0 with a fix) with every report."""
+        nonlocal wander
+        if m.t >= m.due - 1e-9:
+            wander += (aim - wander) * (0.3 if hz == 10.0 else 0.5)
+        return wander
+    for _ in range(15):
+        aim = 0.0
+        assert restless(m, rng.uniform(0.3, 4.0), off=off) == 0.0
+        aim = rng.uniform(-0.5, 0.5)
+        assert restless(m, rng.uniform(0.1, 1.0), fixed=lambda t: False, off=off) == 0.0
+
+
+def test_a_machine_that_is_towed_stands():
+    """The other side: it cannot drive (disarmed, engine off) and is pulled away. Nothing is owed by it."""
+    m = Watched()
+    m.run(2.0)
+    for _ in range(200):
+        m.x += 0.5 * 0.02 / FT
+        assert m.g.look((m.x, 50.0, 0.0), False, powered=False, now=m.t, at=m.t) is None and m.g.standing
+        m.t += 0.02
+
+
 # -- few reports, and a machine faster than its program says ----------------------------------------------------------
 @pytest.mark.parametrize("hz", [10.0, 5.0, 4.0, 3.0, 2.0])
 @pytest.mark.parametrize("speed", [0.15, MPH1, 1.34, 2.0, 4.0, 6.0])

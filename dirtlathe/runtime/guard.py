@@ -68,6 +68,11 @@ SELDOM_HZ, SELDOM_S = 3.0, 3.0
 # without a pause, for `STOP_PROOF_S` and `ASTRAY_M` is not standing. (A poor position wanders and leaps, but not so far
 # and so steadily: a judgement, not measured on a receiver.)
 ASTRAY_M_S, ASTRAY_M = 0.3, 2.0
+# Whether a machine stands is also asked of the reports themselves, whichever way they go: it stirs while its two latest
+# positions lie farther than `STIR_M` from where it was within the last `STIR_S`. More than a hand's width and all the
+# noise of a good position, so that a nudge is not taken for driving; and two reports, so that one bad one is not.
+# Once it stirs it does so until those positions lie within half of `STIR_M` of each other.
+STIR_S, STIR_M, STIR_REPORTS = 1.2, 0.15, 5
 NOT_MOVING_S, NOT_MOVING_M = 20.0, 0.3  # told to go, it must cover the distance within the time
 OFF_PATH_M = 4.0              # farthest from its path (ArduPilot turns up to 2 m early at a corner)
 FAST, FAST_M_S, FAST_S = 1.3, 0.3, 1.0    # faster than 1.3 times its max_speed and 0.3 m/s, for a second: too fast
@@ -133,6 +138,8 @@ class Guard:
         self.reported: float | None = None   # when the last position was reported
         self.track: deque[tuple[float, float, float]] = deque(maxlen=256)    # the last moments' reports: when, x, y
         self.raw: deque[tuple[float, float, float]] = deque(maxlen=256)      # the same, longer, and no leap taken out
+        self.near: deque[tuple[float, float, float]] = deque(maxlen=64)      # as `track`, over `STIR_S`, good ones only
+        self.stirs = False                   # its latest good positions show it moving, though nothing was asked of it
         self.heard: deque[float] = deque(maxlen=round(SELDOM_HZ * SELDOM_S))     # when the latest reports came
         self.leapt = -math.inf               # when its position last leapt while it was to stand still
         self.going = False
@@ -149,8 +156,10 @@ class Guard:
     @property
     def standing(self) -> bool:
         """Whether nothing is owed: the machine was not told to drive, and if it was told to stop it has since been
-        seen to stand still. False while it drives, and after a stop until it is seen standing."""
-        return not self.going and self.stop_at is None
+        seen to stand still. False while it drives, after a stop until it is seen standing, and while its positions
+        show it moving again by itself: a machine that is not heard from any more keeps its engine only if this is
+        true, so it must not be true of one that was last seen under way."""
+        return not self.going and self.stop_at is None and not self.stirs
 
     # -- an order, before it is driven --------------------------------------------------------------
     def check_order(self, order: dict, beat_stamp: float | None) -> str | None:
@@ -285,6 +294,7 @@ class Guard:
             # But the time it has to stop is not given again: see below.
             self.track.clear()
             self.raw.clear()
+            self.near.clear()
             self.fast_since = self.astray = None
             if self.going and not go:
                 self.going, self.stop_at = False, now
@@ -307,6 +317,10 @@ class Guard:
             dx, dy = leap
             self.leapt = at
             self.track = deque(((t, a + dx, b + dy) for t, a, b in self.track), maxlen=self.track.maxlen)
+            # Whether it stirs is asked afresh of the reports from here on. Moved along like the rest, the positions
+            # before a leap would show a machine driving whenever a bad report was taken for a leap on its way back
+            # only, as one is that came out after a longer gap.
+            self.near.clear()
             if self.anchor is not None and settled:                # else `_settle` sees to it
                 self.anchor = (self.anchor[0] + dx, self.anchor[1] + dy)
             if self.astray is not None:
@@ -322,6 +336,16 @@ class Guard:
             self.track.popleft()
         while at - self.raw[0][0] > RUN_LONGEST_S:
             self.raw.popleft()
+        # For `stirs`: good positions only. A poor one wanders farther than a machine has to go to be seen driving, and
+        # one that has only just become good again is still coming back from where it wandered.
+        if not settled:
+            self.near.clear()
+        elif fresh:
+            self.near.append((at, x, y))
+        # Over `STIR_S`; longer only where the reports come so seldom that fewer than it takes would be left.
+        while self.near and (at - self.near[0][0] > 2 * STIR_S
+                             or (at - self.near[0][0] > STIR_S and len(self.near) > STIR_REPORTS)):
+            self.near.popleft()
         t0, x0, y0 = self.track[0]
         speed = math.hypot(x - x0, y - y0) * self.u / (at - t0) if at - t0 >= 0.4 - 1e-6 else None
         if not go or speed is None or speed <= FAST * self.max_speed + FAST_M_S:
@@ -333,7 +357,7 @@ class Guard:
         if go:
             if not self.going or self.moved is None:
                 self.going, self.stop_at, self.anchor, self.moved = True, None, None, (now, x, y)
-                self.astray = None
+                self.astray, self.stirs = None, False
             elif math.hypot(x - self.moved[1], y - self.moved[2]) * self.u > NOT_MOVING_M:
                 self.moved = (now, x, y)
             elif now - self.moved[0] > NOT_MOVING_S:
@@ -344,6 +368,15 @@ class Guard:
             return None
         if self.going:
             self.going, self.stop_at = False, now
+        # Whether it moves, by the reports alone. This changes what `standing` says and nothing else: no engine is cut
+        # for it here, and the proof asked after a stop is as it was. Told to stop, a machine that reversed at once went
+        # through "no distance covered" and was said to stand while it drove; and one that had stood and set off by
+        # itself was said to stand until it had crept half a metre. A machine that cannot drive is being moved by
+        # someone. With too few good positions nothing new can be said, and what was said last stays.
+        if not powered:
+            self.stirs = False
+        elif fresh and len(self.near) >= STIR_REPORTS:
+            self.stirs = self._stirs()
         if settled and self.anchor is not None:
             self._settle(x, y, self.anchor)
         if powered and (self.stop_at is None or now - self.stop_at > STOP_PROOF_S) and fresh and self._runs(settled):
@@ -399,6 +432,17 @@ class Guard:
         if self.unsettled and math.hypot(*off) > math.hypot(*self.crept):
             self.anchor, off = (x - self.crept[0], y - self.crept[1]), self.crept
         self.unsettled, self.crept = False, off
+
+    def _stirs(self) -> bool:
+        """Whether the last good positions show the machine moving: the newest lies farther than `STIR_M` from at least
+        two of the others, and the one before it from at least one. So no single report makes a machine move, wherever
+        it lies and whenever it came. Once it moves, half that distance says that it still does: one that turns round
+        slowly is, for a moment, nowhere far from where it has just been."""
+        *older, (_, xb, yb), (_, xa, ya) = self.near
+        far = STIR_M / self.u / (2 if self.stirs else 1)
+        if not self.stirs and not any(math.hypot(xb - x, yb - y) > far for _, x, y in older):
+            return False
+        return sum(math.hypot(xa - x, ya - y) > far for _, x, y in [*older, (0.0, xb, yb)]) >= 2
 
     def _runs(self, settled: bool) -> bool:
         """Whether the machine has gone on the same way with each of the last reports. On a position that is not good,
