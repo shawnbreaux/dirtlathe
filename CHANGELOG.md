@@ -5,6 +5,15 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **The bridge knows which copy of `kill_watchdog.lua` the autopilot runs, and whether it still runs.** The script says so
+  twice a second, with its version and the relay it watches. The bridge will not start with another copy or another
+  relay, and holds the machine when it has not heard it for 3 s (`killWatchdogLost`). It was looked for once, at the
+  start, and any copy was accepted. **Copy the script to the autopilot again: the bridge refuses the old one.**
+  It has to say so twice, half a second apart, before the bridge starts; what it said some time ago does not count, nor
+  what another component or vehicle says; and the engine's relay stays off until it is heard.
+- **An error in `kill_watchdog.lua` cannot end it**, not even when the message about the error fails too, and it looks again
+  after 0.1 s and not after 1 s.
+
 For the first field test. **None of it has run on a machine.**
 - **`dirtlathe preflight`** reads, before the bridge is started, what the bridge does not look at: the kill relay's
   settings, which outputs move the levers, the arming checks, the firmware's version, the fix and how much a standing
@@ -18,6 +27,13 @@ For the first field test. **None of it has run on a machine.**
   is compared with the simulator's own position.
 
 ## [0.0.18] - 2026-12-22
+
+Simulator
+- **A second site built from the same loaded program runs.** `Sim(model)` adds tasks to the model (strips, a
+  pipe's steps, layers, the fill left out); a second `Sim` or controller built from that model added a second set
+  beside them, and a site with topsoil, layers or a pipe ended in `KeyError: 'strip_pad'` at its first cycle.
+  The second site now replaces the first one's strip, pipe and layer tasks (`stages.imply`, tasks marked
+  `staged`). The command line was not affected: it loads the program anew for every run.
 
 Findings of an audit of the runtime's safety rules (21 December), each with a test that fails on the code as it was:
 - **A position that drops out no longer gives a moving machine its time again.** Told to stop and still moving, a
@@ -41,6 +57,19 @@ Findings of an audit of the runtime's safety rules (21 December), each with a te
   and `dirtlathe run --expect-sensor NAME` makes a sensor that never starts stop the site.
 - `test_mavlink_setup_makes_the_vehicle_protect_itself` is skipped without pymavlink, like the other MAVLink tests;
   it failed with `ModuleNotFoundError` there.
+
+What was left of the second review's last look (17 December), each with a test that fails on the code as it was:
+- **A heartbeat landing while the engine kill watchdog looks no longer cuts the engine.** `kill_watchdog.lua` read the
+  time and then when the bridge was last heard; a heartbeat between the two made the silence 49.7 days. It reads them
+  the other way round now. **Copy the script to the autopilot again.**
+- **A program starts only once the broker has confirmed every subscription** (`Bus.start`), and a machine is announced
+  online only then. A slow broker could hand over a pressed e-stop after the bridge had switched the engine's relay
+  on. **A refused subscription, or one not confirmed within 10 s, is an error and the program exits**; it ran on,
+  deaf to that topic. Refused after a reconnect, the program leaves the broker and says why, so a machine stops.
+- The bridge listens for the whole 0.3 s to what the broker has kept before it touches the vehicle, not only until the
+  first message, and looks for an e-stop before each relay-on command it sends, not after it.
+- A phone, tracker or scanner whose time stamp is not a number, infinite or `true` is refused and its last good fix
+  goes on growing old. Infinity counted as this very moment.
 
 Property tests (Hypothesis) for the lexer, parser, units and evaluator (`tests/test_language.py`), and what they
 found:

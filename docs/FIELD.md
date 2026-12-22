@@ -130,8 +130,9 @@ the fences (`OA_TYPE`), and ArduPilot will not arm until it has restarted with t
 The bridge checks for it: with `--kill-relay` it refuses to start unless the script is running, and it tells the
 script which relay to watch (the script's `DLK_RELAY` parameter). The script drops the relay once the bridge has
 been silent for `FS_GCS_TIMEOUT` and `FS_TIMEOUT` together (dirtlathe sets 0.5 and 0.3 s), and never later than 0.8 s
-whatever they are. It never switches the relay on. **Copy the script again after updating dirtlathe**: an older copy
-waits longer.
+whatever they are. It never switches the relay on. **Copy the script again after updating dirtlathe**: it says
+twice a second which copy it is and which relay it watches, and the bridge starts with nothing but its own version and
+stops the machine when the script falls silent for 3 s.
 
 Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, and the engine dies:
 
