@@ -25,6 +25,7 @@ review)*, each with a test that fails on the code as it was.
 | The blade's actuator | `runtime/blade.py` → `implement` → servo output | Moves only while the machine may; frozen while it is stopped |
 | `--blade-zero` | Lowers the blade at once when the command is run | **Nothing: stand clear before running it** |
 | `dirtlathe conform` | Drives short passes, and sends its own resume | The person who runs it |
+| `dirtlathe drive` | One straight line, for the first movement. It stops the machine first and never sends a resume | A person's resume: **it then sets off at once** |
 | `dirtlathe blade` | Valve boards beside AgOpenGPS, a person aboard | The board's work switch |
 | `vda5050`, `nav2`, `opera` | Other vehicles through the same bridge loop | The same `go` |
 | The transmitter or a ground station | Straight to the autopilot | The person holding it; the bridge keeps its hands off |
@@ -140,8 +141,8 @@ off within 3 s on a quiet computer, within 5 s on CI runners, where position noi
 standing and the 0.5 m creep limit trips instead, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
 
 So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
-its actuators have to bring the levers back. Measure it (the checklist says how), start at 1 mph, and lower `max_speed` if
-it does not make it.
+its actuators have to bring the levers back. Measure it (the checklist says how; `dirtlathe stoptime` takes the times
+from the autopilot's reports), start at 1 mph, and lower `max_speed` if it does not make it.
 
 What the simulator showed that the stand-in had not, all fixed: the speed limit was forgotten after every stop and
 resume, and the machine then drove at ArduPilot's default; a lost link took 2.5 s to come to rest, so the limits are
@@ -162,7 +163,9 @@ dropped.
    best (`mqtt: stats_interval: 15`). Until then its last picture stands. And a statistics message is believed until
    the next one comes: if Frigate stopped sending statistics while still answering, the old rates would stand.
 3. **A slow position drift** is not seen: an RTK fix on a wrong solution, a base station that was moved, or a wrong
-   `--origin` puts the fences in the wrong place with every check content. Check a known mark each time.
+   `--origin` puts the fences in the wrong place with every check content. Check a known mark each time:
+   `dirtlathe preflight --mark X,Y --marks FILE` reads the receiver on the mark, twice, ten minutes apart. **It is a
+   check before the start, not a watch**: a base that is moved during the work is still not seen.
 4. **With the kill relay absent** (`--kill-relay` not given) a stuck lever cannot be stopped by software.
 5. **A blade measured from the machine's body** (`--blade-travel`) works its edge out from the command, so a stuck
    actuator cannot be seen.
@@ -180,7 +183,9 @@ dropped.
     estimate can wander faster than 0.10 m/s while the machine stands, and the engine would then be cut 1.5 s after
     a stop for nothing. That fails the safe way, and it has not been seen in the simulator (GPS lost, GPS jumping),
     but it has never been tried on a real receiver: **stop the machine a few times on the stands and at the field
-    before trusting it**, and expect to restart the engine if the fix is poor.
+    before trusting it**, and expect to restart the engine if the fix is poor. `dirtlathe stoptime --standing 120`
+    measures how much the position of a standing machine wanders, by the same rule. It has not seen a real receiver
+    either.
 13. **The version of `kill_watchdog.lua`** is a number written in it by hand. The bridge refuses another number, and a
     copy from before it had one; a copy that somebody has edited and left the number alone is accepted.
 14. **People located by phone still lean on the time of day at the moment a fix arrives**, to know how old the phone

@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -30,10 +31,15 @@ from test_bridges import ARDUROVER, Controller
 from test_safety import free_port, until
 
 from dirtlathe import wire
+from dirtlathe.checker import check
+from dirtlathe.drive import drive as drive_command
 from dirtlathe.geo import Frame
 from dirtlathe.landxml import write_grid_tin
+from dirtlathe.parser import parse
 from dirtlathe.runtime.bus import Bus
 from dirtlathe.runtime.mavlink import watchdog_script
+from dirtlathe.runtime.preflight import run_preflight, text
+from dirtlathe.runtime.stoptime import run_stoptime
 
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(ARDUROVER is None, reason="needs ArduPilot Rover SITL (ARDUROVER)")]
 
@@ -55,8 +61,9 @@ class Rover(threading.Thread):
 
     The observer is not the ground station the failsafe watches. It also works the simulator's faults."""
 
-    def __init__(self, folder, instance: int):
-        """Start the firmware at (40, 100) on the site, with the kill relay set up and the watchdog script on board."""
+    def __init__(self, folder, instance: int, more: str = ""):
+        """Start the firmware at (40, 100) on the site, with the kill relay set up and the watchdog script on board.
+        `more`: further parameters, as in a parameter file."""
         super().__init__(daemon=True)
         os.environ.setdefault("MAVLINK20", "1")
         from pymavlink import mavutil
@@ -65,7 +72,8 @@ class Rover(threading.Thread):
         (folder / "scripts").mkdir()
         shutil.copy(watchdog_script(), folder / "scripts")
         (folder / "kill.parm").write_text("SCR_ENABLE 1\nRELAY1_FUNCTION 1\nRELAY1_PIN 1\nRELAY1_DEFAULT 0\n"
-                                          "OA_TYPE 2\n")       # as after the first start, which sets it
+                                          "OA_TYPE 2\n"        # as after the first start, which sets it
+                                          + more)
         self.frame = Frame(FT, 0.0, LAT, LON)
         lat, lon = self.frame.local_to_wgs84(40.0, 100.0)
         self.log = open(folder / "rover.log", "w")  # noqa: SIM115 (closed in `end`)
@@ -152,8 +160,9 @@ class Rover(threading.Thread):
 class Field:
     """The site in a folder, the rover on it, and the bridge as a process of its own."""
 
-    def __init__(self, folder, broker: str, instance: int):
-        """Write the program and its two surfaces (the ground a foot above design) and start the rover."""
+    def __init__(self, folder, broker: str, instance: int, more: str = ""):
+        """Write the program and its two surfaces (the ground a foot above design) and start the rover (`more`: with
+        these further parameters)."""
         self.folder, self.broker = folder, broker
         xs, ys = np.arange(-4.0, 409.0, 8.0), np.arange(-4.0, 209.0, 8.0)
         flat = np.ones((len(ys), len(xs)))
@@ -163,7 +172,7 @@ class Field:
         self.program.write_text(SITE)
         self.procs: dict[str, subprocess.Popen] = {}
         self.logs = []
-        self.rover = Rover(folder, instance)
+        self.rover = Rover(folder, instance, more)
 
     def run(self, name: str, *argv: str) -> None:
         """Start a program of the site; what it prints goes to NAME.log."""
@@ -286,6 +295,89 @@ def test_the_bridge_crashes(field):
     stays(f)
     ctl.ready(timeout=30)
     drive(f, ctl, "o2")
+
+
+def test_the_stop_timer_agrees_with_the_simulator(field):
+    """`dirtlathe stoptime`, listening on a third port, times the bridge's death as the simulator itself saw it, and
+    finds a standing rover standing. Nothing it sends keeps the failsafe or the watchdog from acting."""
+    f, _ = field
+    began = time.time()
+    r = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "kill -9", f"kill -9 {f.procs['bridge'].pid}", watch_s=5.0)
+    t0 = next(t for t, m in f.rover.modes if m == 4 and t > began) - r["hold_s"]
+    hold, rest, far = f.rover.stops(t0)
+    show("stop timer: the simulator", hold, rest, far)
+    show("stop timer: what it said", r["hold_s"], r["rest_s"] or math.nan, r["distance_m"] or math.nan, r["why"])
+    assert r["ok"] is True and r["do_status"] == 0 and r["moved_again_m"] < 0.3, r
+    assert rest - 0.15 < r["rest_s"] < rest + 0.4, (r, rest)         # its positions come every 0.1 s
+    assert abs(r["distance_m"] - far) < 0.4, (r, far)
+    assert r["relay_off_s"] < 1.2                                  # it is not taken for the bridge
+    still = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "", standing_s=15.0)
+    print(f"      standing: {still}", flush=True)
+    assert still["ok"] is True
+
+
+def test_preflight_reads_the_real_firmware(field):
+    """`dirtlathe preflight` on the third port: the firmware has every parameter it asks for, under that name, and one
+    the bridge has set up passes. (The arming checks are the simulator's own: any answer but "not there" will do.)"""
+    f, ctl = field
+    t0 = time.time()
+    ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
+    f.rover.stops(t0)
+    model, _ = check(parse(SITE))
+    got = {c.name: c for c in run_preflight(model, "dz1", f"tcp:127.0.0.1:{f.rover.port + 1}", f.rover.frame, 0, 3)}
+    print("\n" + text(list(got.values())), flush=True)
+    for name in ("firmware", "kill relay", "engine kill watchdog", "drive outputs", "bridge's settings",
+                 "autopilot's position", "fix", "standing still", "on the site"):
+        assert got[name].ok is True, got[name]
+    assert got["arming checks"].ok is not None
+    assert f.rover.relay is True and f.rover.mode == 4             # and it has changed nothing
+
+
+def test_the_loader_kit_drives(tmp_path, mqtt_broker):
+    """The field kit, end to end: the firmware with `examples/field/loader.param` on board and no radio receiver, as on
+    the loader; `dirtlathe preflight` finds nothing wrong; `dirtlathe drive` waits for a person, drives a line at 1 mph,
+    and `dirtlathe stoptime` times the stop that ends it. The board's own pin and ports are the simulator's."""
+    kit = (Path(__file__).parent.parent / "examples" / "field" / "loader.param").read_text()
+    for name in ("RELAY1_PIN", "SERIAL3_PROTOCOL", "GPS1_TYPE"):              # of the real board
+        assert f"\n{name}," in kit
+        kit = "\n".join(ln for ln in kit.splitlines() if not ln.startswith(name + ","))
+    f = Field(tmp_path, mqtt_broker, next(INSTANCES), kit + "\nSIM_RC_FAIL 1\n")
+    f.program.write_text(SITE.replace("3 mph", "1 mph"))
+    model, _ = check(parse(f.program.read_text()))
+    port, said, out = f"tcp:127.0.0.1:{f.rover.port + 1}", [], []
+    person = Bus(mqtt_broker, "person").start([])
+    hand = threading.Thread(target=lambda: out.append(drive_command(model, "dz1", mqtt_broker, (180.0, 100.0),
+                                                                    max_s=150.0, say=said.append)), daemon=True)
+
+    def tell(action: str) -> None:
+        """What a person sends."""
+        person.pub(wire.topic("yard", "dz1", "instantAction"),
+                   wire.instant_action("yard", "dz1", 1, action, "test", ts=time.time()), qos=1)
+    try:
+        f.bridge()
+        assert until(lambda: f.rover.relay is True, timeout=60), f.text("bridge")
+        time.sleep(35.0)                                           # the autopilot settles on its position
+        got = run_preflight(model, "dz1", port, f.rover.frame, 0, 3)
+        print("\n" + text(got), flush=True)
+        assert not [c for c in got if c.ok is False], text(got)
+        hand.start()
+        assert until(lambda: any("AT ONCE" in s for s in said), timeout=20), said
+        stays(f, 4.0)                                              # nobody has said go
+        end = time.time() + 60
+        while f.rover.speed() < 0.3 and time.time() < end:
+            tell("resume")
+            time.sleep(2.0)
+        assert f.rover.speed() > 0.3, (said, f.text("bridge")[-900:], f.rover.said[-12:])
+        time.sleep(8.0)
+        assert f.rover.speed(2.0) < 0.6, f.rover.speed(2.0)        # 1 mph is 0.45 m/s
+        flag = [sys.executable, "-m", "dirtlathe.cli", "delay", str(f.program), "safety", "--broker", mqtt_broker]
+        r = run_stoptime(port, "delay", " ".join(flag), watch_s=5.0)
+        print(f"      {r}", flush=True)
+        assert r["ok"] is True, r
+    finally:
+        hand.join(200)
+        person.stop()
+        f.end()
 
 
 def test_the_controller_falls_silent(field):
