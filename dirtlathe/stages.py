@@ -140,6 +140,18 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
     Changes `model` in place; `log` is told what was added and what could not be.
     """
     tasks, zones = model.tasks, model.zones
+    # A site built from this model before left its strip, pipe and layer tasks in it (marked `staged` below). Taken
+    # for the program's own, they got a second set added beside them (`strip_pad_` next to `strip_pad`), and the
+    # first set, with no cells to work, ended the run in a KeyError at its first cycle. So they are taken out
+    # here, with every wait for them, and added afresh: the targets returned must be worked out again anyway.
+    # (The fill tasks of fill.py need no such care: the second site finds the fill asked for and adds nothing.)
+    earlier = {n for n, t in tasks.items() if t.get("staged")}
+    for n in earlier:
+        del tasks[n]
+    for t in tasks.values():
+        if earlier and "after" in t:
+            t["after"] = [d for d in t["after"] if d.get("task") not in earlier]
+    before_stages = set(tasks)
     st = Stages(final=finished(model, design, masks, unit), subgrade=subgrade(model, design, masks, unit))
     layered: list[str] = []
     for zn, z in zones.items():
@@ -237,5 +249,8 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
                 + (f" on {', '.join(fabric)}" if fabric else "")
                 + (f", from {', '.join(src)})" if src else ": no stockpile holds it yet)"))
             fabric, prev = [], name
+    for n, t in tasks.items():
+        if n not in before_stages:
+            t["staged"] = True                # added here: the next site built from this model replaces it
     model.order = _order(tasks)               # implied tasks change the dependency order: recompute it
     return st

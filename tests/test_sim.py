@@ -216,3 +216,23 @@ def test_a_rule_that_cannot_be_worked_out_holds(tmp_path):
     cond = parse(f"dirtlathe 0.0.1\ntask t {{ until {nan} > 1 min }}\n").decls[0].get("until").args[0]
     assert evaluate(cond, s) is False                         # an `until` is not met by it
 
+
+
+def test_a_second_site_built_from_the_same_program_runs_as_the_first():
+    """A site adds tasks to the program it is built from: the strips, the pipe's steps, the layers. Built again
+    from the same loaded program, it must replace the first site's tasks with its own, not add a
+    second set beside them. It did, and the run ended in `KeyError: 'strip_pad'` at its first cycle."""
+    with open(os.path.join(EXAMPLES, "pad_north_full.dirt"), encoding="utf-8") as f:
+        model, diags = check(parse(f.read()))
+    assert not has_errors(diags)
+    written = list(model.tasks)
+    first = quiet(model, events=Events.none())
+    tasks, order = list(model.tasks), list(model.order)
+    waits = {n: list(t.get("after", [])) for n, t in model.tasks.items()}
+    assert len(tasks) > len(written)                         # the site added its own
+    report = first.run()
+    second = quiet(model, events=Events.none())
+    assert (list(model.tasks), list(model.order)) == (tasks, order)
+    assert second.run() == report
+    # A task of the program's own waits for the same tasks as after the first: nothing is added twice.
+    assert {n: t.get("after", []) for n, t in model.tasks.items()} == waits
