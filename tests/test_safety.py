@@ -18,6 +18,7 @@ import urllib.request
 import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES
+from minibroker import CONNECT, PUBLISH, SUBACK, SUBSCRIBE, MiniBroker, packet, text
 
 from dirtlathe import wire
 from dirtlathe.checker import check, has_errors
@@ -139,6 +140,102 @@ def test_bus_order_and_failed_connection(mqtt_broker):
     # the leak check (conftest) fails this test if the failed connection left a thread or socket behind
 
 
+class SlowBroker(MiniBroker):
+    """The stand-in broker, with a say in how subscriptions are answered: after `delay` seconds each, and those in
+    `answers` with that code (0x80: refused; None: not at all) instead of granted. It notes what it is sent."""
+
+    def __init__(self, delay: float = 0.0, answers: dict[str, int | None] | None = None):
+        """Listen on a free port of this computer."""
+        self.delay, self.answers = delay, answers or {}
+        self.published: list[tuple[str, float]] = []        # what clients published: (topic, when)
+        self.confirmed: list[float] = []                    # when each subscription was granted
+        self.connections = 0
+        super().__init__()                                  # last: it starts to listen here
+
+    def _packet(self, c, kind, flags, b):
+        """Act on one packet. False when the client says goodbye."""
+        if kind == CONNECT:
+            self.connections += 1
+        elif kind == PUBLISH:
+            self.published.append((text(b, 0)[0].decode(), time.monotonic()))
+        elif kind == SUBSCRIBE:
+            time.sleep(self.delay)
+            code = self.answers.get(text(b, 2)[0].decode(), 1)
+            if code != 1:
+                if code is not None:
+                    c.send(packet(SUBACK, 0, b[:2] + bytes([code])))
+                return True
+            self.confirmed.append(time.monotonic())
+        return super()._packet(c, kind, flags, b)
+
+    def kick(self) -> None:
+        """Drop every connection, as a radio link does."""
+        with self.lock:
+            for c in self.clients:
+                c.sock.shutdown(socket.SHUT_RDWR)
+
+
+def test_the_bus_has_started_only_when_its_subscriptions_are_confirmed():
+    """A broker that takes 0.4 s over each subscription. `start` used to return as soon as the connection stood, so
+    the bridge could switch the engine's relay on before the broker had even taken its subscription to the e-stop.
+    Now it returns when every subscription is confirmed, a retained e-stop is there at once, and only then is the
+    client announced online: a machine that cannot hear a stop yet is not."""
+    with SlowBroker(delay=0.4) as b:
+        b.retained["t/estop"] = b'{"pressed": true}'
+        a = Bus(b.address, "waits", birth=lambda: ("t/online", {"up": True})).start(["t/order", "t/estop"])
+        try:
+            assert len(b.confirmed) == 2
+            assert a.drain(1.0) == [("t/estop", {"pressed": True})]
+            assert until(lambda: b.published, timeout=5)
+            assert b.published[0][0] == "t/online" and b.published[0][1] >= b.confirmed[-1]
+        finally:
+            a.stop()
+
+
+def test_a_client_with_nothing_to_hear_waits_for_no_confirmation():
+    """`dirtlathe estop` and the other commands that only publish subscribe to nothing: they start as soon as they are
+    connected."""
+    with SlowBroker(delay=5.0) as b:
+        t0 = time.monotonic()
+        a = Bus(b.address, "talks", birth=lambda: ("t/online", {"up": True})).start([])
+        try:
+            assert time.monotonic() - t0 < 2.0 and a.pub("t/estop", {"pressed": True}, qos=1, wait=5.0)
+            assert [t for t, _ in b.published] == ["t/online", "t/estop"]
+        finally:
+            a.stop()
+
+
+@pytest.mark.parametrize("code, says", [(0x80, "refused the subscription to t/estop"),
+                                        (None, "did not confirm the subscription to t/estop")])
+def test_a_program_that_cannot_hear_the_e_stop_does_not_start(code, says):
+    """The broker refuses the subscription to the e-stop, or never answers it: the program exits and says which topic,
+    and has not announced itself online. It used to run on, deaf to that topic, with no word about it."""
+    with SlowBroker(answers={"t/estop": code}) as b:
+        with pytest.raises(SystemExit, match=says):
+            a = Bus(b.address, "deaf", birth=lambda: ("t/online", {"up": True}))
+            a.start(["t/order", "t/estop"], timeout=1.0)
+            a.stop()                                        # it did start: leave no thread behind on the way to failing
+        assert b.published == []
+
+
+def test_a_subscription_refused_after_a_reconnect_ends_the_connection(capsys):
+    """The link drops, and the broker, with new access rules by then, refuses the e-stop's topic. The client leaves the
+    broker and says why, and does not announce itself online: a machine then hears no heartbeat and stops. It used
+    to go on with everything but the e-stop."""
+    with SlowBroker() as b:
+        a = Bus(b.address, "deaf-later", birth=lambda: ("t/online", {"up": True})).start(["t/order", "t/estop"])
+        try:
+            assert until(lambda: len(b.published) == 1, timeout=5)
+            b.answers["t/estop"] = 0x80
+            b.kick()
+            assert until(lambda: b.connections == 2 and not a.connected.is_set(), timeout=10)
+            time.sleep(2.5)                                     # longer than it waits between two attempts to connect
+            assert b.connections == 2 and len(b.published) == 1
+            assert "refused the subscription to t/estop" in capsys.readouterr().err
+        finally:
+            a.stop()
+
+
 # -- MAVLink against a fake ArduPilot -----------------------------------------------------------------------
 class FakeRover(threading.Thread):
     """Enough of ArduPilot Rover's MAVLink behaviour: heartbeats, positions (zeros until its EKF has an
@@ -151,6 +248,7 @@ class FakeRover(threading.Thread):
         from pymavlink import mavutil
         self.m = mavutil.mavlink_connection(f"udpout:127.0.0.1:{port}", source_system=1, source_component=1)
         self.lat, self.lon, self.origin = lat0, lon0, False
+        self.started = time.time()                # its clock counts from here
         self.armed, self.mode, self.items, self.reached = False, 4, [], 0
         self.commands, self.modes, self.running, self.beating = [], [], True, True
         self.reject = False                       # refuse the next mission upload (MAV_MISSION_ERROR)
@@ -179,6 +277,7 @@ class FakeRover(threading.Thread):
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
         self.h_acc = 0                            # the receiver's own error estimate, mm
         self.no_arm = False                       # refuse to arm (a pre-arm check fails)
+        self.dog = 3                              # the version of the watchdog script on board, where there is one
 
     def send_state(self):
         """Send what a vehicle streams: heartbeat, position and GPS status (RTK fixed)."""
@@ -192,6 +291,10 @@ class FakeRover(threading.Thread):
         if self.gps_on:
             mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
                                  h_acc=self.h_acc)
+        if "DLK_RELAY" in self.params and self.dog is not None:       # the script is on board and says it is alive
+            r = self.params["DLK_RELAY"]
+            boot_ms = round((time.time() - self.started) * 1000)
+            mav.named_value_float_send(boot_ms, b"DLK_WDOG", self.dog * 100 + r if r >= 0 else 0.0)
         mav.ekf_status_report_send(self.ekf, 0.1, 0.1, 0.1, 0.1, 0.0)
         mav.fence_status_send(int(self.breach), int(self.breach), 0, 0)
         if self.gps2 is not None:
@@ -664,6 +767,152 @@ def test_mavlink_kill_relay_drops_when_the_bridge_stops(mqtt_broker):
         bridge.join(5)
 
 
+def test_an_older_watchdog_script_is_refused():
+    """The bridge starts only with this version's copy of the script, watching its relay: one that does not say what it
+    is, another version, and one that falls silent once the machine is at work are each no watchdog."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import WATCHDOG_VERSION, Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.origin, rover.params["DLK_RELAY"] = True, -1.0
+    assert rover.dog == WATCHDOG_VERSION                                  # raise the stand-in's with the script's
+    rover.start()
+    try:
+        for dog, says in ((None, "older copy"), (WATCHDOG_VERSION - 1, f"version {WATCHDOG_VERSION - 1}")):
+            rover.dog = dog
+            with pytest.raises(ValueError, match=says):
+                Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0, fences=[])
+            assert not rover.relays.get(0)                                # the engine was never let run
+        rover.dog = WATCHDOG_VERSION
+        v = Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0, fences=[])
+        try:
+            def fault_within(seconds: float, want) -> bool:
+                """Whether its fault becomes `want` within so long."""
+                end = time.time() + seconds
+                while time.time() < end:
+                    v.poll()
+                    if v.fault == want:
+                        return True
+                    time.sleep(0.02)
+                return False
+            assert fault_within(3.0, None)
+            rover.dog = None                                              # the script has failed, or was stopped
+            assert not fault_within(2.0, "killWatchdogLost")              # a few lost messages are not a fault
+            assert fault_within(2.0, "killWatchdogLost")
+            rover.dog = WATCHDOG_VERSION
+            assert fault_within(1.0, None)
+            rover.params["DLK_RELAY"] = 1.0                               # somebody pointed it at another relay
+            assert fault_within(4.0, "killWatchdogLost")
+        finally:
+            v.close()
+    finally:
+        rover.running = False
+        rover.join(5)
+
+
+def test_the_relay_stays_off_while_the_watchdog_is_not_heard():
+    """The script fails between the start check and the bridge's first look. The engine's relay used to go on all
+    the same, with nothing on the autopilot to drop it if the bridge crashed. It goes on once the script is heard."""
+    pytest.importorskip("pymavlink")
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    try:
+        version, rover.dog = rover.dog, None
+        time.sleep(0.3)
+        while v.m.recv_match(blocking=False) is not None:                # what it still said is read
+            pass
+        v.dog_at = -1.0e9                                                # and is long past
+        assert not until(lambda: rover.relays.get(0) is True, poll=v.poll, timeout=1.0)
+        assert v.fault == "killWatchdogLost" and (181, 0.0, 1.0) not in rover.commands
+        rover.dog = version
+        assert until(lambda: rover.relays.get(0) is True, poll=v.poll, timeout=3.0) and not v.watchdog_lost
+    finally:
+        _done(rover, v)
+
+
+def _named(v, value: float, boot_ms: int, system: int | None = None, component: int = 1):
+    """What the watchdog script says, as a message from this vehicle's autopilot unless told otherwise."""
+    import types
+    return types.SimpleNamespace(name="DLK_WDOG", value=value, time_boot_ms=boot_ms,
+                                 get_type=lambda: "NAMED_VALUE_FLOAT", get_srcComponent=lambda: component,
+                                 get_srcSystem=lambda: system or v.m.target_system)
+
+
+def test_what_the_watchdog_said_some_time_ago_is_no_sign_of_life():
+    """Its messages count from when they were sent. Held up on the way and delivered together, or delivered twice, they
+    used to count from when they came: the script could be dead for as long as they went on coming."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import WATCHDOG_VERSION, Vehicle
+    v = Vehicle.__new__(Vehicle)                                         # no link: only its reckoning is tried
+    v.kill_relay, v.dog, v.dog_at, v.dog_boot, v.dog_lead = 0, None, -1.0e9, -1.0, None
+    good = WATCHDOG_VERSION * 100
+    for k in range(10):
+        v._heard_watchdog(good, 50.0 + k / 2, 1000.0 + k / 2)
+    assert v.dog_at == pytest.approx(1004.5, abs=0.02)
+    for k in range(10, 13):                                              # 6 s late, all at once
+        v._heard_watchdog(good, 50.0 + k / 2, 1012.0)
+    assert v.dog_at == pytest.approx(1006.0, abs=0.02)
+    v._heard_watchdog(good, 56.0, 1013.0)                                # the last one again
+    v._heard_watchdog(good, 55.0, 1013.5)                                # and an older one
+    assert v.dog_at == pytest.approx(1006.0, abs=0.02)
+    v._heard_watchdog(good, 64.0, 1014.0)                                # it does run
+    assert v.dog_at == pytest.approx(1014.0, abs=0.02)
+
+
+def test_a_watchdog_that_says_something_else_is_lost_at_once():
+    """That it watches nothing, or another relay, or is another copy: the bridge went by what it had said before for
+    up to 3 s more. And what another component or another vehicle says is not the script's word."""
+    pytest.importorskip("pymavlink")
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    try:
+        good = rover.dog * 100
+        v.poll()
+        ms = round(v.dog_boot * 1000)
+        assert not v.watchdog_lost
+        for k, value in enumerate((0.0, good - 100, good + 1), start=1):
+            v._take(_named(v, value, ms + 200_000 * k))
+            assert v.fault == "killWatchdogLost", value
+            v._take(_named(v, good, ms + 200_000 * k + 1, component=154))
+            v._take(_named(v, good, ms + 200_000 * k + 1, system=7))
+            assert v.fault == "killWatchdogLost"
+            v.dog_lead = None
+            v._take(_named(v, good, ms + 200_000 * k + 100_000))
+            assert not v.watchdog_lost
+    finally:
+        _done(rover, v)
+
+
+def test_old_messages_and_other_vehicles_do_not_pass_the_start_check():
+    """The start check read what had been lying in the buffer: one old message from a script that had since failed was
+    enough. And another vehicle's answer to a parameter was taken for this one's."""
+    pytest.importorskip("pymavlink")
+    import types
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    real, ask = v.m.recv_match, v.param
+    try:
+        ms, good = round(v.dog_boot * 1000), rover.dog * 100
+        old = [[_named(v, good, ms + 500 * k) for k in range(1, 5)]]     # what comes at the first wait, and no more
+
+        def recv(*a, blocking=False, **k):
+            """Nothing in the buffer at first; then four old messages at once; then nothing."""
+            if blocking and old and old[0]:
+                return old[0].pop(0)
+            time.sleep(0.02 if blocking else 0.0)
+            return None
+        v.m.recv_match, v.param = recv, lambda names, value=None, timeout=2.0: (names[0], 0.0)
+        with pytest.raises(ValueError, match="engine kill watchdog"):
+            v.watchdog(0)
+        v.param = ask
+        other = types.SimpleNamespace(param_id="MAV_GCS_SYSID", param_value=254.0, get_srcSystem=lambda: 7,
+                                      get_srcComponent=lambda: 1)
+        v.m.recv_match = lambda *a, **k: other
+        with pytest.raises(ValueError, match="does not answer"):
+            v.param(("MAV_GCS_SYSID",), timeout=0.2)
+    finally:
+        v.m.recv_match, v.param = real, ask
+        _done(rover, v)
+
+
 def test_kill_watchdog_script_on_the_autopilot():
     """The autopilot's watchdog script, run by a real Lua 5.4 against stand-ins for ArduPilot's bindings: it switches
     the watched relay off once the bridge has been silent for FS_GCS_TIMEOUT, never switches it on, survives the
@@ -674,17 +923,18 @@ def test_kill_watchdog_script_on_the_autopilot():
     import shutil
     import subprocess
 
-    from dirtlathe.runtime.mavlink import watchdog_script
+    from dirtlathe.runtime.mavlink import WATCHDOG_VERSION, watchdog_script
     lua = shutil.which("lua5.4") or shutil.which("lua")
     harness = os.path.join(os.path.dirname(__file__), "lua", "kill_watchdog_harness.lua")
     if lua is None:                                    # no Lua program here: the same interpreter as a Python package
         lua54 = pytest.importorskip("lupa.lua54", reason="needs Lua 5.4 (or: pip install lupa)")
         vm = lua54.LuaRuntime()
-        vm.globals().arg = vm.table(watchdog_script())
+        vm.globals().arg = vm.table(watchdog_script(), WATCHDOG_VERSION)
         with open(harness, encoding="utf-8") as f:
             vm.execute(f.read())                       # an assert that fails raises here
         return
-    run = subprocess.run([lua, harness, watchdog_script()], capture_output=True, text=True, timeout=30)
+    run = subprocess.run([lua, harness, watchdog_script(), str(WATCHDOG_VERSION)], capture_output=True, text=True,
+                         timeout=30)
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == "all ok"
 

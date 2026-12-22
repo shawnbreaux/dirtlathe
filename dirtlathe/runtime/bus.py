@@ -101,7 +101,8 @@ class Bus:
         `client_id` must be unique on the broker. `will` is a (topic, message) pair the broker publishes for us,
         retained, if this client vanishes without saying goodbye: how a machine that loses its radio link gets
         reported. `birth` is the will's counterpart: it returns a (topic, message) pair that is published,
-        retained, on every connect and reconnect. After a radio drop the broker has told everyone the client is
+        retained, on every connect and reconnect, once the broker has confirmed every subscription: a client that
+        cannot hear yet is not announced. After a radio drop the broker has told everyone the client is
         gone; without a birth message nobody would learn that it is back. With `raw`, payloads that are not JSON
         objects are delivered too, as text: other programs' status topics ("online", "offline") are like that.
         `env` supplies the credentials (see the module docstring); it defaults to the process environment.
@@ -114,6 +115,7 @@ class Bus:
         self.lost = 0                                 # messages dropped because the inbox was full
         self.connects = 0                             # connects so far; more than one means the link dropped
         self.refused: str | None = None               # why the broker turned us away, if it did
+        self.denied: str | None = None                # the subscription it refused, if it did, and why
         self.c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=True)
         # While the broker cannot be reached, QoS 1 messages wait in memory to be sent later (QoS 0 ones are
         # dropped). Without a limit a client that keeps publishing through a long outage grows until it is killed.
@@ -139,10 +141,15 @@ class Bus:
         self.pushback: list[tuple[str, Any]] = []     # handed back by the consumer; drained first, in order
         self.subs: list[str] = []
         self.connected = threading.Event()
+        self.subscribed = threading.Event()           # and every subscription is confirmed
+        # Subscriptions the broker has not confirmed on this connection: the request's number and its topic. Replaced
+        # on every connect, so never longer than `subs`. Written on paho's network thread only.
+        self._waiting: dict[int | None, str] = {}
         if will:
             self.c.will_set(will[0], json.dumps(will[1]), qos=1, retain=True)
         self.c.on_message = self._on_message
         self.c.on_connect = self._on_connect
+        self.c.on_subscribe = self._on_subscribe
         self.c.on_disconnect = lambda *a: self.connected.clear()
         self.c.reconnect_delay_set(1, 2)
 
@@ -153,13 +160,39 @@ class Bus:
         if getattr(rc, "is_failure", False):          # wrong password, not authorised, ...
             self.refused = str(rc)
             return
-        for t in self.subs:
-            client.subscribe(t, qos=1)
-        if self.birth is not None:
-            topic, payload = self.birth()
-            client.publish(topic, json.dumps(payload, separators=(",", ":")), qos=1, retain=True)
+        self.subscribed.clear()
+        # The answers come on this same thread, so none can arrive before its number is noted here. A request that could
+        # not be sent (the link has gone again) has no answer coming: it stays in `_waiting` until the next connect.
+        self._waiting = {client.subscribe(t, qos=1)[1]: t for t in self.subs}
         self.connects += 1
         self.connected.set()
+        if not self.subs:
+            self._listening()
+
+    def _on_subscribe(self, client, userdata, mid, codes, props=None) -> None:
+        """Runs when the broker has answered a subscription. Nothing here waits: this is paho's network thread.
+
+        A refusal ends the connection for good, also after a reconnect: a program that hears its orders and not the
+        e-stop is worse than one that is gone. `start` exits with the reason; a machine that was already running
+        hears no more heartbeats and stops.
+        """
+        topic = self._waiting.pop(mid, None)
+        if topic is None:
+            return
+        if any(c.is_failure for c in codes):
+            self.denied = f"{topic} ({', '.join(str(c) for c in codes)})"
+            print(f"dirtlathe: the MQTT broker at {self.host}:{self.port} refused the subscription to {self.denied}; "
+                  "disconnected", file=sys.stderr, flush=True)
+            client.disconnect()
+        elif not self._waiting and self.denied is None:
+            self._listening()
+
+    def _listening(self) -> None:
+        """Every subscription is confirmed: say that this client is here, and let `start` return."""
+        if self.birth is not None:
+            topic, payload = self.birth()
+            self.c.publish(topic, json.dumps(payload, separators=(",", ":")), qos=1, retain=True)
+        self.subscribed.set()
 
     def _on_message(self, client, userdata, msg) -> None:
         """Runs on paho's network thread: decode and queue the message for the owner's own thread."""
@@ -179,8 +212,11 @@ class Bus:
                 self.inbox.put((msg.topic, payload))
 
     def start(self, subs: list[str], timeout: float = 10.0) -> Bus:
-        """Connect, subscribe to `subs` and start the network thread. Exits the process with a clear message if the
-        broker cannot be reached within `timeout` seconds.
+        """Connect, start the network thread and subscribe to `subs`, and wait until the broker has confirmed every
+        subscription. From then on nothing published to them is missed, and what the broker has retained is on its way.
+
+        Exits the process with a clear message if the broker cannot be reached, refuses a subscription, or has not
+        confirmed them all within `timeout` seconds: a program that may be deaf to a stop does not run.
         """
         self.subs = subs
         try:
@@ -198,13 +234,20 @@ class Bus:
             raise SystemExit(f"cannot reach the MQTT broker at {self.host}:{self.port}: {e}") from e
         self.c.loop_start()
         end = time.time() + timeout
-        while not self.connected.wait(0.05) and self.refused is None and time.time() < end:
+        while (not self.subscribed.wait(0.05) and self.refused is None and self.denied is None
+               and time.time() < end):
             pass
-        if not self.connected.is_set():
+        if not self.subscribed.is_set():
+            answered = self.connected.is_set()
             self.stop()                               # no network thread or sockets left behind
+            at = f"the MQTT broker at {self.host}:{self.port}"
             if self.refused:
-                raise SystemExit(f"the MQTT broker at {self.host}:{self.port} refused the connection: {self.refused}")
-            raise SystemExit(f"cannot reach the MQTT broker at {self.host}:{self.port}: no answer")
+                raise SystemExit(f"{at} refused the connection: {self.refused}")
+            if self.denied:
+                raise SystemExit(f"{at} refused the subscription to {self.denied}")
+            if answered:                              # the network thread has ended: `_waiting` is ours to read
+                raise SystemExit(f"{at} did not confirm the subscription to {', '.join(self._waiting.values())}")
+            raise SystemExit(f"cannot reach {at}: no answer")
         return self
 
     def pub(self, topic: str, payload: dict, retain: bool = False, qos: int = 0, wait: float = 0.0) -> bool:
