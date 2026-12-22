@@ -107,6 +107,7 @@ Assembly port. The reference values are pinned in the tests.
 | In-flight work windows never overlap | `test_inflight_windows_never_overlap` |
 | Ground does not change during a `stop` | `test_ground_is_frozen_during_a_stop` |
 | Exclusion zones plus buffer are never touched | `test_exclusion_zone_is_never_touched` |
+| A job with an exclusion inside its zones ends, all else worked | `test_a_job_with_an_exclusion_inside_its_zones_ends` |
 | Control: with correct beliefs and no execution noise, open loop is unbiased and meets the completion rule | `test_control_nothing_unknown_means_open_loop_is_unbiased` |
 | No memory or file handles retained across runs | `test_no_memory_or_file_handles_retained` |
 

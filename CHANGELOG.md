@@ -29,6 +29,18 @@ Findings of an outside audit (22 December), each with a test that fails on the c
   not after; an order taken before the first state message starts from where the machine is; a late heartbeat about the
   last order no longer stops the next; `--blade-zero` wants the fix that `--min-fix` asks for (6, RTK fixed).
 
+Findings of an outside review of the rest of the program (22 December), each with a test that fails on the code as it was:
+- **A job with an exclusion inside a zone to be worked now ends.** A strip that any exclusion touched was not used at all.
+  Beside a 4 ft well the whole width of the fill was never rolled, and a cut kept a rim, so the job ran until its time was
+  up. A strip is now fitted in beside the exclusion, wherever there is room for the tool; a gap narrower than the tool
+  stays as it is. **A condition on a zone (`residual`, `compaction`, `volume_remaining`) leaves out the cells of an
+  exclusion and its buffer**, as `dirtlathe target` did: nothing may work them.
+- **A "person" from a people sensor counts also when the message's time cannot be read**: a person everywhere, as with any
+  other message that cannot be read. It was dropped, and the sensor's last "nobody" was still believed.
+- **A comparison with an infinity (a reading divided by zero) is right**: `inf > 50` was false and `inf <= 50` true.
+- A hole in a survey no longer makes the learned swell or compaction, and every plan after it, not-a-number.
+- A controller that cannot start closes its broker connection and its record file.
+
 ## [0.0.18] - 2026-12-22
 
 Simulator

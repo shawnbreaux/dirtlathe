@@ -199,8 +199,11 @@ def _value(node, ctx: Context):
             return {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: divide(a, b)}[node.op]()
         if a != a or b != b:
             return None                         # not-a-number is neither less, nor more, nor equal: it cannot be told
-        # unit conversion leaves rounding noise (95 % -> 0.9500000000000001); compare with a tiny epsilon
-        eps = 1e-9 * max(1.0, abs(a), abs(b))
+        if a == b and node.op in ("==", "!="):
+            return node.op == "=="              # also for two equal infinities, whose difference is not a number
+        # unit conversion leaves rounding noise (95 % -> 0.9500000000000001); compare with a tiny epsilon. An infinity
+        # (a division by zero) has none: an epsilon in proportion to it made `inf <= 50` true and `inf > 50` false.
+        eps = 0.0 if math.isinf(a) or math.isinf(b) else 1e-9 * max(1.0, abs(a), abs(b))
         return {
             "<": lambda: a < b - eps, "<=": lambda: a <= b + eps, ">": lambda: a > b + eps,
             ">=": lambda: a >= b - eps, "==": lambda: abs(a - b) <= eps, "!=": lambda: abs(a - b) > eps,

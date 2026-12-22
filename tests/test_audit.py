@@ -196,3 +196,30 @@ def test_an_order_starts_from_where_the_machine_is(monkeypatch):
                    wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", window, {}, {}, ts=time.time())))
     rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.5)
     assert paths and paths[0][0] == (70.0, 50.0)
+
+
+def test_a_controller_that_cannot_start_leaves_nothing_open(monkeypatch, tmp_path):
+    """The clock that does not come, a record that cannot be written, a schedule folder that cannot be made: the
+    controller ended there with its broker connection, its network thread and the record file still open."""
+    from dirtlathe.runtime import controller as rc
+    stopped, made = [], []
+    wire_ = types.SimpleNamespace(stop=lambda: stopped.append(1), pub=lambda *a, **k: None, drain=lambda *a: [],
+                                  pushback=[])
+    wire_.start = lambda *a: wire_
+    monkeypatch.setattr(rc, "Bus", lambda *a, **k: wire_)
+    init = rc.Controller.__init__
+    monkeypatch.setattr(rc.Controller, "__init__", lambda self, *a, **k: made.append(self) or init(self, *a, **k))
+    (tmp_path / "file").write_text("in the way")
+    record = str(tmp_path / "record.jsonl")
+    with pytest.raises(OSError):                                    # the record's folder is not there
+        rc.run_controller(load(EXAMPLE), EXAMPLES, "x", record=str(tmp_path / "no" / "r"), wait_for_clock=False)
+    assert len(stopped) == 1
+    with pytest.raises(OSError):                                    # the schedule's folder is a file
+        rc.run_controller(load(EXAMPLE), EXAMPLES, "x", record=record, wait_for_clock=False, program=EXAMPLE,
+                          status_dir=str(tmp_path / "file"))
+    assert len(stopped) == 2 and made[-1].record.closed
+    from dirtlathe.runtime import bus as rbus
+    monkeypatch.setattr(rbus, "wait_clock", lambda *a, **k: (_ for _ in ()).throw(SystemExit("no clock")))
+    with pytest.raises(SystemExit):                                 # the simulated site is not running
+        rc.run_controller(load(EXAMPLE), EXAMPLES, "x")
+    assert len(stopped) == 3
