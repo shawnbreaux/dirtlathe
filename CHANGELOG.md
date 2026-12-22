@@ -3,6 +3,14 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+- **A second site built from the same loaded program runs.** `Sim(model)` adds tasks to the model (strips, a
+  pipe's steps, layers, the fill left out); a second `Sim` or controller built from that model added a second set
+  beside them, and a site with topsoil, layers or a pipe ended in `KeyError: 'strip_pad'` at its first cycle.
+  The second site now replaces the first one's strip, pipe and layer tasks (`stages.imply`, tasks marked
+  `staged`). The command line was not affected: it loads the program anew for every run.
+
 ## [0.0.18] - 2026-12-22
 
 Findings of an audit of the runtime's safety rules (21 December), each with a test that fails on the code as it was:
