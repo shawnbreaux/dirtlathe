@@ -20,8 +20,11 @@ Findings of an audit of the runtime's safety rules (21 December), each with a te
 Property tests (Hypothesis) for the lexer, parser, units and evaluator (`tests/test_language.py`), and what they
 found:
 - **A division by zero in a condition no longer ends the controller.** `x / elapsed()` at the start of a job raised
-  ZeroDivisionError. It is an infinity now (not-a-number for 0 / 0), and the comparison is true or false
-  (`evaluate.divide`).
+  ZeroDivisionError. It is an infinity now (not-a-number for 0 / 0), `evaluate.divide`.
+- **A rule that cannot be worked out holds.** A comparison with not-a-number (0 / 0, a reading that is not a number)
+  cannot be told true or false, and neither can `not` of it; `and false` and `or true` still settle it. A rule that
+  stops, holds, pauses, slows or alerts then counts as active; a `resume` rule, a `replan` and a task's `until` as
+  not met (`evaluate(..., unknown=)`). It was simply false before, so a stop rule kept quiet, and true under `not`.
 - **Deep nesting and very long expressions are syntax errors**, with a place: more than 50 levels of brackets, `not`,
   minus or `->`, or more than 200 operators in one statement. They ran the parser or the checker out of stack
   (RecursionError).

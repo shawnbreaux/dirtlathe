@@ -184,3 +184,35 @@ def test_of_several_speed_limits_in_force_the_lowest_holds(tmp_path):
     assert not has_errors(diags)
     s = Sim(m, str(tmp_path), events=Events.none(), log=lambda x: None)
     assert str(s.apply_rules()["slow"]) == "2 mph"
+
+
+def test_a_rule_that_cannot_be_worked_out_holds(tmp_path):
+    """A rule whose condition comes to 0 / 0 (not-a-number) cannot be told true or false. One that stops, holds or
+    pauses work is then taken as holding, wherever the not-a-number sits, under `not` too: it used to count as
+    false, so the rule kept quiet, and under `not` as true. A rule that lets work go on (`resume`) does not act on
+    it, a task is not finished by it, and a rule that can be worked out is as before."""
+    from dirtlathe.evaluate import evaluate
+    for f in ("pad_north_design.xml", "pad_north_existing.xml"):
+        shutil.copy(os.path.join(EXAMPLES, f), tmp_path)
+    with open(EXAMPLE, encoding="utf-8") as f:
+        src = f.read()
+    nan = "(elapsed() - elapsed()) / 0"                       # 0 s / 0
+    src += (f"rule plain {{ when {nan} > 1 min; do stop all }}\n"
+            f"rule negated {{ when not ({nan} > 1 min); do hold all }}\n"
+            f"rule joined {{ when {nan} > 1 min and elapsed() >= 0 min; do pause all }}\n"
+            f"rule settled {{ when {nan} > 1 min and elapsed() < 0 min; do stop all }}\n"
+            f"rule go_on {{ when {nan} > 1 min; do resume all }}\n"
+            f"rule known {{ when elapsed() / 0 < 1 min; do stop all }}\n")   # 0 / 0 again, at the start of the job
+    m, diags = check(parse(src))
+    assert not has_errors(diags), [d.msg for d in diags]
+    s = Sim(m, str(tmp_path), events=Events.none(), log=lambda x: None)
+    eff = s.apply_rules()
+    assert {n for n, on in s.active_rules.items() if on} >= {"plain", "negated", "joined", "known"}
+    assert not s.active_rules["settled"] and not s.active_rules["go_on"]     # `and false` is false whatever x is
+    assert eff["stop"] and eff["hold"]
+    s.t = 5.0                                                 # five minutes in, `elapsed() / 0` is an infinity:
+    s.apply_rules()                                           # that can be told, and it is not under 1
+    assert not s.active_rules["known"] and s.active_rules["plain"]
+    cond = parse(f"dirtlathe 0.0.1\ntask t {{ until {nan} > 1 min }}\n").decls[0].get("until").args[0]
+    assert evaluate(cond, s) is False                         # an `until` is not met by it
+

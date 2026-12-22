@@ -588,6 +588,10 @@ def test_a_condition_the_checker_accepts_evaluates_to_yes_or_no(cond, site, key)
     assert isinstance(first, bool)
     assert evaluate(parsed, site) is first               # the same site, the same answer
     assert evaluate(cond, site) is first                 # and the tree it was written from means the same
+    # Read as a rule that stops work, it differs only where it cannot be told (a 0 / 0 in it), and then it holds.
+    cautious = evaluate(parsed, site, unknown=True)
+    assert cautious is first or (cautious is True and first is False)
+    assert evaluate(A.Not(parsed, _POS), site, unknown=True) is (not first if cautious is first else True)
 
 
 @settings(max_examples=300, deadline=None)
@@ -626,8 +630,9 @@ def test_comparisons_are_exact_opposites(a, b):
 @given(finite, st.one_of(st.just(0.0), st.just(-0.0)))
 def test_dividing_by_zero_is_not_a_crash(a, zero):
     """A division by zero gives an infinity of the right sign (or not-a-number for 0 / 0), as arithmetic on
-    measurements does everywhere else, and a comparison with it is then simply true or false. It used to raise
-    ZeroDivisionError, which ended the controller."""
+    measurements does everywhere else. It used to raise ZeroDivisionError, which ended the controller. A comparison
+    with an infinity is true or false; one with not-a-number cannot be told, and falls the way the caller says:
+    under `not` as well, with `and false` false and `or true` true whatever it is."""
     import math
 
     from dirtlathe.evaluate import Context, evaluate
@@ -636,9 +641,22 @@ def test_dividing_by_zero_is_not_a_crash(a, zero):
         assert math.isnan(q)
     else:
         assert math.isinf(q) and (q > 0) == ((a > 0) == (math.copysign(1.0, zero) > 0))
+    yes, no = (A.BinOp("==", A.Num(n, _POS), A.Num(1.0, _POS), _POS) for n in (1.0, 2.0))
     for op in ("<", "<=", ">", ">=", "==", "!="):
-        assert isinstance(evaluate(A.BinOp(op, A.BinOp("/", A.Num(a, _POS), A.Num(zero, _POS), _POS),
-                                           A.Num(1.0, _POS), _POS), Context()), bool)
+        cmp = A.BinOp(op, A.BinOp("/", A.Num(a, _POS), A.Num(zero, _POS), _POS), A.Num(1.0, _POS), _POS)
+        for way in (False, True):
+            got = evaluate(cmp, Context(), unknown=way)
+            assert isinstance(got, bool)
+            if a != 0:                                                        # an infinity: it can be told
+                assert got is evaluate(cmp, Context(), unknown=not way)
+                continue
+            assert got is way
+            assert evaluate(A.Not(cmp, _POS), Context(), unknown=way) is way  # `not` does not turn it round
+            assert evaluate(A.BinOp("and", cmp, no, _POS), Context(), unknown=way) is False
+            assert evaluate(A.BinOp("and", no, cmp, _POS), Context(), unknown=way) is False
+            assert evaluate(A.BinOp("or", cmp, yes, _POS), Context(), unknown=way) is True
+            assert evaluate(A.BinOp("and", cmp, yes, _POS), Context(), unknown=way) is way
+            assert evaluate(A.BinOp("or", no, cmp, _POS), Context(), unknown=way) is way
 
 
 @settings(max_examples=400, deadline=None)
