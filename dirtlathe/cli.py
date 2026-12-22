@@ -11,7 +11,10 @@
                              schedule (files for project managers)
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
-    Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire)
+    Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire);
+                             drive (one machine, one straight line, for its first movement);
+                             preflight (before the bridge: settings, position, known mark, broker), stoptime (time
+                             and measure a stop, from the autopilot's own reports)
 
 Run `dirtlathe <command> --help` for a command's options. Heavy or optional modules are imported inside the
 commands that need them, so `dirtlathe check` starts fast and works with nothing but numpy installed.
@@ -79,7 +82,7 @@ def _delivered(ok: bool, what: str) -> None:
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
-                "sense", "terrain", "blade"}
+                "sense", "terrain", "blade", "stoptime", "drive"}
 
 
 def _stop_cleanly_on_sigterm() -> None:
@@ -485,6 +488,40 @@ def add_field_commands(sub) -> None:
                    "GPS, whose antenna rides on the blade or its frame (default: the vehicle's own position)")
     g.add_argument("--blade-zero", type=float, metavar="Z", help="measure --blade-height: lower the blade onto a "
                    "mark of site elevation Z, print the height, and exit")
+    p = sub.add_parser("preflight", help="before `dirtlathe mavlink`: read the autopilot's settings, its position, a "
+                                         "known mark and the broker, and say what is not right; it changes nothing")
+    p.add_argument("file")
+    p.add_argument("--machine", required=True, help="the dirtlathe machine this vehicle is")
+    p.add_argument("--vehicle", required=True, metavar="URL", help="pymavlink connection, as for `dirtlathe mavlink` "
+                   "(with the bridge stopped, or another port)")
+    p.add_argument("--broker", help="also look at the broker, the site e-stop and the clocks")
+    p.add_argument("--kill-relay", type=int, metavar="N", help="the engine's kill relay, as for `dirtlathe mavlink`")
+    p.add_argument("--min-fix", type=int, default=6, choices=range(0, 7), metavar="0-6",
+                   help="the fix that is needed (default 6, RTK fixed)")
+    p.add_argument("--mark", type=_pair, metavar="X,Y", help="the GPS antenna stands on a mark at these site "
+                   "coordinates: compare")
+    p.add_argument("--marks", metavar="FILE", help="keep the readings of the mark in this JSON-lines file, so that the "
+                   "second one, ten minutes later, is compared with the first")
+    p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="as for `dirtlathe mavlink`")
+    p.add_argument("--json", action="store_true")
+    _frame_args(p)
+    p = sub.add_parser("stoptime", help="time a stop of an ArduPilot vehicle and measure how far it goes, from its own "
+                                        "reports on a second telemetry port; it only listens")
+    p.add_argument("--vehicle", metavar="URL", help="pymavlink connection on a port the bridge does not use, e.g. "
+                   "/dev/ttyUSB0, udpin:0.0.0.0:14551")
+    p.add_argument("--name", default="stop", help="which stop this is, for the record (\"RC kill\")")
+    p.add_argument("--do", metavar="COMMAND", help="the command that gives the stop, run at the moment the clock "
+                   "starts, e.g. \"dirtlathe estop site.dirt\" (default: press Enter as you give it)")
+    p.add_argument("--standing", type=float, metavar="S", help="measure a machine that stands still for S seconds: "
+                   "does its position wander enough for the bridge to cut the engine for nothing?")
+    p.add_argument("--record", metavar="FILE", help="add the result to this JSON-lines file")
+    p.add_argument("--show", metavar="FILE", help="print a file written with --record as the checklist's table, and "
+                   "exit")
+    p.add_argument("--limit", type=float, default=2.0, metavar="S", help="the longest a stop may take (default 2)")
+    p.add_argument("--watch", type=float, default=60.0, metavar="S", help="how long to watch afterwards that it does "
+                   "not set off again (default 60)")
+    p.add_argument("--kill-relay", type=int, default=0, metavar="N", help="the engine's kill relay, as in "
+                   "`dirtlathe mavlink` (default 0: RELAY1)")
     p = sub.add_parser("blade", help="a grade box that works alone, beside AgOpenGPS: hold a blade to the next-pass "
                                      "surface through an OpenGrade valve board")
     p.add_argument("file")
@@ -532,6 +569,13 @@ def add_field_commands(sub) -> None:
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--timeout", type=float, default=120.0, metavar="S", help="how long one pass may take")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("drive", help="drive one machine in a straight line to a point, without digging, for the first "
+                                     "movement and for trying the stops (IT DRIVES: clear the area)")
+    p.add_argument("file")
+    p.add_argument("--machine", required=True, help="the machine, as the program names it")
+    p.add_argument("--to", required=True, type=_pair, metavar="X,Y", help="where to, site coordinates")
+    p.add_argument("--mph", type=float, default=1.0, help="its speed at most (default 1; never above its max_speed)")
+    p.add_argument("--broker", default="localhost:1883")
     p = sub.add_parser("vda5050", help="drive a VDA 5050 3.0 mobile robot as a dirtlathe machine")
     p.add_argument("file")
     p.add_argument("--machine", required=True, help="the dirtlathe machine this robot is")
@@ -1137,6 +1181,47 @@ def cmd_mavlink(model, a) -> None:
                 kill_relay=a.kill_relay, margin_m=a.fence_margin)
 
 
+def cmd_drive(model, a) -> None:
+    """`dirtlathe drive`: one straight line for one machine. Exits with status 1 if it did not get there."""
+    from .drive import drive
+    try:
+        ok = drive(model, a.machine, a.broker, a.to, a.mph * 0.44704, say=lambda s: print(s, flush=True))
+    except KeyboardInterrupt:                    # the machine has been told to stop on the way out
+        ok = False
+    if not ok:
+        sys.exit(1)
+
+
+def cmd_preflight(model, a) -> None:
+    """`dirtlathe preflight`: look at everything the bridge does not. Exits with status 1 if something is wrong."""
+    from .runtime.preflight import run_preflight, text
+    if not a.origin and not a.crs:
+        raise ValueError("--origin is needed: the same one the bridge is given")
+    checks = run_preflight(model, a.machine, a.vehicle, _frame(_grid(model, a), a), a.kill_relay, a.min_fix, a.broker,
+                           a.mark, a.marks, a.fence_margin)
+    print(json.dumps([c._asdict() for c in checks], indent=2) if a.json else text(checks))
+    if any(c.ok is False for c in checks):
+        sys.exit(1)
+
+
+def cmd_stoptime(a) -> None:
+    """`dirtlathe stoptime`: time a stop from the autopilot's reports. Exits with status 1 if it was not ok."""
+    from .runtime.stoptime import run_stoptime, show
+    if a.show:
+        sys.exit(0 if show(a.show) else 1)
+    if not a.vehicle:
+        raise ValueError("--vehicle is needed (or --show FILE)")
+    if a.standing is not None and not 5 <= a.standing <= 1800:
+        raise ValueError("--standing is 5 to 1800 seconds")
+    r = run_stoptime(a.vehicle, a.name, a.do, a.standing, a.record, a.limit, a.watch, a.kill_relay)
+    if a.standing is not None:
+        _show(r, False)
+        print("the bridge would take this for standing still" if r["ok"] else
+              "TOO MUCH: after a stop the bridge could cut the engine for nothing. Improve the fix first")
+    if r["ok"] is False:
+        sys.exit(1)
+
+
 def cmd_conform(model, a) -> None:
     """`dirtlathe conform`: play the controller for one machine and check that it keeps its side of dirtlathe Wire.
     Exits with status 1 unless every check passed."""
@@ -1401,18 +1486,20 @@ def cmd_role(model, a) -> None:
 
 # Sub-command name to the function that runs it. Their errors (ValueError, OSError) are printed as one line, without a
 # traceback.
-FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink, "vda5050": cmd_vda5050,
+FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink,
+                  "preflight": cmd_preflight, "vda5050": cmd_vda5050,
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
                   "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "delay": cmd_delay,
                   "obstacle": cmd_obstacle, "schedule": cmd_schedule, "sense": cmd_sense,
-                  "broker": cmd_broker, "conform": cmd_conform, "nav2": cmd_nav2, "blade": cmd_blade,
+                  "broker": cmd_broker, "conform": cmd_conform, "drive": cmd_drive, "nav2": cmd_nav2,
+                  "blade": cmd_blade,
                   "_role": cmd_role, "monitor": cmd_monitor,
                   "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea}
 
 
 # Sub-commands that take something other than a program.
 STANDALONE = {"plan": cmd_plan, "inspect": cmd_inspect, "level": cmd_level, "swale": cmd_swale,
-              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui}
+              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime}
 
 
 def print_report(r: dict) -> None:
