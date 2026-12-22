@@ -5,6 +5,8 @@ world: residual grids per zone, probe ages, proximity, weather and task state.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from . import ast as A
@@ -178,9 +180,22 @@ def evaluate(node, ctx: Context):
         return {
             "<": lambda: a < b - eps, "<=": lambda: a <= b + eps, ">": lambda: a > b + eps,
             ">=": lambda: a >= b - eps, "==": lambda: abs(a - b) <= eps, "!=": lambda: abs(a - b) > eps,
-            "+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a / b,
+            "+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: divide(a, b),
         }[node.op]()
     raise ValueError(f"cannot evaluate {node!r}")
+
+
+def divide(a: float, b: float) -> float:
+    """`a / b`, with a zero divisor answered as measurements are everywhere else: an infinity of the right sign,
+    and not-a-number for 0 / 0. A reading of zero is an ordinary moment (`elapsed()` when the job starts, the
+    volume left in a finished zone), and Python's ZeroDivisionError there ended the controller. A comparison with
+    an infinity is true or false as it should be; one with not-a-number is false.
+    """
+    if b != 0:
+        return a / b
+    if a == 0 or a != a:
+        return math.nan
+    return math.copysign(math.inf, a) * math.copysign(1.0, b)
 
 
 def scalar(v):

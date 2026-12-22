@@ -17,6 +17,18 @@ Findings of an audit of the runtime's safety rules (21 December), each with a te
 - `test_mavlink_setup_makes_the_vehicle_protect_itself` is skipped without pymavlink, like the other MAVLink tests;
   it failed with `ModuleNotFoundError` there.
 
+Property tests (Hypothesis) for the lexer, parser, units and evaluator (`tests/test_language.py`), and what they
+found:
+- **A division by zero in a condition no longer ends the controller.** `x / elapsed()` at the start of a job raised
+  ZeroDivisionError. It is an infinity now (not-a-number for 0 / 0), and the comparison is true or false
+  (`evaluate.divide`).
+- **Deep nesting and very long expressions are syntax errors**, with a place: more than 50 levels of brackets, `not`,
+  minus or `->`, or more than 200 operators in one statement. They ran the parser or the checker out of stack
+  (RecursionError).
+- A backslash at the end of a line inside a string is an unterminated string. It carried the string over the line
+  end without counting the line, so every later error pointed a line too high.
+- The line end after a comment carries its own column, not the column where the comment began.
+
 Safety findings of a second review (Gemini), each checked against the code and fixed; docs/SAFETY.md has them marked
 *(second review)*. **Copy `kill_watchdog.lua` to the autopilot again.**
 - **A machine creeping after a stop is stopped the hard way.** Told to stop, a machine moving at 0.10 to 0.15 m/s was

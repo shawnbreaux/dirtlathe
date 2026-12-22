@@ -55,6 +55,7 @@ def tokenize(text: str, src: str = "<input>") -> list[Token]:
         if ch == "#":
             while i < n and text[i] != "\n":
                 i += 1
+                col += 1                         # so that the line end after a comment knows its column
             continue
         if ch == "\n":
             add("NL", "\n", line, col)
@@ -76,6 +77,10 @@ def tokenize(text: str, src: str = "<input>") -> list[Token]:
                     raise DirtlatheSyntaxError("unterminated string", line, col, src)
                 if text[j] == "\\" and j + 1 < n:
                     j += 1
+                    # A backslash does not carry a string over the end of its line: the line would not be counted,
+                    # and every later error would point a line too high.
+                    if text[j] == "\n":
+                        raise DirtlatheSyntaxError("unterminated string", line, col, src)
                 buf.append(text[j])
                 j += 1
             if j >= n:

@@ -34,6 +34,11 @@ from .units import Quantity, UnitError, lookup
 KINDS = {"site", "probe", "machine", "zone", "stockpile", "pipe", "task", "rule", "replan"}
 EXPR_KEYS = {"when", "until"}
 CMP_OPS = {"<", "<=", ">", ">=", "==", "!="}
+# How deep brackets, `not`, a leading minus and `->` may nest, and how many operators one statement may string
+# together. Nobody writes more; without a limit, text nested or strung together thousands deep ran this parser (and
+# then the checker and the evaluator, which walk the same tree) out of stack: a RecursionError, not a syntax error.
+MAX_NESTING = 50
+MAX_OPERATORS = 200
 
 
 class Parser:
@@ -48,6 +53,8 @@ class Parser:
         self.toks = tokenize(text, src)
         self.i = 0
         self.depth = 0  # bracket depth: newlines are ignored inside brackets
+        self.nest = 0   # how deep the value being read is nested (see `MAX_NESTING`)
+        self.ops = 0    # operators read in this statement so far (see `MAX_OPERATORS`)
 
     # -- token helpers ---------------------------------------------------
     @property
@@ -107,6 +114,18 @@ class Parser:
         if t.kind == "EOF":
             return "end of file"
         return f"'{t.text}'"
+
+    def deeper(self) -> None:
+        """One level further in (a bracket, `not`, a minus, `->`); `self.nest -= 1` on the way out."""
+        self.nest += 1
+        if self.nest > MAX_NESTING:
+            raise self.err(f"nested too deeply (more than {MAX_NESTING} levels)")
+
+    def another(self) -> None:
+        """One more operator in this statement."""
+        self.ops += 1
+        if self.ops > MAX_OPERATORS:
+            raise self.err(f"expression too long (more than {MAX_OPERATORS} operators): split it up")
 
     def pos(self, t: Token | None = None) -> A.Pos:
         """The source position of a token (the current one by default)."""
@@ -169,6 +188,7 @@ class Parser:
         """
         kt = self.expect_ident("a field name")
         key = kt.text
+        self.nest = self.ops = 0
         args: list = []
         if key in EXPR_KEYS:
             if self.at_stmt_end():
@@ -252,8 +272,11 @@ class Parser:
         if self.is_sym("("):
             return self.point()
         if self.is_sym("->"):
+            self.deeper()
             self.advance()
-            return A.Arrow(self.atom(), self.pos(t))
+            target = self.atom()
+            self.nest -= 1
+            return A.Arrow(target, self.pos(t))
         raise self.err(f"unexpected {self.describe(t)}")
 
     def list_lit(self, item):
@@ -261,6 +284,7 @@ class Parser:
         comma is allowed.
         """
         t = self.tok
+        self.deeper()
         self.depth += 1
         self.advance()
         items = []
@@ -272,6 +296,7 @@ class Parser:
                     break  # trailing comma
                 items.append(item())
         self.depth -= 1
+        self.nest -= 1
         if not self.is_sym("]"):
             raise self.err(f"expected ',' or ']', found {self.describe(self.tok)}")
         self.advance()
@@ -313,6 +338,7 @@ class Parser:
         """`a or b or ...`"""
         left = self.and_()
         while self.is_kw("or"):
+            self.another()
             t = self.advance()
             left = A.BinOp("or", left, self.and_(), self.pos(t))
         return left
@@ -321,6 +347,7 @@ class Parser:
         """`a and b and ...`"""
         left = self.not_()
         while self.is_kw("and"):
+            self.another()
             t = self.advance()
             left = A.BinOp("and", left, self.not_(), self.pos(t))
         return left
@@ -328,8 +355,11 @@ class Parser:
     def not_(self):
         """`not a`"""
         if self.is_kw("not"):
+            self.deeper()
             t = self.advance()
-            return A.Not(self.not_(), self.pos(t))
+            inner = self.not_()
+            self.nest -= 1
+            return A.Not(inner, self.pos(t))
         return self.cmp()
 
     def cmp(self):
@@ -346,6 +376,7 @@ class Parser:
         """Addition and subtraction, left to right."""
         left = self.prod()
         while self.is_sym("+") or self.is_sym("-"):
+            self.another()
             t = self.advance()
             left = A.BinOp(t.text, left, self.prod(), self.pos(t))
         return left
@@ -354,6 +385,7 @@ class Parser:
         """Multiplication and division, left to right."""
         left = self.unary()
         while self.is_sym("*") or self.is_sym("/"):
+            self.another()
             t = self.advance()
             left = A.BinOp(t.text, left, self.unary(), self.pos(t))
         return left
@@ -364,7 +396,10 @@ class Parser:
             t = self.advance()
             if self.tok.kind == "NUM":
                 return self.number(neg=True)
-            return A.BinOp("-", A.Num(0, self.pos(t)), self.unary(), self.pos(t))
+            self.deeper()
+            inner = self.unary()
+            self.nest -= 1
+            return A.BinOp("-", A.Num(0, self.pos(t)), inner, self.pos(t))
         return self.postfix()
 
     def postfix(self):
@@ -373,6 +408,7 @@ class Parser:
         while True:
             if self.is_sym("(") and isinstance(node, A.Ident):
                 t = self.tok
+                self.deeper()
                 self.depth += 1
                 self.advance()
                 args = []
@@ -382,9 +418,11 @@ class Parser:
                         self.advance()
                         args.append(self.expr())
                 self.depth -= 1
+                self.nest -= 1
                 self.expect_sym(")")
                 node = A.Call(node.name, args, node.pos)
             elif self.is_sym("."):
+                self.another()
                 t = self.advance()
                 name = self.expect_ident("an attribute name").text
                 node = A.Attr(node, name, self.pos(t))
@@ -407,10 +445,12 @@ class Parser:
         if self.is_sym("["):
             return self.list_lit(self.expr)
         if self.is_sym("("):
+            self.deeper()
             self.depth += 1
             self.advance()
             e = self.expr()
             self.depth -= 1
+            self.nest -= 1
             self.expect_sym(")")
             return e
         raise self.err(f"expected a value, found {self.describe(t)}")
