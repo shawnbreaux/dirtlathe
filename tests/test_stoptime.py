@@ -4,6 +4,7 @@ On the real firmware, against the simulator's own truth: `test_the_stop_timer_ag
 `test_sitl_faults.py`."""
 import json
 import math
+import random
 import sys
 import threading
 import time
@@ -37,6 +38,25 @@ def test_a_stop_is_timed_and_measured():
     assert r["speed_m_s"] == pytest.approx(1.0, abs=0.01) and r["lowest_fix"] == 6
     assert 1.5 <= r["rest_s"] <= 1.9 and r["distance_m"] == pytest.approx(1.05, abs=0.1) and r["ok"] is True
     assert measure(drive(brake=2.5), changes, 0.0, 5.0)["ok"] is False                      # stopped, but too late
+
+
+def test_a_stop_that_dies_away_is_not_called_over_too_soon():
+    """The last centimetres of a stop go slowly, and a position is a centimetre out for a while at a time. Held against
+    when it really was within 3 cm of its end, over many such stops, the time given may be a tenth of a second short
+    once in fifty times at most. It was up to 0.18 s short in ArduPilot's simulator."""
+    rng, off = random.Random(4), []
+    for _ in range(300):
+        v0, react, tau, wander = rng.uniform(1.0, 1.8), rng.uniform(0.4, 0.9), rng.uniform(0.25, 0.45), 0.0
+        track, phase = [], rng.uniform(0.0, 0.1)
+        for k in range(-30, 35):
+            t = phase + k / 10
+            wander = 0.9 * wander + rng.gauss(0.0, 0.0044)                     # 1 cm, slowly changing
+            gone = v0 * min(t, react) + v0 * tau * (1 - math.exp(-max(t - react, 0.0) / tau))
+            track.append((t, gone + wander, 0.0))
+        r = measure(track, GOOD, 0.0, track[-1][0])
+        off.append(r["rest_s"] - (react + tau * math.log(v0 * tau / 0.03)))
+    off.sort()
+    assert sum(d < -0.1 for d in off) <= 6 and off[150] < 0.3, (off[:10], off[150])
 
 
 def test_a_machine_that_creeps_on_has_not_stopped():

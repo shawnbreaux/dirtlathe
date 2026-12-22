@@ -301,13 +301,16 @@ def test_the_stop_timer_agrees_with_the_simulator(field):
     """`dirtlathe stoptime`, listening on a third port, times the bridge's death as the simulator itself saw it, and
     finds a standing rover standing. Nothing it sends keeps the failsafe or the watchdog from acting."""
     f, _ = field
-    began = time.time()
-    r = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "kill -9", f"kill -9 {f.procs['bridge'].pid}", watch_s=5.0)
-    t0 = next(t for t, m in f.rover.modes if m == 4 and t > began) - r["hold_s"]
-    hold, rest, far = f.rover.stops(t0)
+    # The command writes down the moment itself. Working it back from when each side saw HOLD made the simulator's own
+    # figure up to 0.1 s long or 0.2 s short: the one looks at the mode ten times a second, the other five.
+    at = f.folder / "killed_at"
+    r = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "kill -9",
+                     f"sh -c 'date +%s.%N > {at}; kill -9 {f.procs['bridge'].pid}'", watch_s=5.0)
+    hold, rest, far = f.rover.stops(float(at.read_text()))
     show("stop timer: the simulator", hold, rest, far)
     show("stop timer: what it said", r["hold_s"], r["rest_s"] or math.nan, r["distance_m"] or math.nan, r["why"])
     assert r["ok"] is True and r["do_status"] == 0 and r["moved_again_m"] < 0.3, r
+    assert abs(r["hold_s"] - hold) < 0.4, (r, hold)
     assert rest - 0.15 < r["rest_s"] < rest + 0.4, (r, rest)         # its positions come every 0.1 s
     assert abs(r["distance_m"] - far) < 0.4, (r, far)
     assert r["relay_off_s"] < 1.2                                  # it is not taken for the bridge

@@ -3,8 +3,29 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.18] - 2026-12-22
 
+For the first field test. **None of it has run on a machine.**
+- **`docs/FIELD_SETUP.md`: from parts to the first bench run**, with `examples/field/loader.param` (the autopilot's
+  settings for a two-lever machine on a Matek H743) and `examples/field/first_drive.dirt` (a 60 ft square, 1 mph). In
+  ArduPilot Rover's simulator the settings file is loaded, checked, driven and stopped, with no radio receiver on the
+  autopilot, as on the loader. It names a gap in the parts: neither that board nor a one-antenna receiver gives a
+  heading, and `preflight` looks for one.
+- **`dirtlathe drive`**: one machine, one straight line, nothing dug, for the first movement and for trying the stops.
+  It waits for a person's resume, and goes on sending the heartbeat after a stop so that it can be seen that the
+  machine stays where it is.
+- **`dirtlathe preflight`** reads, before the bridge is started, what the bridge does not look at: the kill relay's
+  settings, which outputs move the levers, the arming checks, the firmware's version, the fix and how much a standing
+  machine's position wanders, whether the machine is on the site at all, a known mark (good only when two readings ten
+  minutes apart are within 5 cm), and the broker, the site e-stop and the clocks. It changes nothing.
+- **`dirtlathe stoptime`** times a stop and measures how far the machine goes, from the autopilot's own reports on a
+  telemetry port of its own: when it went to HOLD, disarmed, dropped the kill relay and stood still, and whether it
+  then stayed. The stop is a command (`--do`) or given by hand. `--standing` measures how much a standing machine's
+  position wanders, by the rule the bridge cuts the engine by. `--record` keeps the results and `--show` prints them as
+  the checklist's table. It only listens: no heartbeat, no mode, no parameter. Against ArduPilot Rover's simulator it
+  is compared with the simulator's own position.
+
+The engine's cutoff script
 - **The bridge knows which copy of `kill_watchdog.lua` the autopilot runs, and whether it still runs.** The script says so
   twice a second, with its version and the relay it watches. The bridge will not start with another copy or another
   relay, and holds the machine when it has not heard it for 3 s (`killWatchdogLost`). It was looked for once, at the
@@ -29,27 +50,18 @@ Findings of an outside audit (22 December), each with a test that fails on the c
   not after; an order taken before the first state message starts from where the machine is; a late heartbeat about the
   last order no longer stops the next; `--blade-zero` wants the fix that `--min-fix` asks for (6, RTK fixed).
 
-For the first field test. **None of it has run on a machine.**
-- **`docs/FIELD_SETUP.md`: from parts to the first bench run**, with `examples/field/loader.param` (the autopilot's
-  settings for a two-lever machine on a Matek H743) and `examples/field/first_drive.dirt` (a 60 ft square, 1 mph). In
-  ArduPilot Rover's simulator the settings file is loaded, checked, driven and stopped, with no radio receiver on the
-  autopilot, as on the loader. It names a gap in the parts: neither that board nor a one-antenna receiver gives a
-  heading, and `preflight` looks for one.
-- **`dirtlathe drive`**: one machine, one straight line, nothing dug, for the first movement and for trying the stops.
-  It waits for a person's resume, and goes on sending the heartbeat after a stop so that it can be seen that the
-  machine stays where it is.
-- **`dirtlathe preflight`** reads, before the bridge is started, what the bridge does not look at: the kill relay's
-  settings, which outputs move the levers, the arming checks, the firmware's version, the fix and how much a standing
-  machine's position wanders, whether the machine is on the site at all, a known mark (good only when two readings ten
-  minutes apart are within 5 cm), and the broker, the site e-stop and the clocks. It changes nothing.
-- **`dirtlathe stoptime`** times a stop and measures how far the machine goes, from the autopilot's own reports on a
-  telemetry port of its own: when it went to HOLD, disarmed, dropped the kill relay and stood still, and whether it
-  then stayed. The stop is a command (`--do`) or given by hand. `--standing` measures how much a standing machine's
-  position wanders, by the rule the bridge cuts the engine by. `--record` keeps the results and `--show` prints them as
-  the checklist's table. It only listens: no heartbeat, no mode, no parameter. Against ArduPilot Rover's simulator it
-  is compared with the simulator's own position.
-
-## [0.0.18] - 2026-12-22
+Findings of an outside review of the rest of the program (22 December), each with a test that fails on the code as it was:
+- **A job with an exclusion inside a zone to be worked now ends.** A strip that any exclusion touched was not used at all.
+  Beside a 4 ft well the whole width of the fill was never rolled, and a cut kept a rim, so the job ran until its time was
+  up. A strip is now fitted in beside the exclusion, wherever there is room for the tool; a gap narrower than the tool
+  stays as it is. **A condition on a zone (`residual`, `compaction`, `volume_remaining`) leaves out the cells of an
+  exclusion and its buffer**, as `dirtlathe target` did: nothing may work them.
+- **A "person" from a people sensor counts also when the message's time cannot be read**: a person everywhere, as with any
+  other message that cannot be read. It was dropped, and the sensor's last "nobody" was still believed.
+- **A comparison with an infinity (a reading divided by zero) is right**: `inf > 50` was false and `inf <= 50` true.
+  Two conditions compared with `==` no longer end the controller when one of them cannot be told.
+- A hole in a survey no longer makes the learned swell or compaction, and every plan after it, not-a-number.
+- A controller that cannot start closes its broker connection and its record file.
 
 Simulator
 - **A second site built from the same loaded program runs.** `Sim(model)` adds tasks to the model (strips, a

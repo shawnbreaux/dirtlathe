@@ -805,7 +805,8 @@ def test_a_people_sensors_late_or_garbled_word_does_not_count_as_hearing_from_it
     """On a real site: detections held up on the way and delivered together (a radio link that stalls) say what the
     sensor saw then. A late "nobody" is not believed and does not make the sensor heard from, so its silence is
     still noticed; a late "person" is believed. A message that cannot be read is taken as "cannot tell": it used to
-    count as hearing from the sensor, with its last "nobody" left standing."""
+    count as hearing from the sensor, with its last "nobody" left standing. One whose time alone could not be read was
+    dropped, the person in it included."""
     logs: list[str] = []
     c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True)
     topic, now = "dirtlathe/v0/s/detection", time.time()
@@ -826,14 +827,14 @@ def test_a_people_sensors_late_or_garbled_word_does_not_count_as_hearing_from_it
     assert c.proximity("person", "machine") > 0
     good = wire.detection("s", "cam", 9, "person", 10, 10, ts=time.time())
     for bad in ({**good, "kind": "nobody"}, {**good, "x": "here"}, {k: v for k, v in good.items() if k != "y"},
-                {**good, "x": float("nan")}):
+                {**good, "x": float("nan")}, {**good, "timestamp": "yesterday"}, {**good, "timestamp": 12}):
         seen = c.sensor_seen["cam"]
         c.mstate["dz1"]["x"], c.mstate["dz1"]["y"] = 500.0, 500.0  # far from (10, 10): only "everywhere" reaches it
         c.handle(topic, bad)
         assert c.proximity("person", "machine") == 0.0 and c.sensor_seen["cam"] == seen, bad
         c.handle(topic, wire.detection("s", "cam", 10, "clear", 0, 0, ts=time.time()))
         assert c.proximity("person", "machine") > 0
-    assert sum("cannot be read" in line for line in logs) == 4
+    assert sum("cannot be read" in line for line in logs) == 6
 
 
 def test_a_people_sensor_that_never_starts_is_missed_when_it_is_expected():

@@ -271,7 +271,11 @@ def test_sense_reports_people_by_their_phones(mqtt_broker, monkeypatch):
         assert {m["sensor"] for m in seen if m["kind"] == "clear"} >= {"sense", "sense/tag/ana"}
     finally:
         t.join(15)
-        seen.extend(m for _, m in listen.drain(0.5))
+        # `drain` waits for the first message only, and seconds of them lie waiting. So look until the last word is
+        # here: the broker has it when the program ends, but may not have passed it on yet.
+        end = time.time() + 5
+        while time.time() < end and not any(m["kind"] == "unknown" for m in seen if m["sensor"] == "sense"):
+            seen.extend(m for _, m in listen.drain(0.1))
         listen.stop()
         phone.stop()
     assert result["detection"] > 5

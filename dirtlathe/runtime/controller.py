@@ -280,7 +280,10 @@ class Controller(Sim):
             where = None if what == "clear" else (float(msg["x"]), float(msg["y"]), float(msg.get("radius") or 0.0))
             if where is not None and not all(math.isfinite(v) for v in where):
                 raise ValueError("a position that is not a number")
-        except (KeyError, TypeError, ValueError) as e:
+            # The time is read here too: with one that cannot be read the whole message was dropped, a person in it
+            # included, and the sensor's last "nobody" went on being believed.
+            stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
+        except (AttributeError, KeyError, OverflowError, TypeError, ValueError) as e:    # any of them: not to be read
             self.people[sensor] = (0.0, 0.0, math.inf)
             if sensor not in self.garbled:
                 self.garbled.add(sensor)
@@ -289,7 +292,6 @@ class Controller(Sim):
             return
         self.garbled.discard(sensor)
         now = time.monotonic()
-        stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
         if self.live and not self.sensor_beat.setdefault(sensor, Beat()).prompt(stamp, now, SENSOR_LATE_S):
             if where is not None:
                 self.people[sensor] = where
@@ -626,7 +628,9 @@ class Controller(Sim):
         out = {}
         for n, z in self.m.zones.items():
             if z.get("role") == "finish" and self.grid.masks.get(n) is not None and self.has_survey:
-                mk = self.grid.masks[n]
+                mk = self.mask(n)                    # without the cells of an exclusion in it, which no work may touch
+                if not mk.any():
+                    continue
                 tol = float(z["tolerance"].to(self.unit)) if z.get("tolerance") else 0.1
                 out[n] = round(100 * float((np.abs(self.meas - self.design)[mk] <= tol).mean()), 2)
         return out
@@ -762,10 +766,6 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
     """
     site = model.site["name"]
     bus = Bus(broker, f"dirtlathe-controller-{site}").start([f"dirtlathe/v0/{site}/#", f"sim/{site}/clock"])
-    clock = Clock()
-    if wait_for_clock:                               # a simulated site publishes its clock; a real one does not
-        from .bus import wait_clock
-        clock = wait_clock(bus, site, timeout=5.0)
     logs: deque[str] = deque(maxlen=REPORT_LOG_LINES)
     printed = 0
 
@@ -775,12 +775,18 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         print(s, flush=True)
         logs.append(s)
         printed += 1
-    ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes, live=not wait_for_clock,
-                     expect_sensors=expect_sensors)
-    files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
+    ctl: Controller | None = None
+    files: StatusFiles | None = None
     last_hb = last_status = -1.0e9
     hb_seq = 0
-    try:
+    try:                                             # from here on, whatever goes wrong, all that is open is closed
+        clock = Clock()
+        if wait_for_clock:                               # a simulated site publishes its clock; a real one does not
+            from .bus import wait_clock
+            clock = wait_clock(bus, site, timeout=5.0)
+        ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes, live=not wait_for_clock,
+                         expect_sensors=expect_sensors)
+        files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
         while True:
             msgs = bus.drain(0.002)
             ctl.t = clock.minutes()                  # messages are handled, and logged, at the current time
@@ -810,11 +816,11 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         rep["log_lines"] = printed                   # how many were printed; the report has the last 1000
         return rep
     finally:
-        if files is not None:
+        if files is not None and ctl is not None:
             with contextlib.suppress(OSError, ValueError):
                 files.write(ctl)                     # the last word: how the run ended
             files.close()
-        if ctl.record is not None:
+        if ctl is not None and ctl.record is not None:
             ctl.record.close()
         time.sleep(0.2)
         bus.stop()

@@ -9,8 +9,9 @@ import pytest
 from conftest import EXAMPLE, EXAMPLES
 
 from dirtlathe.checker import check, has_errors
+from dirtlathe.evaluate import evaluate
 from dirtlathe.parser import parse
-from dirtlathe.sim import Beliefs, Events, Sim, Soil
+from dirtlathe.sim import Beliefs, Events, Sim, Soil, _overlap
 
 
 def quiet(model, **kw):
@@ -236,3 +237,78 @@ def test_a_second_site_built_from_the_same_program_runs_as_the_first():
     assert second.run() == report
     # A task of the program's own waits for the same tasks as after the first: nothing is added twice.
     assert {n: t.get("after", []) for n, t in model.tasks.items()} == waits
+
+
+@pytest.mark.parametrize("well", ["(20, 40) (24, 44)", "(100, 40) (120, 60)", "(150, 60) (154, 64)"])
+def test_a_job_with_an_exclusion_inside_its_zones_ends(example_src, well):
+    """A strip that any exclusion touched was not used at all, and a roller's strip is as long as the zone: beside a
+    4 ft well the whole width of the fill stayed loose, and a cut kept a rim. The job ran until its time was up. Now
+    everything the tool has room for is worked, and the exclusion is still not touched."""
+    src = example_src.replace(
+        "stockpile sp1", f"zone well {{ role exclusion; area rect {well}; buffer 6 ft }}\nstockpile sp1")
+    model, diags = check(parse(src))
+    assert not has_errors(diags)
+    s = quiet(model)
+    s.run()
+    assert all(t is not None for t in s.done_at.values()), s.done_at
+    assert not ((s.loose > 1e-9) & ~s.excl).any()
+    np.testing.assert_array_equal(s.z[s.excl], s.z_start[s.excl])
+
+
+def test_a_strip_beside_an_exclusion_has_room_for_the_tool(example_model):
+    """A strip fitted in beside an exclusion is as wide as the tool, no shorter than that, and clear of the exclusion
+    and of passes under way. A gap that is narrower than the tool is left alone."""
+    s = quiet(example_model)
+    mk = np.zeros_like(s.excl)
+    mk[20:60, 20:60] = True
+    s.excl[:] = False
+    s.excl[35:41, 35:41] = True
+    left, taken = mk & ~s.excl, []
+    while (w := s._beside(left.astype(float), mk, 7.0, 1e9, taken[-1:])) is not None:
+        assert w[0].stop - w[0].start == 7 and w[1].stop - w[1].start >= 7
+        assert not s.excl[w].any() and not any(_overlap(w, b) for b in taken[-1:])
+        left[w] = False
+        taken.append(w)
+        assert len(taken) < 60
+    assert not left.any()
+    s.excl[:] = True
+    s.excl[30:36, 20:60] = False                                 # six cells of room for a tool of seven
+    assert s._beside((mk & ~s.excl).astype(float), mk, 7.0, 1e9, []) is None
+
+
+def test_a_hole_in_a_survey_does_not_spoil_the_soil_factors(example_model):
+    """Cells a scan has no height for are not-a-number. One of them where fill was placed or rolled made the sum over
+    all of them not-a-number, then the soil factor, and then every plan after it."""
+    s = quiet(example_model)
+    s.ingest_survey(s.z.copy(), "overhead")
+    cells, start = np.zeros_like(s.excl), s.meas.copy()
+    cells[10:40, 10:40] = True
+    for touched, book, rose, name in ((s.touched_dep, s.dep_pred, 1.1, "est_swell"),
+                                      (s.touched_comp, s.loose_rolled_pred, -0.2, "est_keep")):
+        for a in (s.touched_dep, s.touched_comp, s.touched_other):
+            a[:] = False
+        touched[cells], book[cells] = True, 1.0
+        before = getattr(s, name)
+        s.prev_meas, s.meas = start.copy(), start + np.where(cells, rose, 0.0)
+        s.meas[12, 12] = s.prev_meas[20, 20] = np.nan             # one hole in each survey
+        s.replan()
+        assert getattr(s, name) == pytest.approx(min(before * rose, 1.8) if rose > 0 else 1 + rose), name
+
+
+def test_a_comparison_with_an_infinity_is_as_it_should_be(example_src):
+    """A reading divided by zero is an infinity. The small allowance for rounding grew with it, so `inf <= 50` was
+    true and `inf > 50` false: a rule that should stop the work did not."""
+    model, _ = check(parse(example_src))
+    s = quiet(model)
+    for text, want in (("1 / 0 > 50", True), ("1 / 0 >= 50", True), ("1 / 0 <= 50", False), ("1 / 0 < 50", False),
+                       ("50 < 1 / 0", True), ("50 >= 1 / 0", False), ("1 / 0 == 50", False), ("1 / 0 != 50", True),
+                       ("1 / 0 == 1 / 0", True), ("1 / 0 != 1 / 0", False), ("1 / 0 <= 1 / 0", True),
+                       ("(0 - 1) / 0 < 50", True), ("(0 - 1) / 0 >= 50", False)):
+        rule, diags = check(parse(example_src + f"\nrule r {{ when {text}; do stop all }}\n"))
+        assert not has_errors(diags), diags
+        assert evaluate(rule.rules["r"]["when"], s) is want, text
+    # Two conditions compared, one of which cannot be told: that ended the controller with a TypeError.
+    rule, diags = check(parse(example_src + "\nrule r { when (0 / 0 > 1) == done(strip_A); do stop all }\n"))
+    assert not has_errors(diags), diags
+    assert evaluate(rule.rules["r"]["when"], s, unknown=True) is True
+    assert evaluate(rule.rules["r"]["when"], s) is False

@@ -228,6 +228,7 @@ class Sim(Context):
         self.touched_comp = np.zeros_like(self.z, bool)
         self.touched_other = np.zeros_like(self.z, bool)
         self.loose_rolled_pred, self.dep_pred = zeros(), zeros()
+        self.excl = np.zeros_like(self.z, bool)              # `mask` leaves these cells out of the zones to be worked
         self.excl = self._exclusion()
         # Fill the design needs and the program does not ask for becomes a task of its own (see fill.py); so do
         # stripping the topsoil and placing each layer of stone (see stages.py). Earthwork aims at the subgrade.
@@ -293,8 +294,14 @@ class Sim(Context):
         return self.wire_seq
 
     def mask(self, zone: str) -> Mask:
-        """The cells of a zone right now. A zone defined by `area where ...` changes as the ground does."""
-        return self.grid.zone_mask(zone, self.checked_surface(), self.design)
+        """The cells of a zone right now. A zone defined by `area where ...` changes as the ground does.
+
+        A zone to be worked is without the cells of an exclusion inside it, as in the surfaces `dirtlathe target`
+        makes: nothing may touch those, so a condition on the zone that counted them could stay false for ever."""
+        mk = self.grid.zone_mask(zone, self.checked_surface(), self.design)
+        if zone in self.m.zones and self.m.zones[zone].get("role") != "exclusion":
+            return mk & ~self.excl
+        return mk
 
     # -- surfaces --------------------------------------------------------
     def plan_view(self) -> Grid:
@@ -326,11 +333,11 @@ class Sim(Context):
         """Whether a strip or pipe task's cells are at its target (see stages.py): a cut or trench when 95 % of
         them are no more than 1.5 x the tolerance above it, a placing task when 95 % are no more than that under it.
         The tolerance is the zone's, or 0.1 ft for a pipe's trench. Cells the survey has no height for (a hole in a
-        scan) are left out; a task none of whose cells were measured is not reached."""
+        scan) or that lie in an exclusion are left out; a task none of whose cells were measured is not reached."""
         cells, height = self.own_cells[task]
         t = self.m.tasks[task]
         tol = 1.5 * (self.tolerance(t["zone"]) if t.get("zone") else 0.1 * FT)
-        r = (self.checked_surface() - height)[cells] * self.u
+        r = (self.checked_surface() - height)[cells & ~self.excl] * self.u
         if r.size == 0:                      # the task has no cells of its own: nothing to wait for
             return True
         r = r[np.isfinite(r)]
@@ -437,20 +444,24 @@ class Sim(Context):
         notes = []
         if reason is None and self.prev_meas is not None:
             n_min = self.cfg.min_calibration_cells
+            # Only cells both surveys measured: one hole in a scan made the sum, and with it the soil factor and every
+            # plan after it, not-a-number.
+            change = self.meas - self.prev_meas
+            seen = np.isfinite(change)
             # Swell is learned where fill was placed and nothing else happened: the ground rose by (loose volume
             # placed), so measured rise over expected rise corrects the estimate.
-            only_dep = self.touched_dep & ~self.touched_comp & ~self.touched_other
+            only_dep = self.touched_dep & ~self.touched_comp & ~self.touched_other & seen
             expected = self.dep_pred[only_dep].sum()
             if only_dep.sum() > n_min and expected > 1e-9:
-                rise = (self.meas - self.prev_meas)[only_dep].sum()
+                rise = change[only_dep].sum()
                 self.est_swell = float(np.clip(self.est_swell * rise / expected, 0.9, 1.8))
                 notes.append(f"swell now {self.est_swell:.2f}")
             # Compaction is learned the same way, where rolling was the only work: the drop over the loose thickness
             # rolled.
-            only_comp = self.touched_comp & ~self.touched_dep & ~self.touched_other
+            only_comp = self.touched_comp & ~self.touched_dep & ~self.touched_other & seen
             rolled = self.loose_rolled_pred[only_comp].sum()
             if only_comp.sum() > n_min and rolled > 1e-9:
-                drop = (self.prev_meas - self.meas)[only_comp].sum()
+                drop = -change[only_comp].sum()
                 self.est_keep = float(np.clip(1 - drop / rolled, 0.5, 1.0))
                 notes.append(f"compaction keep now {self.est_keep:.2f}")
         self.pred[:] = self.meas
@@ -630,15 +641,55 @@ class Sim(Context):
                 for c in range(cols[0], cols[-1] + 1, max(1, wc // 2))]
 
     def _best_window(self, score: Grid, mk: Mask, width: float, seg: float) -> Window | None:
-        """Highest-scoring free window: not reserved by an in-flight pass and clear of exclusions."""
+        """Highest-scoring free window: not reserved by an in-flight pass and clear of exclusions. Where none of the
+        usual windows is free but work is left, one is fitted in beside an exclusion (`_beside`)."""
         busy = [p.window for p in self.inflight.values() if p.window is not None]
-        best, best_s = None, 0.0
+        best, best_s, met = None, 0.0, False
         for w in self._windows(mk, width, seg):
-            if self.excl[w].any() or any(_overlap(w, b) for b in busy):
+            if self.excl[w].any():
+                met = True
+                continue
+            if any(_overlap(w, b) for b in busy):
                 continue
             s = float((score[w] * mk[w]).sum())
             if s > best_s:
                 best, best_s = w, s
+        return self._beside(score * mk, mk, width, seg, busy) if best is None and met else best
+
+    def _beside(self, work: Grid, mk: Mask, width: float, seg: float, busy: list[Window]) -> Window | None:
+        """The best window right up against an exclusion, for work that the usual windows cannot reach.
+
+        Those lie in fixed strips, and one that any exclusion touches is not used at all. A roller's window is as
+        long as the zone, so a small exclusion inside a zone left the whole width of the site unrolled beside it,
+        and a cut left a rim: the task never ended. Here a strip may start at any row, and between exclusions it is
+        as long as there is room for. It is never narrower than the tool, nor shorter than the tool is wide: the
+        machine drives a window along its longer side, and in a shorter one its blade or drum would hang over into
+        the exclusion. So ground in a gap narrower than the tool stays as it is.
+        """
+        wr, wc = max(1, round(width / self.cell)), max(1, round(seg / self.cell))
+        rows, cols = np.flatnonzero(mk.any(1)), np.flatnonzero(mk.any(0))
+        shut = self.excl.copy()
+        for b in busy:
+            shut[b] = True
+        first, last = max(0, rows[0] - wr + 1), min(rows[-1], self.ny - wr)
+        c0, c1 = max(0, cols[0] - wr + 1), min(cols[-1] + wr, self.nx)
+        best, best_s = None, 1e-9
+        for r in range(first, last + 1):
+            across = np.cumsum(np.concatenate(([0.0], work[r:r + wr, c0:c1].sum(0))))
+            if across[-1] <= best_s:
+                continue                                         # not even the whole strip would be better
+            # Where the strip runs into shut ground, with an end added on both sides: the free runs lie between.
+            ends = np.concatenate(([-1], np.flatnonzero(shut[r:r + wr, c0:c1].any(0)), [c1 - c0]))
+            for a, b in pairwise(ends):
+                room = int(b - a - 1)
+                n = min(wc, room)
+                if room < min(wr, wc):
+                    continue
+                got = across[a + 1 + n:b + 1] - across[a + 1:b + 1 - n]
+                k = int(np.argmax(got))
+                if got[k] > best_s:
+                    lo = int(c0 + a + 1 + k)
+                    best, best_s = (slice(r, r + wr), slice(lo, lo + n)), float(got[k])
         return best
 
     def _lane_cells(self, name: str, width: float) -> tuple[NDArray[np.intp], Grid, NDArray[np.intp]]:
@@ -1152,6 +1203,8 @@ class Sim(Context):
         finish = [n for n, z in self.m.zones.items() if z.get("role") == "finish"]
         zone = finish[-1] if finish else next(iter(self.m.zones))
         mk = self.mask(zone)
+        if not mk.any():                             # it lies wholly in an exclusion: say how the ground there is
+            mk = self.grid.zone_mask(zone, self.checked_surface(), self.design)
         tol = float(self.m.zones[zone]["tolerance"].to(self.unit))
         true_r = (self.z - self.final)[mk]
         seen_r = (self.checked_surface() - self.final)[mk]
