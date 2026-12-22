@@ -147,13 +147,18 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
         moving = [i for i, p in enumerate(after) if math.hypot(p[1] - x, p[2] - y) > REST_M]
         rest = after[min(moving[-1] + 1, len(after) - 1)] if moving else after[0]
         v = speeds(after)
+        # At rest from the later of two moments: when it had come to where it ended up, and when the bridge's guard
+        # would call it standing. The first alone says so while the last few centimetres are still being driven; the
+        # second looks back over half a second, so the time given is a little too long and not too short.
+        slow = next((t for t, s in reversed(v) if s >= STILL_M_S), rest[0])
+        at_rest = max(rest[0], next((t for t, _ in v if t > slow), slow))
         if not seen_well(track, changes, t0, t1):
             out["why"] = "its position was lost or not trusted meanwhile: measure by hand"
         elif not v or v[-1][1] >= STILL_M_S:
             out["ok"], out["why"] = False, f"STILL MOVING {t1 - t0:.0f} s after the stop"
         else:
             start = max((p for p in track if p[0] <= t0), key=lambda p: p[0])
-            out["rest_s"], out["distance_m"] = rest[0] - t0, math.hypot(x - start[1], y - start[2])
+            out["rest_s"], out["distance_m"] = at_rest - t0, math.hypot(x - start[1], y - start[2])
             out["ok"] = out["rest_s"] <= limit_s
             out["why"] = "" if out["ok"] else f"over the limit of {limit_s:g} s"
     return {k: round(v, 3) if isinstance(v, float) else v for k, v in out.items()}
