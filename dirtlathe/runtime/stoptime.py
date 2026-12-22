@@ -133,7 +133,7 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
         "ok": None, "why": ""}
     before = [s for t, s in speeds([p for p in track if t0 - 2.0 <= p[0] <= t0]) if t0 - t <= GAP_S]
     after = [p for p in track if p[0] >= t0]
-    fixes = [value_at(changes, "fix", t0), *(v for t, w, v in changes if w == "fix" and t > t0)]
+    fixes = [value_at(changes, "fix", t0), *(v for t, w, v in changes if w == "fix" and t0 < t <= t1)]
     out["lowest_fix"] = min((f for f in fixes if f is not None), default=None)
     if not before or not after:
         out["why"] = "its position was not reported when the stop was given: measure by hand"
@@ -251,6 +251,12 @@ class Listener:
 
 def _enter_pressed() -> bool:
     """Has Enter been pressed? Looks without waiting, so the autopilot is listened to meanwhile."""
+    if sys.platform == "win32":                       # there, `select` takes sockets only
+        import msvcrt
+        while msvcrt.kbhit():
+            if msvcrt.getwch() in "\r\n":
+                return True
+        return False
     import select
     if not select.select([sys.stdin], [], [], 0)[0]:
         return False
