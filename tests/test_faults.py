@@ -60,6 +60,41 @@ def test_a_rule_that_clears_never_undoes_a_persons_stop():
     assert ms.safety_state()[0] == "stopped"
 
 
+def test_a_persons_resume_does_not_lift_a_rule_that_still_holds(monkeypatch):
+    """On a real machine a person sends a resume while the rule about people still holds (the controller repeats its
+    stop every second). The machine stays stopped: the resume used to clear the rule's stop, and the machine was free
+    to drive toward the person until the stop came again, up to a second later. Once the rule has cleared (its stop
+    is no longer repeated) the machine is still stopped, and the next resume from a person lets it go."""
+    m = load(EXAMPLE)
+    ms = rm.MachineSim(m, next(iter(m.machines)), "localhost:1", (0.0, 0.0), human_restart=True)
+    clock = [1000.0]
+    monkeypatch.setattr(rm.time, "monotonic", lambda: clock[0])
+    beat = {"command": "heartbeat"}
+    ms.control("safety", beat)
+    ms.control("instantAction", act("resume"))                     # a person lets it go after the start
+    assert ms.safety_state()[0] == "ok"
+    ms.control("instantAction", act("stop", "people"))
+    ms.watch(None)
+    for _ in range(5):                                             # the rule holds: its stop comes every second
+        clock[0] += 1.0
+        ms.control("safety", beat)
+        ms.control("instantAction", act("stop", "people"))
+        ms.control("instantAction", act("resume"))                 # and a person's resume changes nothing
+        ms.watch(None)
+        assert ms.stop_reason() == "stop" and ms.safety_state()[0] == "stopped"
+    clock[0] += rm.RULE_STOP_FRESH_S + 0.1                         # the rule has cleared: no more repeats
+    ms.control("safety", beat)
+    assert ms.stop_reason() is None
+    assert ms.safety_state() == ("stopped", [wire.error("restartNeeded", "stop")])     # never by itself
+    ms.control("instantAction", act("resume"))
+    assert ms.safety_state()[0] == "ok"
+    # A simulated machine is as before: there the rule's own resume restarts it, and a person's resume lifts all.
+    sim = machine()
+    sim.control("instantAction", act("stop", "people"))
+    sim.control("instantAction", act("resume"))
+    assert sim.safety_state()[0] == "ok"
+
+
 def test_a_clock_set_back_does_not_hide_a_lost_controller(monkeypatch):
     """The computer's clock is set back an hour while the controller is silent: the machine still stops."""
     ms = machine()
@@ -536,6 +571,27 @@ def test_a_machine_creeping_after_a_stop_is_not_stopping(creep):
     # Slower than that it is taken to stand, and found out once it has drifted from where it stood. Either way
     # it has not gone much farther than a machine that stops properly may drift.
     assert (x - at) * 0.3048 <= max(CREEP_M + 0.2, creep * (STOP_PROOF_S + 0.2))
+
+
+@pytest.mark.parametrize("every, gap", [(1.0, 0.1), (1.4, 0.1), (0.7, 0.1), (1.0, 0.3)])
+def test_a_position_that_drops_out_does_not_give_a_moving_machine_its_time_again(every, gap):
+    """Told to stop, a machine drives on at 1 m/s (a stuck lever) while its position stops being a measurement for a
+    moment every second or so. Each dropout used to start the 1.5 s anew, so the machine was never found out, however
+    far it went. The time without a position does not count, but the time before it does: it is stopped the hard way
+    once it has been seen for 1.5 s in all."""
+    g = Guard(program(), "dz1", strict=True)
+    assert drive(g, 0.0, 3.0, 1.0, True)[0] is None
+    at, why, t, blind = 60.0 + 3.0 / 0.3048, None, 3.0, 0.0
+    for k in range(1, 600):                                                   # 12 s, fifty looks a second
+        t = 3.0 + k / 50
+        known = (t - 3.0) % every < every - gap - 1e-9
+        blind += 0.0 if known else 1 / 50
+        why = g.look((at + (t - 3.0) / 0.3048, 20.0, 0.0), False, known=known, now=t)
+        if why:
+            break
+    assert why == "vehicleNotStopping"
+    # Besides the time it could not be seen: 1.5 s, and up to 0.4 s once more for a speed after the last dropout.
+    assert t - 3.0 - blind <= STOP_PROOF_S + 0.45
 
 
 def test_a_machine_that_stops_in_time_is_not_stopped_the_hard_way():

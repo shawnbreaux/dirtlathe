@@ -37,6 +37,11 @@ HEARTBEAT_TIMEOUT_S = 2.0
 # heartbeats do not stop it (the longest gap measured with nothing lost is 0.22 s).
 REAL_HEARTBEAT_TIMEOUT_S = 0.8
 RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for a site that has changed since
+# On a site of real machines the controller sends a rule's stop again every second for as long as the rule holds
+# (`controller.STOP_REPEAT_S`). A rule's stop heard within this long is therefore one that still holds, and a person's
+# resume does not lift it; one not heard again for this long has cleared (the controller does not say so itself: a
+# real machine is not restarted by a rule), and is forgotten.
+RULE_STOP_FRESH_S = 3.0
 STATE_EVERY_S = 0.25
 
 
@@ -86,6 +91,7 @@ class MachineSim:
         self.beat = Beat()
         self.order_held = False             # the current order arrived during a hold: it waits for the resume
         self.rule_stops: set[str] = set()   # rules of the program holding this machine stopped, by name
+        self.rule_heard: dict[str, float] = {}   # when each of those stops was last sent (monotonic)
         self.rule_holds: set[str] = set()   # and those only keeping it from new orders
         self.gnss_bad = False
         self.seq = 0
@@ -205,6 +211,8 @@ class MachineSim:
                     self.rule_holds.discard(rule)
                 else:
                     (self.rule_stops if a == "stop" else self.rule_holds).add(rule)
+                    if a == "stop":
+                        self.rule_heard[rule] = time.monotonic()
             elif a == "resume":
                 self._resume(msg)
             elif a == "hold":
@@ -243,16 +251,30 @@ class MachineSim:
     def _resume(self, msg: dict) -> None:
         """A person says go on. Every stop and latch is lifted; whatever is still wrong stops the machine again at
         the next `watch`. On a real machine a resume that was held up on the way is refused: whoever sent it looked
-        at the site as it was then."""
+        at the site as it was then. And on a real machine a rule's stop that still holds is not lifted: the resume
+        once cleared it, and the machine could drive toward the person the rule had seen until the controller sent
+        the stop again, up to a second later. It stays stopped, and needs a resume once the rule has cleared."""
         if self.human_restart:
             stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
             if stamp > wire.UNSTAMPED and abs(time.time() - stamp) > RESUME_MAX_AGE_S:
                 raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
             self.beat.best = None                         # the controller's clock may have been set since
         self.stopped = self.held = self.latched = self.order_held = False
-        self.rule_stops.clear()
+        if self.human_restart:
+            self._forget_cleared_rules()                  # those that still hold stay
+        else:
+            self.rule_stops.clear()
         self.rule_holds.clear()
         self.trip = None
+
+    def _forget_cleared_rules(self) -> None:
+        """On a real machine, drop the stops of rules the controller has stopped repeating: they have cleared."""
+        now = time.monotonic()
+        gone = {r for r in self.rule_stops if now - self.rule_heard.get(r, -1.0e9) > RULE_STOP_FRESH_S}
+        self.rule_stops -= gone
+        for r in list(self.rule_heard):
+            if r not in self.rule_stops:
+                del self.rule_heard[r]
 
     def stop_reason(self) -> str | None:
         """What is stopping the machine right now, by its code, or None. In order: an e-stop is pressed; one was
@@ -260,6 +282,8 @@ class MachineSim:
         controller's heartbeat has not been heard for too long."""
         if self.estop or self.latched:
             return "estop" if self.estop else "estopReset"
+        if self.human_restart and self.rule_stops:
+            self._forget_cleared_rules()
         if self.stopped or self.rule_stops:
             return "stop"
         if self.order_held and self.order is not None:

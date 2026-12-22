@@ -65,12 +65,14 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A HOLD command is lost | Sent again after 1 s | After 0.2 s |
 | Actuator sticks, machine keeps moving | **Not handled** | Engine killed 1.5 s after the stop (`guard`, `vehicleNotStopping`) |
 | A lever comes back almost to neutral: told to stop, the machine creeps at 0.10 to 0.15 m/s *(second review)* | **Never stopped.** Under 0.10 m/s counted as standing and over 0.15 as moving; in between it was neither, so the 1.5 s were never looked at again and its resting place was never taken. It crept on with the engine running | One threshold: 1.5 s after the stop, 0.10 m/s or more is not stopping and the engine is killed. Slower creep is caught as before, after 0.5 m (`guard._motion`) |
+| Told to stop and still moving, while its position drops out for a moment every second or so *(audit, 21 Dec)* | **Never stopped.** Each dropout started the 1.5 s anew (`guard._motion`), so a machine with a stuck lever drove on for as long as the position kept flickering | The time without a position does not count, the time before it does: the engine is killed once the machine has been seen for 1.5 s in all since the stop |
 | Actuator dead, machine does not move or turns away | **Not handled** | Stopped after 20 s without movement, or 4 m off its path |
 | Blade actuator stuck or at its end (antenna on the blade) | **Not handled** | Stopped after 5 s a quarter foot off grade, or at once on a height jump |
 | Blade while the machine is stopped | **Rose by itself**, e-stop included | Stays where it is |
 | Out of the work area, into an exclusion zone | ArduPilot's fence only | Also refused in the order, and watched by the bridge |
 | The autopilot goes to HOLD by itself (its own failsafe), or somebody holds and disarms it | **The bridge armed it and set AUTO again** within a second or two | Not sent off again until a resume |
 | A rule (a person near, say) clears | The machine went on; **an e-stop's latch was lifted too** | Stays stopped until a resume; a rule never touches a person's stop |
+| A person sends a resume while the rule that stopped the machine still holds (somebody is still near) *(audit, 21 Dec)* | **The resume lifted the rule's stop**, and the machine could drive until the controller sent the stop again, up to 1 s later | The rule's stop stays for as long as the controller repeats it (`machine.RULE_STOP_FRESH_S`, 3 s). The machine stays stopped, and needs a resume once the rule has cleared: **wait 3 s after the rule clears, or resume again** |
 | No people sensor at all | The rule about people was silently never true | The site is stopped, and the log says why |
 | Frigate freezes (connected, "online", answering nothing) while `dirtlathe sense` runs *(second review)* | Its last picture stood for **6 s**, "nobody here" included. `dirtlathe sense` repeated it every second meanwhile, so the controller's own 4 s limit for a silent sensor never ran | The site is "unknown" 2.5 s after Frigate's last answer (`sensors.SILENT_S`), and Frigate is asked every 0.5 s. Measured against a stand-in Frigate: 2.6 s, so within the controller's 4 s |
 | A camera whose picture rate Frigate has not reported *(second review)* | **Counted as delivering pictures**, so a camera dead since before `dirtlathe sense` started vouched for its area until Frigate's next statistics (a minute by default) | Its area is "unknown" until Frigate's statistics name it with a rate (`sensors.People._watching`). **After `dirtlathe sense` starts, every camera is therefore unknown until the first statistics: up to a minute, 15 s with `stats_interval: 15`** |
@@ -159,3 +161,7 @@ dropped.
 14. **People located by phone still lean on the time of day at the moment a fix arrives**, to know how old the phone
     says it is. A clock that is wrong at that moment makes that one fix look older (a wider circle) or newer than it
     is, until the phone's next fix.
+15. **A position that drops out more often than every 0.4 s** leaves no stretch long enough to measure a speed in,
+    so a machine that does not stop is not found out by its speed for as long as that lasts (the autopilot's own
+    failsafe and the fence still act). A position that is gone altogether has never been judged: see "Told to stop
+    and still moving" above, which needs a good position.

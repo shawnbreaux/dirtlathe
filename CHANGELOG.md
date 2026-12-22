@@ -5,6 +5,18 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Findings of an audit of the runtime's safety rules (21 December), each with a test that fails on the code as it was:
+- **A position that drops out no longer gives a moving machine its time again.** Told to stop and still moving, a
+  machine whose position stopped being a measurement for a moment had its 1.5 s started anew each time
+  (`runtime/guard.py`), so with a position that flickered every second it was never `vehicleNotStopping` and the
+  engine's relay never dropped. Now only the time without a position is left out.
+- **A person's resume does not lift a rule's stop that still holds** (real machines). It did, and the machine was
+  free to drive toward the person the rule had seen until the controller sent the stop again, up to a second later.
+  A rule's stop now stays while the controller repeats it and is forgotten 3 s after the last repeat
+  (`machine.RULE_STOP_FRESH_S`); the machine then still needs a person's resume, as before.
+- `test_mavlink_setup_makes_the_vehicle_protect_itself` is skipped without pymavlink, like the other MAVLink tests;
+  it failed with `ModuleNotFoundError` there.
+
 Safety findings of a second review (Gemini), each checked against the code and fixed; docs/SAFETY.md has them marked
 *(second review)*. **Copy `kill_watchdog.lua` to the autopilot again.**
 - **A machine creeping after a stop is stopped the hard way.** Told to stop, a machine moving at 0.10 to 0.15 m/s was

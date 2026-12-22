@@ -449,6 +449,7 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
     sends a heartbeat five times a second, and reports a fence breach as a fault. An older parameter name is found; a
     vehicle that will not be set up is refused, with the link closed.
     """
+    pytest.importorskip("pymavlink")
     from dirtlathe.runtime.mavlink import VEHICLE_SETUP, Vehicle, fence_items
     model, _ = check(parse(FENCED))
     lat0, lon0 = 34.4459, -85.7197

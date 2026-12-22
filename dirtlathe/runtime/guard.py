@@ -110,6 +110,7 @@ class Guard:
         self.fast_since: float | None = None # since when it has been driving too fast
         self.moved: tuple[float, float, float] | None = None      # where it was when it was last seen to progress
         self.stop_at: float | None = None    # when it was told to stop, until it is seen to stand still
+        self.blind_at: float | None = None   # since when its position has not been a measurement
         self.anchor: Point | None = None     # where it came to rest
 
     # -- an order, before it is driven --------------------------------------------------------------
@@ -216,13 +217,23 @@ class Guard:
                 known: bool) -> str | None:
         """Whether the machine does what it was told, by its positions over the last half second."""
         if not known:
-            # Judged afresh once it is known again: a machine that was told to stop then has its time once more.
+            # Nothing can be said about its movement now, and its speed is measured afresh once it is known again.
+            # But the time it has to stop is not given again: see below.
             self.track.clear()
             self.anchor = self.fast_since = None
             if self.going and not go:
                 self.going, self.stop_at = False, now
-            self.stop_at = now if self.stop_at is not None else None
+            if self.blind_at is None:
+                self.blind_at = now
             return None
+        if self.blind_at is not None:
+            # Known again. The time without a position does not count toward `STOP_PROOF_S`, since the machine could
+            # not be judged in it, but the time before it does. Starting the 1.5 s anew here, as was once done, let a
+            # position that dropped out for a moment every second keep a machine that never stopped from ever being
+            # found out: each dropout gave it its whole time again.
+            if self.stop_at is not None:
+                self.stop_at += now - max(self.blind_at, self.stop_at)
+            self.blind_at = None
         self.track.append((now, x, y))
         while now - self.track[0][0] > 0.6:
             self.track.popleft()
