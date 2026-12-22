@@ -814,7 +814,8 @@ def test_two_antennas_on_one_port_must_be_told_apart(tmp_path):
         r = run_blade(surface, FRAME, valve, f"udp://127.0.0.1:{port}", str(tmp_path / "box.json"), max_wall_s=1.5,
                       log=said.append)
         # Heard as the blade's alone: the edge reads the same few inches high every time, never 8 ft more.
-        high = [float(line.split()[1]) for line in said]
+        # (On a busy computer the box may say how it is before it has heard a height: such a line has none.)
+        high = [float(line.split()[1]) for line in said if line.split()[1] != "valve"]
         assert r["state"] == "grade" and high and max(high) - min(high) < 5 and 0 < high[0] < 400
         with pytest.raises(ValueError, match="udp://:PORT or udp://SENDER:PORT"):
             Link("udp://127.0.0.1", hear=True)
