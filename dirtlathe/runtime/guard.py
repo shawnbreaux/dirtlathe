@@ -44,10 +44,22 @@ STOP_PROOF_S = 1.5            # told to stop, a machine still moving after this 
 # creeping on a lever that had not come back to neutral was judged neither, for ever.
 STILL_M_S = 0.10
 CREEP_M = 0.5                 # a held machine that has drifted this far is not being held
+# The speed above is measured over 0.6 s, so for that long it still shows the braking of a machine that has already come
+# to rest. Before the engine is cut the machine must also have moved in the last 0.2 s. Half of `STILL_M_S` is asked
+# there: one late position report (they come every 0.1 s) must not hide a machine that never stopped.
+NOW_S, NOW_M_S = 0.2, STILL_M_S / 2
+# From one position report to the next no machine goes farther than this and half as much again as its `max_speed`
+# gives: it is the position that has leapt, and not the machine.
+LEAP_M = 0.25
+# On a fix too poor to judge a standing machine by a hand's width: one that goes on moving at `ASTRAY_M_S` or more,
+# without a pause, for `STOP_PROOF_S` and `ASTRAY_M` is not standing. (A poor position wanders and leaps, but not so far
+# and so steadily: a judgement, not measured on a receiver.)
+ASTRAY_M_S, ASTRAY_M = 0.3, 2.0
 NOT_MOVING_S, NOT_MOVING_M = 20.0, 0.3  # told to go, it must cover the distance within the time
 OFF_PATH_M = 4.0              # farthest from its path (ArduPilot turns up to 2 m early at a corner)
 FAST, FAST_M_S, FAST_S = 1.3, 0.3, 1.0    # faster than 1.3 times its max_speed and 0.3 m/s, for a second: too fast
 NOT_STOPPING = "vehicleNotStopping"
+EMERGENCY_STOPPED = "vehicleEmergencyStopped"    # after its hardest stop, until its bridge is started again
 
 
 def site_limits(model: Model, margin_m: float) -> tuple[list[Point] | None, list[list[Point]]]:
@@ -105,6 +117,7 @@ class Guard:
     def forget(self) -> None:
         """Start afresh: no position seen yet, nothing asked of the machine."""
         self.last: tuple[float, float, float] | None = None       # when, x, y of the last new position
+        self.reported: float | None = None   # when the last position was reported
         self.track: deque[tuple[float, float, float]] = deque(maxlen=256)    # the last moments' positions
         self.going = False
         self.fast_since: float | None = None # since when it has been driving too fast
@@ -112,6 +125,7 @@ class Guard:
         self.stop_at: float | None = None    # when it was told to stop, until it is seen to stand still
         self.blind_at: float | None = None   # since when its position has not been a measurement
         self.anchor: Point | None = None     # where it came to rest
+        self.astray: tuple[float, float, float] | None = None     # when, x, y: moving since then, on a poor fix
 
     @property
     def standing(self) -> bool:
@@ -182,14 +196,16 @@ class Guard:
 
     # -- the machine, every cycle -------------------------------------------------------------------
     def look(self, pose: tuple[float, float, float] | None, go: bool, hands_off: bool = False, powered: bool = True,
-             trusted: bool = True, known: bool = True, now: float | None = None) -> str | None:
+             trusted: bool = True, known: bool = True, now: float | None = None, at: float | None = None) -> str | None:
         """What is wrong with where the machine is or how it moves, or None.
 
         `go`: the machine has been told to drive (False: to stand still). `hands_off`: a person is driving it, so
-        nothing is expected of it. `powered`: it can still drive (armed); one that cannot may be pushed or towed.
-        `trusted`: its position is good (a held machine's drift is judged only then). `known`: its position is a
+        nothing is expected of it. `powered`: it can still drive (armed, or its engine may be running); one that cannot
+        may be pushed or towed. `trusted`: its position is good (a held machine's drift is judged only then; on a poor
+        one, only movement that no poor position makes). `known`: its position is a
         measurement at all. Without a receiver the autopilot goes on guessing, and its guess drifts away from a
-        machine that stands still: nothing can be said about movement then.
+        machine that stands still: nothing can be said about movement then. `at`: when this position was reported
+        (monotonic); without it, now.
         """
         now = time.monotonic() if now is None else now
         if pose is None or hands_off:
@@ -199,6 +215,10 @@ class Guard:
         if not (math.isfinite(x) and math.isfinite(y)):
             return "vehiclePositionInvalid"
         jumped = False
+        at = now if at is None else at
+        gap = 0.0 if self.reported is None else max(at - self.reported, 0.0)      # since the report before this one
+        self.reported = at
+        leap: Point | None = None            # how far the position leapt, if it went farther than a machine can
         if self.last is None:
             self.last = (now, x, y)
         elif (x, y) != self.last[1:]:
@@ -206,9 +226,11 @@ class Guard:
             dt = min(now - self.last[0], 1.0 if self.strict else 30.0)
             far = math.hypot(x - self.last[1], y - self.last[2]) * self.u
             jumped = far > JUMP_M + max(2 * self.max_speed, 3.0) * dt
+            if far > LEAP_M + 1.5 * self.max_speed * gap:
+                leap = (x - self.last[1], y - self.last[2])
             self.last = (now, x, y)
         # Every check runs every time, because each keeps its own count; the worst answer is the one given.
-        moving = self._motion(now, x, y, go, powered, trusted, known) if self.strict else None
+        moving = self._motion(now, x, y, go, powered, trusted, known, leap) if self.strict else None
         if moving == NOT_STOPPING:
             return moving
         if jumped:
@@ -220,13 +242,14 @@ class Guard:
         return moving
 
     def _motion(self, now: float, x: float, y: float, go: bool, powered: bool, trusted: bool,
-                known: bool) -> str | None:
-        """Whether the machine does what it was told, by its positions over the last half second."""
+                known: bool, leap: Point | None) -> str | None:
+        """Whether the machine does what it was told, by its positions over the last half second. `leap`: how far the
+        position went with this report, if that is farther than the machine can have gone."""
         if not known:
             # Nothing can be said about its movement now, and its speed is measured afresh once it is known again.
             # But the time it has to stop is not given again: see below.
             self.track.clear()
-            self.anchor = self.fast_since = None
+            self.anchor = self.fast_since = self.astray = None
             if self.going and not go:
                 self.going, self.stop_at = False, now
             if self.blind_at is None:
@@ -240,6 +263,16 @@ class Guard:
             if self.stop_at is not None:
                 self.stop_at += now - max(self.blind_at, self.stop_at)
             self.blind_at = None
+        if leap is not None and not go:
+            # The position leapt; the machine did not. What it moved itself, before the leap and after it, still counts
+            # in full: everything it is measured from is moved along with the position. One report 0.6 m off, with an
+            # RTK fix, used to cut the engine of a machine that stood.
+            dx, dy = leap
+            self.track = deque(((t, a + dx, b + dy) for t, a, b in self.track), maxlen=self.track.maxlen)
+            if self.anchor is not None:
+                self.anchor = (self.anchor[0] + dx, self.anchor[1] + dy)
+            if self.astray is not None:
+                self.astray = (self.astray[0], self.astray[1] + dx, self.astray[2] + dy)
         self.track.append((now, x, y))
         while now - self.track[0][0] > 0.6:
             self.track.popleft()
@@ -254,6 +287,7 @@ class Guard:
         if go:
             if not self.going or self.moved is None:
                 self.going, self.stop_at, self.anchor, self.moved = True, None, None, (now, x, y)
+                self.astray = None
             elif math.hypot(x - self.moved[1], y - self.moved[2]) * self.u > NOT_MOVING_M:
                 self.moved = (now, x, y)
             elif now - self.moved[0] > NOT_MOVING_S:
@@ -268,21 +302,41 @@ class Guard:
             # Told to stop and not yet seen to stand. Every speed has exactly one answer here, so the machine
             # leaves this state one way or the other: it is seen standing (and its resting place is taken, for the
             # creep check below), or `STOP_PROOF_S` after the stop it is still at or above `STILL_M_S` and gets the
-            # hardest stop. Only a speed that cannot be told yet (under 0.4 s of positions) is waited for.
+            # hardest stop. Only a speed that cannot be told yet (under 0.4 s of positions) is waited for, and one that
+            # is left over from the braking of a machine now at rest: the next 0.6 s show it standing, or moving.
             if speed is None:
                 pass
             elif speed < STILL_M_S:
                 if now - self.stop_at > 0.5:
                     self.stop_at, self.anchor = None, (x, y)       # it stands
-            elif now - self.stop_at > STOP_PROOF_S:
+            elif now - self.stop_at > STOP_PROOF_S and self._moves_now(now, x, y):
                 return NOT_STOPPING                                # slowly counts too: it was told to stand
-        elif not powered or not trusted:
-            self.anchor = None                                     # taken again once it can be judged
+        elif not powered:
+            self.anchor = self.astray = None                       # taken again once it can be judged
+        elif not trusted:
+            # Not judged by a hand's width, but not left to drive away either: with the receiver at less than RTK fixed,
+            # a machine set off by a jammed lever used to go as far as it liked with the engine running.
+            self.anchor = None
+            if speed is None or speed < ASTRAY_M_S:
+                self.astray = None
+            elif self.astray is None:
+                self.astray = (now, x, y)
+            elif now - self.astray[0] > STOP_PROOF_S \
+                    and math.hypot(x - self.astray[1], y - self.astray[2]) * self.u > ASTRAY_M:
+                return NOT_STOPPING
+        elif leap is not None:
+            self.anchor = self.anchor or (x, y)
+            return "vehiclePositionJump"                           # it stands, and is held until a person has looked
         elif self.anchor is None:
             self.anchor = (x, y)
         elif math.hypot(x - self.anchor[0], y - self.anchor[1]) * self.u > CREEP_M:
             return NOT_STOPPING
         return None
+
+    def _moves_now(self, now: float, x: float, y: float) -> bool:
+        """Whether the machine has moved within the last `NOW_S`."""
+        t0, x0, y0 = next((p for p in reversed(self.track) if now - p[0] >= NOW_S - 1e-6), self.track[0])
+        return math.hypot(x - x0, y - y0) * self.u >= NOW_M_S * (now - t0)
 
 
 class Beat:

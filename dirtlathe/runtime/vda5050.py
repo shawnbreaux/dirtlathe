@@ -133,7 +133,11 @@ class Robot:
     def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
         """Send the order. Nodes are numbered 0, 2, 4, ... and edges take the odd numbers between, so the last node is
         2 x (points - 1).
+
+        The robot is paused first: it must not set off on the order before the bridge says so, and a robot starts on an
+        order as soon as it has it.
         """
+        self._actions("startPause")
         self.bus.pub(f"{self.base}/order", vda_order(self._msg, order, path, self.map_id, self.u, max_speed_ms),
                      qos=1)
         self.order_id, self.last_seq = order["orderId"], 2 * (len(path) - 1)

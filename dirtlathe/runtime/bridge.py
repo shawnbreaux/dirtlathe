@@ -42,7 +42,7 @@ from .. import wire
 from ..checker import Model
 from .blade import Blade, Grader
 from .bus import Bus, Clock, tolerant, wait_clock
-from .guard import NOT_STOPPING, Guard
+from .guard import EMERGENCY_STOPPED, NOT_STOPPING, Guard
 from .machine import STATE_EVERY_S, MachineSim
 
 # The most messages kept for later while the adapter is busy with its vehicle (a mission upload takes up to 10 s, and
@@ -131,7 +131,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
     An adapter may also have: `urgent`, a function it calls while it waits for its vehicle, which handles stops that
     arrive meanwhile and returns True when it should give up waiting; `measured_motion` (its position comes many
     times a second, so the machine's movement is judged); `plans_around` (the vehicle finds its own way round
-    exclusion zones); `armed` (it can drive); `position_known` (its position is measured, not guessed).
+    exclusion zones); `can_drive` (it is armed or its engine may be running); `pose_at` (when `pose` was reported, on
+    the monotonic clock); `position_known` (its position is measured, not guessed).
     """
     if name not in model.machines:
         adapter.close()
@@ -161,8 +162,9 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
             if guard is None:
                 return
             fault = adapter.fault
-            seen = guard.look(adapter.pose, driving, fault == "vehicleManualMode", getattr(adapter, "armed", True),
-                              adapter.fix_ok, getattr(adapter, "position_known", True))
+            seen = guard.look(adapter.pose, driving, fault == "vehicleManualMode", getattr(adapter, "can_drive", True),
+                              adapter.fix_ok, getattr(adapter, "position_known", True),
+                              at=getattr(adapter, "pose_at", None))
             if seen == "vehicleNotMoving" and not getattr(adapter, "in_auto", True):
                 seen = "vehicleRefusesToStart"       # it was never under way: the autopilot's own words say why
             if seen == NOT_STOPPING and not escalated:
@@ -180,6 +182,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                       flush=True)
                 adapter.estop()
             ms.gnss_bad = not adapter.fix_ok
+            if fault == EMERGENCY_STOPPED and (ms.trip is not None or ms.stop_reason() is not None):
+                fault = None                         # what led to the e-stop is the cause to tell of, while it is known
             if ms.watch(fault or seen or (blade[0].fault if blade is not None else None)):
                 print(f"dirtlathe: {name}: stopped ({ms.trip}); it needs `dirtlathe resume`", file=sys.stderr,
                       flush=True)
@@ -238,6 +242,10 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                         return ms
                     if kind == "order" and ms.is_new(msg):
                         go = False                   # nothing has been told to drive on this order yet
+                        if adapter.pose is not None:
+                            # Its path starts from here. Until the first state message the machine was taken to be at
+                            # the site's origin, and an order in that first quarter second started from there.
+                            ms.x, ms.y, ms.heading = adapter.pose
                         dropped = _take(ms, guard, adapter, msg)
                     elif kind == "terrain" and blade is not None:
                         blade[0].survey(msg)

@@ -173,9 +173,9 @@ class Frames:
                        "info" if msg["connectionState"] == "online" else "critical")
             return "status"
         if kind == "estop":
-            s["estop"] = bool(msg["pressed"])
-            self.event(ts, "SITE E-STOP pressed" if msg["pressed"] else "e-stop released",
-                       "critical" if msg["pressed"] else "info")
+            s["estop"] = msg.get("pressed") is not False      # as on the machines: only a clear release is one
+            self.event(ts, "SITE E-STOP pressed" if s["estop"] else "e-stop released",
+                       "critical" if s["estop"] else "info")
             return "status"
         if kind == "detection":
             if msg["kind"] == "clear":

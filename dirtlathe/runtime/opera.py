@@ -297,6 +297,8 @@ class Carrier:
     (`follow_path`), so the machine holds the work line instead of re-planning from wherever it is.
     Travel and haul segments go to `navigate_through_poses`, so Nav2 plans them."""
 
+    held = False                             # told to hold (a stop, an e-stop) and not released since
+
     def __init__(self, ros: Ros, ns: str, frame: MapFrame, dump: bool = False, dump_angle_deg: float = 60.0,
                  line_step_m: float = 0.25):
         """Create the Nav2 action clients, the speed-limit publisher and, with `dump`, the vessel client.
@@ -540,11 +542,17 @@ class Carrier:
         """Raise the vessel, then lower it. Runs in its own thread, because it waits.
 
         It waits up to 30 s for the machine to have stood still for half a second. Any failure fails the order: a
-        load that was not dumped must not be booked as placed.
+        load that was not dumped must not be booked as placed. While the machine is held (a stop, an e-stop) the vessel
+        is not raised, and once it is down again the machine does not drive on: it used to be sent its next goal in the
+        middle of an e-stop. It ends without a word when the order it belongs to has been replaced.
         """
         still_since, end = None, time.time() + 30.0
         while time.time() < end:                       # never raise the vessel on the move
-            if self.odom.speed < 0.02:
+            if self.state != "dumping":
+                return
+            if self.held:
+                still_since, end = None, time.time() + 30.0      # the time held does not count
+            elif self.odom.speed < 0.02:
                 still_since = still_since or time.time()
                 if time.time() - still_since > 0.5:
                     break
@@ -564,12 +572,17 @@ class Carrier:
             ok = h is not None and h.accepted and (r := _wait(h.get_result_async(), 60)) is not None \
                 and r.result.success
         with self.lock:
+            if self.state != "dumping":
+                return
             if not ok:
                 self.state = "failed"
                 return
             self.steps[self.k]["dump"] = False
             self._next_step()
-            self._send()
+            if self.held:
+                self.state = "paused"                  # `pause(False)` sends what is left
+            else:
+                self._send()
 
     def _cancel(self) -> None:
         """Cancel the goal that is running, if any."""
@@ -580,6 +593,7 @@ class Carrier:
     def pause(self, on: bool) -> None:
         """Hold: cancel the goal, and Nav2 stops the machine. Release: send the poses that are left."""
         with self.lock:
+            self.held = on
             if on and self.state in ("driving", "waiting"):
                 self.state = "paused"
                 self._cancel()
@@ -589,6 +603,7 @@ class Carrier:
     def estop(self) -> None:
         """E-stop: cancel the goal. The machine's own safety system does the actual stopping."""
         with self.lock:
+            self.held = True
             if self.state in ("driving", "waiting"):
                 self.state = "paused"
             self._cancel()
@@ -606,7 +621,8 @@ class Carrier:
         return self.state == "done"
 
     def close(self) -> None:
-        """Cancel whatever is running."""
+        """Cancel whatever is running, and end the thread that waits to raise the vessel, if there is one."""
+        self.state = "idle"
         self._cancel()
 
 

@@ -4,6 +4,7 @@ import itertools
 import threading
 import time
 import tracemalloc
+import types
 
 import pytest
 from conftest import EXAMPLE, EXAMPLES
@@ -1045,3 +1046,97 @@ def test_a_frozen_people_sensor_is_noticed_in_seconds_on_a_real_site():
     assert not c.apply_rules()["stop"]                            # two repeats lost are no reason to stop
     c.sensor_seen["cam"] -= 1.5
     assert c.proximity("person", "machine") == 0.0 and c.apply_rules()["stop"]
+
+
+# -- what the outside audit of December 2026 found (the rest of it is in tests/test_audit.py) ------------------------
+def test_a_lever_that_jams_while_the_vehicle_is_disarmed_kills_the_engine(rig):
+    """The engine runs and nobody has sent the machine off yet: the autopilot is disarmed. A lever jams and the machine
+    drives. A disarmed vehicle used to be taken for one that is towed, and was not judged at all: the engine ran on. It
+    can drive for as long as its engine may run."""
+    r = rig(speed=1.0)
+    assert until(lambda: r.rover.relays == {0: True}, timeout=10)
+    r.stopped("restartNeeded")
+    time.sleep(0.5)
+    assert not r.rover.armed
+    r.rover.stuck = True
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=5)
+    assert time.time() - t0 < 2.0
+    r.stopped("vehicleNotStopping")
+
+
+def test_after_an_e_stop_the_machine_never_says_it_is_ready(rig):
+    """The e-stop is pressed, released, and a person resumes. The vehicle cannot be armed again and its engine's relay
+    stays off until the bridge is started again. It used to report "ok" all the same, was given orders, and its blade
+    was free to move."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    topic = wire.topic("yard", None, "estop")
+    r.ctl.bus.pub(topic, {"pressed": True}, qos=1)
+    r.stopped("estop")
+    assert until(lambda: not r.rover.armed and r.rover.relays == {0: False}, timeout=5)
+    r.ctl.bus.pub(topic, {"pressed": False}, qos=1)
+    r.stopped("estopReset")
+    r.ctl.resume()
+    r.stopped("vehicleEmergencyStopped")
+    n = len(r.ctl.states)
+    r.stays_stopped()
+    assert all(s["safetyState"] == "stopped" and not s["driving"] for s in r.ctl.states[n:])
+
+
+def test_another_component_of_the_vehicle_is_not_its_autopilot(monkeypatch):
+    """A gimbal on the same vehicle (the same system id, a component id of its own) sends heartbeats, which are never
+    "armed". Heard first, it is not taken for the vehicle. Its heartbeats used to end an e-stop's repeated disarm while
+    the vehicle was still armed, and to hide that the autopilot had fallen silent."""
+    monkeypatch.setattr(FakeRover, "gimbal", True)
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    try:
+        assert v.m.target_component == 1
+        rover.armed = True
+        assert until(lambda: v.armed, poll=v.poll)
+        rover.drop_disarm = 3                                     # three are lost on the way
+        v.estop()
+        assert until(lambda: not rover.armed, poll=v.poll, timeout=5)
+        rover.beating = False
+        assert until(lambda: v.fault == "vehicleLinkLost", poll=v.poll, timeout=5)
+        # Nor does another component speak for the engine kill watchdog.
+        v.dog_at = 0.0
+        v._take(types.SimpleNamespace(name="DLK_WDOG", value=200.0, get_type=lambda: "NAMED_VALUE_FLOAT",
+                                      get_srcSystem=lambda: v.m.target_system, get_srcComponent=lambda: 154))
+        assert v.dog_at == 0.0
+    finally:
+        _done(rover, v)
+
+
+def test_a_late_heartbeat_about_the_last_order_does_not_stop_the_next():
+    """One order replaces another while the vehicle drives. It is held for the upload and sent off again, and then a
+    heartbeat arrives that still tells of the hold. That was taken for a vehicle that had stopped itself, and it waited
+    for a person."""
+    rover, v = _vehicle()
+    try:
+        v.upload = lambda *a, **k: None                            # the upload itself is not what is tried here
+        v.armed, v.mode, v.in_auto, v.paused = True, 10, True, False
+        v.start([(0.0, 0.0), (10.0, 0.0)], {"orderId": "o2"}, 1.0)
+        v.pause(False)
+        assert not v.paused
+        v._take(types.SimpleNamespace(type=10, base_mode=128, custom_mode=4, get_type=lambda: "HEARTBEAT",
+                                      get_srcSystem=lambda: v.m.target_system, get_srcComponent=lambda: 1))
+        assert not v.left_auto
+    finally:
+        _done(rover, v)
+
+
+def test_a_blade_is_not_measured_on_a_poor_fix():
+    """`--blade-zero` took any height: without RTK it can be metres off and as steady as a good one."""
+    from dirtlathe.runtime.mavlink import blade_zero
+    port = free_port()
+    rover = FakeRover(port, LAT, LON)
+    rover.alt_mm, rover.origin, rover.fix = 100_000, True, 3
+    rover.start()
+    try:
+        with pytest.raises(ValueError, match="fix good enough"):
+            blade_zero(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, LAT, LON), 9, 1100, 99.0, seconds=1.0)
+    finally:
+        rover.running = False
+        rover.join(5)

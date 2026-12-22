@@ -254,13 +254,14 @@ class Controller(Sim):
                     self.log(f"delivery ignored: no stockpile '{name}' in the program" if name not in self.stock
                              else f"delivery to '{name}' ignored: its amount could not be counted")
         elif kind == "estop":
-            if bool(msg["pressed"]) != self.estop:
-                self.log("SITE E-STOP pressed" if msg["pressed"] else "site e-stop released")
-                if msg["pressed"]:
+            pressed = msg.get("pressed") is not False       # as on the machines: only a clear release is one
+            if pressed != self.estop:
+                self.log("SITE E-STOP pressed" if pressed else "site e-stop released")
+                if pressed:
                     self._open("estop", "e-stop", str(msg.get("reason") or ""), "estop")
                 else:
                     self._close("estop")
-            self.estop = bool(msg["pressed"])
+            self.estop = pressed
 
     def detection(self, msg: dict) -> None:
         """Take in what a people sensor says: somebody at a place, nobody, or that it cannot tell.

@@ -356,6 +356,41 @@ def test_carrier_dumps_only_standing_still(ros_stubs, monkeypatch):
     assert opera.UNAVAILABLE_S == 10.0
 
 
+def test_a_carrier_stopped_while_it_dumps_does_not_drive_on(ros_stubs):
+    """An e-stop comes while the vessel is up. The vessel comes down, and the machine stays where it is: the end of the
+    dump used to send it its next goal, in the middle of the e-stop. And a stop that comes before the vessel is raised
+    keeps it down. Released, it does what was left."""
+    dumper = Client()
+    c = carrier(dumper=dumper, SetDumpAngle=_action("Dump"))
+    c.start([(0, 30), (65, 65), (0, 30)], {"deposit": {"window": [[60, 60], [70, 60], [70, 70], [60, 70]]}}, None)
+    c.pause(False)
+    c.odom.pose = (65.0, 65.0, 0.0)
+    finish(c.nav.accept())
+    assert c.state == "dumping"
+    c.pause(True)                                                     # held before the vessel is raised
+    time.sleep(0.9)
+    assert dumper.sent == []
+    c.pause(False)
+
+    def wait(cond):
+        """Give the dump's thread up to 5 s."""
+        end = time.time() + 5
+        while not cond() and time.time() < end:
+            time.sleep(0.01)
+        assert cond()
+    wait(lambda: len(dumper.sent) == 1)                               # going up
+    c.estop()
+    goals = len(c.nav.sent)
+    finish(dumper.accept(0), success=True)
+    wait(lambda: len(dumper.sent) == 2)                               # and down
+    finish(dumper.accept(1), success=True)
+    wait(lambda: c.state != "dumping")
+    time.sleep(0.1)
+    assert c.state == "paused" and len(c.nav.sent) == goals
+    c.pause(False)                                                    # a person's resume
+    assert c.state == "driving" and xy(c.nav.sent[-1][0]) == [(0, 30)]
+
+
 # -- the excavator's trajectory handling -----------------------------------------------------------------------
 def excavator(points, times):
     """An Excavator adapter with a ready-made trajectory, wired to the stand-ins instead of ROS."""
