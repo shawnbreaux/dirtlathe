@@ -140,6 +140,35 @@ def test_each_source_places_a_person():
     assert not t.feed("frigate/stats", {"cameras": {}}, now) and not t.feed("wifi/shed", report, now)
 
 
+@pytest.mark.parametrize("stamp", [math.nan, math.inf, -math.inf, "nan", True])
+def test_a_time_that_is_not_a_time_does_not_replace_a_good_fix(stamp, capsys):
+    """JSON as Python reads it has NaN and Infinity. A phone, a tracker or a scanner that stamps its message with one
+    (or with `true`) has not said when: the message is refused, and the last good fix goes on growing old. Infinity
+    used to count as this very moment, and not-a-number and minus infinity gave a fix whose age was no number."""
+    from dirtlathe.runtime.bus import tolerant
+    lat0, lon0, now = 34.0, -85.0, 1000.0
+    t = Tags({"people": {"Sam": {"owntracks": "sam/phone"}, "Ann": {"meshtastic": 7}}, "sightings": {}},
+             Frame(1.0, 0.0, lat0, lon0), 1.0, (-200.0, -200.0, 200.0, 200.0))
+    phone = {"_type": "location", "lat": lat0, "lon": lon0, "acc": 8}
+    mesh = {"from": 7, "type": "position", "payload": {"latitude_i": int(lat0 * 1e7), "longitude_i": int(lon0 * 1e7)}}
+    scan = {"people": [{"x": 5.0, "y": 5.0, "r": 1.0}]}
+    messages = [("owntracks/sam/phone", phone, lambda s: {**phone, "tst": s}),
+                ("msh/x", mesh, lambda s: {**mesh, "payload": {**mesh["payload"], "time": s}}),
+                ("sightings/scan", scan, lambda s: {**scan, "t": s})]
+    for topic, good, _ in messages:
+        assert t.feed(topic, good, now)
+    before = (t.located(now + 10), t.seen.now(now + 10))
+    assert set(before[0]) == {"Sam", "Ann"} and len(before[1]) == 1
+    for topic, _, stamped in messages:
+        with pytest.raises(ValueError, match="time"):
+            t.feed(topic, stamped(stamp), now + 10)
+        with tolerant(topic):                                    # as `dirtlathe sense` calls it: reported, skipped
+            t.feed(topic, stamped(stamp), now + 10)
+    assert capsys.readouterr().err.count("ignored a malformed message") == len(messages)
+    assert (t.located(now + 10), t.seen.now(now + 10)) == before
+    assert t.seen.heard == {"scan": now}                         # nor does it count as hearing from the scanner
+
+
 def test_an_access_point_on_a_machine_is_a_proximity_sensor():
     """A machine that carries an access point hears a phone strongly only when the person is close to it. The
     circle is then round the machine, wherever the machine says it is, and small; with the machine's position

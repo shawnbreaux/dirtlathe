@@ -18,6 +18,7 @@ import urllib.request
 import numpy as np
 import pytest
 from conftest import EXAMPLE, EXAMPLES
+from minibroker import CONNECT, PUBLISH, SUBACK, SUBSCRIBE, MiniBroker, packet, text
 
 from dirtlathe import wire
 from dirtlathe.checker import check, has_errors
@@ -137,6 +138,102 @@ def test_bus_order_and_failed_connection(mqtt_broker):
     with pytest.raises(SystemExit, match="cannot reach"):
         Bus(f"127.0.0.1:{free_port()}", "nobody").start([], timeout=0.5)
     # the leak check (conftest) fails this test if the failed connection left a thread or socket behind
+
+
+class SlowBroker(MiniBroker):
+    """The stand-in broker, with a say in how subscriptions are answered: after `delay` seconds each, and those in
+    `answers` with that code (0x80: refused; None: not at all) instead of granted. It notes what it is sent."""
+
+    def __init__(self, delay: float = 0.0, answers: dict[str, int | None] | None = None):
+        """Listen on a free port of this computer."""
+        self.delay, self.answers = delay, answers or {}
+        self.published: list[tuple[str, float]] = []        # what clients published: (topic, when)
+        self.confirmed: list[float] = []                    # when each subscription was granted
+        self.connections = 0
+        super().__init__()                                  # last: it starts to listen here
+
+    def _packet(self, c, kind, flags, b):
+        """Act on one packet. False when the client says goodbye."""
+        if kind == CONNECT:
+            self.connections += 1
+        elif kind == PUBLISH:
+            self.published.append((text(b, 0)[0].decode(), time.monotonic()))
+        elif kind == SUBSCRIBE:
+            time.sleep(self.delay)
+            code = self.answers.get(text(b, 2)[0].decode(), 1)
+            if code != 1:
+                if code is not None:
+                    c.send(packet(SUBACK, 0, b[:2] + bytes([code])))
+                return True
+            self.confirmed.append(time.monotonic())
+        return super()._packet(c, kind, flags, b)
+
+    def kick(self) -> None:
+        """Drop every connection, as a radio link does."""
+        with self.lock:
+            for c in self.clients:
+                c.sock.shutdown(socket.SHUT_RDWR)
+
+
+def test_the_bus_has_started_only_when_its_subscriptions_are_confirmed():
+    """A broker that takes 0.4 s over each subscription. `start` used to return as soon as the connection stood, so
+    the bridge could switch the engine's relay on before the broker had even taken its subscription to the e-stop.
+    Now it returns when every subscription is confirmed, a retained e-stop is there at once, and only then is the
+    client announced online: a machine that cannot hear a stop yet is not."""
+    with SlowBroker(delay=0.4) as b:
+        b.retained["t/estop"] = b'{"pressed": true}'
+        a = Bus(b.address, "waits", birth=lambda: ("t/online", {"up": True})).start(["t/order", "t/estop"])
+        try:
+            assert len(b.confirmed) == 2
+            assert a.drain(1.0) == [("t/estop", {"pressed": True})]
+            assert until(lambda: b.published, timeout=5)
+            assert b.published[0][0] == "t/online" and b.published[0][1] >= b.confirmed[-1]
+        finally:
+            a.stop()
+
+
+def test_a_client_with_nothing_to_hear_waits_for_no_confirmation():
+    """`dirtlathe estop` and the other commands that only publish subscribe to nothing: they start as soon as they are
+    connected."""
+    with SlowBroker(delay=5.0) as b:
+        t0 = time.monotonic()
+        a = Bus(b.address, "talks", birth=lambda: ("t/online", {"up": True})).start([])
+        try:
+            assert time.monotonic() - t0 < 2.0 and a.pub("t/estop", {"pressed": True}, qos=1, wait=5.0)
+            assert [t for t, _ in b.published] == ["t/online", "t/estop"]
+        finally:
+            a.stop()
+
+
+@pytest.mark.parametrize("code, says", [(0x80, "refused the subscription to t/estop"),
+                                        (None, "did not confirm the subscription to t/estop")])
+def test_a_program_that_cannot_hear_the_e_stop_does_not_start(code, says):
+    """The broker refuses the subscription to the e-stop, or never answers it: the program exits and says which topic,
+    and has not announced itself online. It used to run on, deaf to that topic, with no word about it."""
+    with SlowBroker(answers={"t/estop": code}) as b:
+        with pytest.raises(SystemExit, match=says):
+            a = Bus(b.address, "deaf", birth=lambda: ("t/online", {"up": True}))
+            a.start(["t/order", "t/estop"], timeout=1.0)
+            a.stop()                                        # it did start: leave no thread behind on the way to failing
+        assert b.published == []
+
+
+def test_a_subscription_refused_after_a_reconnect_ends_the_connection(capsys):
+    """The link drops, and the broker, with new access rules by then, refuses the e-stop's topic. The client leaves the
+    broker and says why, and does not announce itself online: a machine then hears no heartbeat and stops. It used
+    to go on with everything but the e-stop."""
+    with SlowBroker() as b:
+        a = Bus(b.address, "deaf-later", birth=lambda: ("t/online", {"up": True})).start(["t/order", "t/estop"])
+        try:
+            assert until(lambda: len(b.published) == 1, timeout=5)
+            b.answers["t/estop"] = 0x80
+            b.kick()
+            assert until(lambda: b.connections == 2 and not a.connected.is_set(), timeout=10)
+            time.sleep(2.5)                                     # longer than it waits between two attempts to connect
+            assert b.connections == 2 and len(b.published) == 1
+            assert "refused the subscription to t/estop" in capsys.readouterr().err
+        finally:
+            a.stop()
 
 
 # -- MAVLink against a fake ArduPilot -----------------------------------------------------------------------

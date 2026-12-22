@@ -32,10 +32,20 @@ function uint32_t(v) return u32(val(v or 0)) end   -- the constructor ArduPilot 
 local now, seen = 0, 0
 local params, relays, texts = {}, {}, {}
 local broken = false             -- relay:get raises, as a binding error would
+local between = nil              -- what the autopilot does right after the script's next look at a clock, once
 
-function millis() return u32(now) end
+-- The autopilot's other threads run between any two calls a script makes. So whichever clock the script reads first,
+-- what happens in `between` happens after that reading and before the next one.
+local function after(reading)
+  local f = between
+  between = nil
+  if f then f() end
+  return reading
+end
+
+function millis() return after(u32(now)) end
 gcs = {}
-function gcs:last_seen() return u32(seen) end
+function gcs:last_seen() return after(u32(seen)) end
 function gcs:send_text(severity, text) texts[#texts + 1] = { severity, text } end
 param = {}
 function param:add_table(key, prefix, n) return key >= 0 and key <= 200 and prefix == "DLK_" and n == 1 end
@@ -68,7 +78,7 @@ end
 
 local function reset(timeout)
   params = { DLK_RELAY = 0, FS_GCS_TIMEOUT = timeout }
-  relays, texts, broken = { [0] = 1, [1] = 0 }, {}, false
+  relays, texts, broken, between = { [0] = 1, [1] = 0 }, {}, false, nil
 end
 
 -- Watching nothing: a silent bridge changes nothing.
@@ -129,6 +139,35 @@ assert(relays[0] == 1, "FS_GCS_TIMEOUT 0 counts as half a second")
 reset(3)
 step(300, 4294967296 - 300)
 assert(relays[0] == 1, "across the wrap: 0.6 s silent, still on")
+
+-- A heartbeat that lands while the script is looking, between its two readings of the clocks: the bridge is alive and
+-- the relay stays on. With the time read first, the bridge was last heard "after now", and the silence came out as
+-- 49.7 days. The same as the clock wraps, and with the script held up for a while between the two readings.
+local function beat_at(t)
+  return function() now, seen = t, t end
+end
+for _, at in ipairs({ 10000, 3000000000, 4294967295 }) do
+  reset(0.5)
+  params.FS_TIMEOUT = 0.3
+  between = beat_at(at + 1)                          -- past 2^32 - 1 the stand-in's clock wraps, as the real one
+  step(at, at - 200)
+  assert(relays[0] == 1 and #texts == 0, "a heartbeat between the two readings: still on, at " .. at)
+end
+
+-- Never heard, as the clock wraps to 0: last_seen 0 reads as "just now" for a moment, so a relay switched on in that
+-- moment is dropped as after a start: once 0.8 s have passed, and not 49.7 days later.
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+step(4294967296 + 700, 0)
+assert(relays[0] == 1, "never heard, 0.7 s after the wrap: not yet")
+step(4294967296 + 801, 0)
+assert(relays[0] == 0, "never heard, 0.8 s after the wrap: off")
+
+-- Heard last just before the wrap, and never again: off 0.8 s later, not kept on because "now" is the smaller number.
+reset(0.5)
+params.FS_TIMEOUT = 0.3
+step(4294967296 + 600, 4294967296 - 300)
+assert(relays[0] == 0, "silent 0.9 s across the wrap: off")
 
 -- Silent for more than 2^31 ms (24.9 days), where a signed 32-bit integer goes negative. An autopilot left switched
 -- on that has never heard the bridge (last_seen 0), and a relay that someone switches on then: off at the next look,
