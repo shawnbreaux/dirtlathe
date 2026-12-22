@@ -32,7 +32,6 @@ pytest.importorskip("paho.mqtt")
 from dirtlathe.runtime.bus import Bus, tolerant, wait_clock
 from dirtlathe.runtime.machine import MachineSim
 
-
 _ports = itertools.count(20_000 + os.getpid() % 8_000)
 
 
