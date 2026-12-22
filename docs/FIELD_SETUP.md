@@ -42,7 +42,7 @@ python3 -m venv ~/dirtlathe && . ~/dirtlathe/bin/activate
 pip install "dirtlathe[mavlink] @ git+https://github.com/shawnbreaux/dirtlathe"
 ```
 
-The same version on both (`preflight`, `drive` and `stoptime` are newer than release 0.0.18), and the same copy of the program. On the laptop, the broker, as [RUNTIME.md](RUNTIME.md)
+The same version on both (`preflight`, `drive` and `stoptime` are new in 0.0.18), and the same copy of the program. On the laptop, the broker, as [RUNTIME.md](RUNTIME.md)
 describes ("Securing the broker"): `dirtlathe broker first_drive.dirt --host site-server --address ADDRESS`. Copy
 `ca.crt` and `clients/loader.password` to the Pi. Both computers must take their time from the same place; `preflight`
 compares them.

@@ -32,7 +32,7 @@ FARTHEST_M = 60.0                       # further than this is a typing mistake,
 SILENT_S = 3.0                          # no state for this long: the machine is not there
 
 
-def _controller_there(broker: str, site: str, seconds: float = 1.5) -> bool:
+def controller_there(broker: str, site: str, seconds: float = 1.5) -> bool:
     """Is a controller sending its heartbeat already?"""
     bus = Bus(broker, f"dirtlathe-drive-look-{time.monotonic_ns()}").start([wire.topic(site, None, "safety")])
     try:
@@ -56,7 +56,7 @@ def drive(model: Model, machine: str, broker: str, to: tuple[float, float], spee
         raise ValueError("--to is two numbers")
     if speed is not None and not (math.isfinite(speed) and speed > 0):
         raise ValueError("the speed must be above zero")
-    if _controller_there(broker, model.site["name"]):
+    if controller_there(broker, model.site["name"]):
         raise ValueError("a controller is running on this broker (`dirtlathe run`?): stop it first")
     unit = length_unit_si(model.site.get("units", "ft"))
     top = model.machines[machine].get("max_speed")

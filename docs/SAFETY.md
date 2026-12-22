@@ -42,7 +42,9 @@ review)*, each with a test that fails on the code as it was.
 | Controller silent | Bridge, 0.8 s after the last heartbeat | Bridge, autopilot |
 | Bridge silent | Autopilot failsafe → HOLD, and `kill_watchdog.lua` → relay off, both 0.8 s after its last heartbeat | Autopilot |
 | Autopilot dead | Its relay output goes low → relay drops | The wiring |
+| A second controller on the broker (`drive`, `run` or `conform` left open in another window) | Bridge → HOLD as soon as it is heard (`twoControllers`). A resume does nothing until only one is left, 1.6 s after the other was last heard | Bridge, autopilot |
 | Vehicle not heard from while it drives or is stopping | Bridge, 3 s after its last heartbeat → e-stop and relay off (the vehicle may still hear) | Bridge, autopilot's receiving side |
+| Fewer than 3 positions a second from the vehicle | Bridge → HOLD within 3 s (`vehiclePositionSeldom`). The checks need them; ten a second are asked for | Bridge, autopilot |
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
 | The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. The engine keeps running: the bridge is there to stop it. At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
@@ -103,6 +105,10 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | One position report leaps 0.5 to 0.75 m while the machine stands *(outside audit)* | **The engine was cut**, as if it had crept there | The position leapt, not the machine: stopped (`vehiclePositionJump`), engine on. What the machine moves by itself counts as before |
 | The machine is at rest 1.2 to 1.5 s after a stop *(outside audit)* | **The engine was cut**: the speed is measured over 0.6 s and still showed the braking | It must also have moved in the last 0.2 s. One that never stops is found out as soon as before |
 | A stop or e-stop while an OPERA carrier dumps *(outside audit)* | **It was sent its next goal** when the vessel was down again | It stays where it is; a vessel not yet raised stays down |
+| A lever is jammed, and nothing more is heard from the vehicle from about the moment it is told to stop (up to 0.2 s before or 0.5 s after) *(last review, 22 Dec)* | **The engine ran on.** The last position was looked at again and again as if it were new, so the machine seemed to stand, and one that stands keeps its engine | Only positions reported after the stop can show that it stands (`guard._motion`). Not shown to stand: e-stop and relay off 3 s after the vehicle's last heartbeat |
+| Told to stop, the machine runs away much faster than the program's `max_speed`, or its positions come seldom *(last review, 22 Dec)* | **Never found out.** Each report was farther from the last than the program's speed allows, so it was taken for a leap of the position: at 1 mph in the program, 2.0 m/s with five reports a second, 1.3 m/s with two | A position leaps once, a machine goes on: one that moves on the same way over three reports and half a second drives, at any speed (`guard._runs`). Engine killed within 1.5 s and one more report, down to two reports a second |
+| A second program sends the controller's heartbeat *(last review, 22 Dec)* | **The machine drove on** by the second one's when the controller that had sent it off was dead. The heartbeats did not say whose they were | Each names its sender. A real machine goes by one and stops when it hears two (`machine._ours`). `dirtlathe run --real-time` does not start beside another; `drive` already did not |
+| A held machine creeps while its fix drops from RTK fixed to float for a moment every few seconds *(last review, 22 Dec)* | **Never found out**: each drop forgot where it had stood, so the half metre started anew | The place is kept, and what the machine creeps while the fix is good adds up (`guard._settle`). What the position does while the fix is poor is not held against it |
 | An unhandled error in the bridge or controller | Held: the bridge holds and drops the relay on its way out (`run_bridge`'s `finally`); a dead controller's heartbeat ends | The same, and it makes sure of the HOLD |
 | A flood on the broker while the bridge gives its vehicle an order *(second review)* | Everything that arrived during the upload (up to 10 s) was kept, without limit | The newest 1,000 are kept and the bridge says how many it dropped. Stops are never among them: they are acted on at once, as before |
 | The controller's schedule child process does not end when asked *(second review)* | The controller waited for it without limit on its way out, its broker connection never closed | Killed after 5 s, and collected (`controller.StatusFiles.close`) |
@@ -194,7 +200,8 @@ dropped.
 15. **A position that drops out more often than every 0.4 s** leaves no stretch long enough to measure a speed in,
     so a machine that does not stop is not found out by its speed for as long as that lasts (the autopilot's own
     failsafe and the fence still act). A position that is gone altogether has never been judged: see "Told to stop
-    and still moving" above, which needs a good position.
+    and still moving" above, which needs a good position. While the vehicle itself is still heard, such a machine is
+    held, and its engine runs on: **the RC kill is the stop for that.**
 16. **People sensors the site relies on have to be named** (`dirtlathe run --expect-sensor`), or one that never
     starts is not missed. The program does not say which sensors there are.
 17. **A vehicle not heard from for 3 s while driving loses its engine**, also when only its radio hiccuped: the
@@ -203,3 +210,9 @@ dropped.
 18. **Handed back from the transmitter while it still rolls, a machine loses its engine.** Switched from MANUAL to HOLD at
     speed, it counts as one that was standing, so half a metre of braking is taken for creeping. That fails the safe way:
     bring it to a stand first, then hand it back.
+19. **A creep of less than 0.3 m/s on a fix that never stays good for more than half a second** is not found out. After
+    each drop the position is given that long to come back to where the machine is, and only what it creeps after that
+    adds up. So with a fix that flickers a creep is found out later than with a steady one: at 0.2 m/s and a drop every
+    1.5 s after about 6.5 s and 1.3 m, not 2.5 s and 0.5 m.
+20. **A controller from before the `sender` name** (0.0.17 and older) sends heartbeats without one. Two of those look
+    like one, so the machine cannot tell them apart. Use the same version on every computer.

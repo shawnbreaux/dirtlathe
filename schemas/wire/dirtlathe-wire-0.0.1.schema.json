@@ -595,6 +595,11 @@
         },
         "reason": {
           "type": "string"
+        },
+        "sender": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "On a heartbeat: the running program it comes from, different for each run. A real machine goes by one controller; hearing a second one beside it, it stops (twoControllers)."
         }
       },
       "required": [

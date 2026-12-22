@@ -1010,6 +1010,12 @@ def _show(d: dict, as_json: bool) -> None:
 def cmd_run(model, a) -> None:
     """`dirtlathe run`: run the site controller against the machines on an MQTT broker until every task is done."""
     from .runtime.controller import run_controller
+    if a.real_time:
+        from .drive import controller_there
+        if controller_there(a.broker, model.site["name"]):
+            # A machine that hears two controllers stops. Better said here than found out on the site.
+            raise ValueError("another controller is running on this broker (`dirtlathe run`, `drive` or `conform`): "
+                             "stop it first")
     r = run_controller(model, os.path.dirname(os.path.abspath(a.file)), a.broker, a.record, a.max_minutes,
                        wait_for_clock=not a.real_time, status_dir=a.status_dir, program=a.file,
                        expect_sensors=tuple(a.expect_sensor or ()))

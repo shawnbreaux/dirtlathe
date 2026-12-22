@@ -14,7 +14,10 @@ to the machine, and answers three questions from the order and from the position
 Every answer but the last is a reason to hold the machine. One that does not stop when told (`NOT_STOPPING`) needs the
 hardest stop there is, and the bridge gives it that.
 
-Nothing here keeps a history that grows: half a second of positions, and a few numbers.
+Only a position that has been reported counts, at the time it was reported. The last one is looked at again fifty times
+a second until the next comes, and that says nothing about the machine.
+
+Nothing here keeps a history that grows: a few seconds of positions, and a few numbers.
 """
 from __future__ import annotations
 
@@ -51,6 +54,16 @@ NOW_S, NOW_M_S = 0.2, STILL_M_S / 2
 # From one position report to the next no machine goes farther than this and half as much again as its `max_speed`
 # gives: it is the position that has leapt, and not the machine.
 LEAP_M = 0.25
+# But a position leaps once; a machine goes on. Told to stand, one that moves on the same way with every report, at
+# `ASTRAY_M_S` or more, over at least `RUN_STEPS` reports and `RUN_S`, drives, however far it goes from one report to
+# the next. (A runaway may be much faster than the program's `max_speed`: every report of it then looks like a leap.)
+RUN_STEPS, RUN_S, RUN_LONGEST_S = 3, 0.5, 4.0
+# A fix that comes back takes a moment to bring the position with it. Only this long after the position is good again is
+# a standing machine held against the place where it stood.
+SETTLE_S = 0.5
+# An autopilot is asked for ten positions a second. With fewer than this many a second, over `SELDOM_S`, the machine is
+# held: the checks here need them to find out in time that it does not stop.
+SELDOM_HZ, SELDOM_S = 3.0, 3.0
 # On a fix too poor to judge a standing machine by a hand's width: one that goes on moving at `ASTRAY_M_S` or more,
 # without a pause, for `STOP_PROOF_S` and `ASTRAY_M` is not standing. (A poor position wanders and leaps, but not so far
 # and so steadily: a judgement, not measured on a receiver.)
@@ -118,13 +131,19 @@ class Guard:
         """Start afresh: no position seen yet, nothing asked of the machine."""
         self.last: tuple[float, float, float] | None = None       # when, x, y of the last new position
         self.reported: float | None = None   # when the last position was reported
-        self.track: deque[tuple[float, float, float]] = deque(maxlen=256)    # the last moments' positions
+        self.track: deque[tuple[float, float, float]] = deque(maxlen=256)    # the last moments' reports: when, x, y
+        self.raw: deque[tuple[float, float, float]] = deque(maxlen=256)      # the same, longer, and no leap taken out
+        self.heard: deque[float] = deque(maxlen=round(SELDOM_HZ * SELDOM_S))     # when the latest reports came
+        self.leapt = -math.inf               # when its position last leapt while it was to stand still
         self.going = False
         self.fast_since: float | None = None # since when it has been driving too fast
         self.moved: tuple[float, float, float] | None = None      # where it was when it was last seen to progress
         self.stop_at: float | None = None    # when it was told to stop, until it is seen to stand still
         self.blind_at: float | None = None   # since when its position has not been a measurement
         self.anchor: Point | None = None     # where it came to rest
+        self.crept: Point = (0.0, 0.0)       # how far it was from there when its position was last good
+        self.sure_at: float | None = None    # since when its position has been good and known
+        self.unsettled = False               # it has not been, since `crept` was last brought up to date
         self.astray: tuple[float, float, float] | None = None     # when, x, y: moving since then, on a poor fix
 
     @property
@@ -217,7 +236,8 @@ class Guard:
         jumped = False
         at = now if at is None else at
         gap = 0.0 if self.reported is None else max(at - self.reported, 0.0)      # since the report before this one
-        self.reported = at
+        fresh = self.reported is None or at > self.reported       # a new report, not the last one looked at again
+        self.reported = at if fresh else self.reported
         leap: Point | None = None            # how far the position leapt, if it went farther than a machine can
         if self.last is None:
             self.last = (now, x, y)
@@ -230,9 +250,11 @@ class Guard:
                 leap = (x - self.last[1], y - self.last[2])
             self.last = (now, x, y)
         # Every check runs every time, because each keeps its own count; the worst answer is the one given.
-        moving = self._motion(now, x, y, go, powered, trusted, known, leap) if self.strict else None
+        moving = self._motion(now, at, fresh, x, y, go, powered, trusted, known, leap) if self.strict else None
         if moving == NOT_STOPPING:
             return moving
+        if self.strict and self._seldom(now, at, fresh):
+            return "vehiclePositionSeldom"
         if jumped:
             return "vehiclePositionJump"
         if self.inside is not None and not _within(self.inside, [(x, y)])[0]:
@@ -241,15 +263,29 @@ class Guard:
             return "vehicleInExclusionZone"
         return moving
 
-    def _motion(self, now: float, x: float, y: float, go: bool, powered: bool, trusted: bool,
+    def _seldom(self, now: float, at: float, fresh: bool) -> bool:
+        """Whether positions come too seldom to judge the machine by: fewer than `SELDOM_HZ` a second, over the last
+        `SELDOM_S`. (None at all for a second is the vehicle interface's to say: `vehiclePositionStale`.)"""
+        if fresh:
+            self.heard.append(at)
+        return now - self.heard[0] > SELDOM_S              # the oldest of the nine that should have come in that time
+
+    def _motion(self, now: float, at: float, fresh: bool, x: float, y: float, go: bool, powered: bool, trusted: bool,
                 known: bool, leap: Point | None) -> str | None:
-        """Whether the machine does what it was told, by its positions over the last half second. `leap`: how far the
-        position went with this report, if that is farther than the machine can have gone."""
+        """Whether the machine does what it was told, by the positions reported over the last half second. `fresh`: this
+        one, of the moment `at`, is new. `leap`: how far the position went with it, if that is farther than the machine
+        can have gone."""
+        if not (trusted and known):
+            self.sure_at, self.unsettled = None, True
+        elif self.sure_at is None:
+            self.sure_at = now
+        settled = self.sure_at is not None and now - self.sure_at >= SETTLE_S - 1e-6
         if not known:
             # Nothing can be said about its movement now, and its speed is measured afresh once it is known again.
             # But the time it has to stop is not given again: see below.
             self.track.clear()
-            self.anchor = self.fast_since = self.astray = None
+            self.raw.clear()
+            self.fast_since = self.astray = None
             if self.going and not go:
                 self.going, self.stop_at = False, now
             if self.blind_at is None:
@@ -266,18 +302,28 @@ class Guard:
         if leap is not None and not go:
             # The position leapt; the machine did not. What it moved itself, before the leap and after it, still counts
             # in full: everything it is measured from is moved along with the position. One report 0.6 m off, with an
-            # RTK fix, used to cut the engine of a machine that stood.
+            # RTK fix, used to cut the engine of a machine that stood. (`raw` is left as it was: `_runs` looks there for
+            # a machine that "leaps" with every report.)
             dx, dy = leap
+            self.leapt = at
             self.track = deque(((t, a + dx, b + dy) for t, a, b in self.track), maxlen=self.track.maxlen)
-            if self.anchor is not None:
+            if self.anchor is not None and settled:                # else `_settle` sees to it
                 self.anchor = (self.anchor[0] + dx, self.anchor[1] + dy)
             if self.astray is not None:
                 self.astray = (self.astray[0], self.astray[1] + dx, self.astray[2] + dy)
-        self.track.append((now, x, y))
-        while now - self.track[0][0] > 0.6:
+        if fresh or not self.track:
+            # Each report once, at its own time. The last one used to be put in again at every look, with the time of
+            # the look: when the reports stopped, a machine that drove on was seen to stand after half a second, and
+            # its engine was left running when nothing more was heard from the vehicle at all.
+            self.track.append((at, x, y))
+            self.raw.append((at, x, y))
+        # Over 0.6 s; longer only where the reports come so far apart that less than 0.4 s would be left.
+        while at - self.track[0][0] > 0.6 and at - self.track[1][0] >= 0.4 - 1e-6:
             self.track.popleft()
+        while at - self.raw[0][0] > RUN_LONGEST_S:
+            self.raw.popleft()
         t0, x0, y0 = self.track[0]
-        speed = math.hypot(x - x0, y - y0) * self.u / (now - t0) if now - t0 >= 0.4 else None
+        speed = math.hypot(x - x0, y - y0) * self.u / (at - t0) if at - t0 >= 0.4 - 1e-6 else None
         if not go or speed is None or speed <= FAST * self.max_speed + FAST_M_S:
             self.fast_since = None
         elif self.fast_since is None:
@@ -298,6 +344,10 @@ class Guard:
             return None
         if self.going:
             self.going, self.stop_at = False, now
+        if settled and self.anchor is not None:
+            self._settle(x, y, self.anchor)
+        if powered and (self.stop_at is None or now - self.stop_at > STOP_PROOF_S) and fresh and self._runs(settled):
+            return NOT_STOPPING
         if self.stop_at is not None:
             # Told to stop and not yet seen to stand. Every speed has exactly one answer here, so the machine
             # leaves this state one way or the other: it is seen standing (and its resting place is taken, for the
@@ -307,8 +357,10 @@ class Guard:
             if speed is None:
                 pass
             elif speed < STILL_M_S:
-                if now - self.stop_at > 0.5:
-                    self.stop_at, self.anchor = None, (x, y)       # it stands
+                # Only reports from after the stop show it standing, and none across a leap: a runaway may be nothing
+                # but leaps.
+                if at - self.stop_at > 0.5 and t0 >= self.leapt:
+                    self.stop_at, self.anchor, self.crept = None, (x, y), (0.0, 0.0)       # it stands
             elif now - self.stop_at > STOP_PROOF_S and self._moves_now(now, x, y):
                 return NOT_STOPPING                                # slowly counts too: it was told to stand
         elif not powered:
@@ -316,7 +368,6 @@ class Guard:
         elif not trusted:
             # Not judged by a hand's width, but not left to drive away either: with the receiver at less than RTK fixed,
             # a machine set off by a jammed lever used to go as far as it liked with the engine running.
-            self.anchor = None
             if speed is None or speed < ASTRAY_M_S:
                 self.astray = None
             elif self.astray is None:
@@ -327,11 +378,48 @@ class Guard:
         elif leap is not None:
             self.anchor = self.anchor or (x, y)
             return "vehiclePositionJump"                           # it stands, and is held until a person has looked
+        elif not settled:
+            pass                                                   # the fix has only just come back
         elif self.anchor is None:
             self.anchor = (x, y)
         elif math.hypot(x - self.anchor[0], y - self.anchor[1]) * self.u > CREEP_M:
             return NOT_STOPPING
         return None
+
+    def _settle(self, x: float, y: float, anchor: Point) -> None:
+        """Keep the place where the machine stood through a spell without a good position, so that what it had crept
+        until then still counts. The place used to be forgotten: with a fix that flickered every second or two, a
+        machine that crept away was never found out, however far it went.
+
+        What the position does during the spell is not held against the machine: a poor position wanders, and a fix may
+        come back a little beside where it was. So once the position has settled again the machine is taken to be as far
+        from its place as it was before, or as far as it is seen to be, if that is less. (So the few centimetres that a
+        good position moves about do not add up over an hour of flickering.)"""
+        off = (x - anchor[0], y - anchor[1])
+        if self.unsettled and math.hypot(*off) > math.hypot(*self.crept):
+            self.anchor, off = (x - self.crept[0], y - self.crept[1]), self.crept
+        self.unsettled, self.crept = False, off
+
+    def _runs(self, settled: bool) -> bool:
+        """Whether the machine has gone on the same way with each of the last reports. On a position that is not good,
+        or has only just become so again, it must have done so for longer and farther, as for `ASTRAY_M_S`."""
+        least_s, least_m = (RUN_S, CREEP_M) if settled else (STOP_PROOF_S, ASTRAY_M)
+        t1, x1, y1 = self.raw[-1]
+        steps = 0
+        for (t0, x0, y0), (ta, xa, ya) in pairwise(reversed(self.raw)):         # newest first
+            far = math.hypot(x0 - xa, y0 - ya) * self.u
+            if far < ASTRAY_M_S * (t0 - ta):
+                return False                                       # it paused: what was before does not matter
+            steps += 1
+            dx, dy = x1 - xa, y1 - ya
+            net = math.hypot(dx, dy)
+            if steps < RUN_STEPS or t1 - ta < least_s - 1e-6 or net * self.u <= least_m:
+                continue
+            # Every step has to go that way, each at that speed: a position thrown to and fro does not.
+            last = list(self.raw)[-steps - 1:]
+            return all(((xb - xc) * dx + (yb - yc) * dy) / net * self.u >= ASTRAY_M_S * (tb - tc)
+                       for (tc, xc, yc), (tb, xb, yb) in pairwise(last))
+        return False
 
     def _moves_now(self, now: float, x: float, y: float) -> bool:
         """Whether the machine has moved within the last `NOW_S`."""

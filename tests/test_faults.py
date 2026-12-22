@@ -659,6 +659,37 @@ def test_a_vehicle_that_falls_silent_while_driving_has_its_engine_cut(rig):
     r.stopped("vehicleLinkLost")
 
 
+def test_a_vehicle_that_falls_silent_as_it_is_told_to_stop_has_its_engine_cut(rig):
+    """The same, but the silence begins just when the machine is told to stop, and a lever is jammed: it drives on. The
+    last position, looked at again and again, passed for a machine that stood, and the engine was left running."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    r.rover.stuck = True
+    r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+    r.rover.beating = r.rover.pos_on = r.rover.gps_on = False
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=8)
+    assert 2.5 < time.time() - t0 < 5.0 and (400, 0.0, 21196.0) in r.rover.commands
+
+
+def test_a_second_controller_stops_a_machine_that_drives(rig, mqtt_broker):
+    """A second controller's heartbeat on the broker (a `dirtlathe drive` left open) stops the machine, and drops its
+    order. It used to count as the first one's, and kept the machine driving after the first had died."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    other = Bus(mqtt_broker, "left-open").start([])
+    try:
+        assert until(lambda: r.rover.mode == 4, timeout=5, poll=lambda: other.pub(
+            wire.topic("yard", None, "safety"), wire.safety("yard", 1, ts=time.time(), sender="other")))
+    finally:
+        other.stop()
+    r.stopped("twoControllers")
+    time.sleep(2.0)
+    r.stays_stopped()
+
+
 def test_a_vehicle_that_falls_silent_while_standing_keeps_its_engine(rig):
     """The other side: a vehicle that was standing, nothing asked of it, when it fell silent is stopped (it needs a
     resume once it is heard again), and its engine is left running."""

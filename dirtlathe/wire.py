@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import datetime as _dt
+import secrets
 import time
 from typing import TYPE_CHECKING
 
@@ -143,12 +144,21 @@ def error(code: str, text: str = "", level: str = "fatal") -> dict:
     return {"code": code, "level": level, "text": text}
 
 
-def safety(site: str, seq: int, command: str = "heartbeat", reason: str = "", ts: float = 0) -> dict:
+def new_sender() -> str:
+    """A name for one run of a program that sends heartbeats, different each time (`sender` in `safety`)."""
+    return secrets.token_hex(4)
+
+
+def safety(site: str, seq: int, command: str = "heartbeat", reason: str = "", ts: float = 0,
+           sender: str = "") -> dict:
     """Site-wide message on dirtlathe/v0/<site>/safety. Machines stop if no message arrives for 2 s; the controller
-    sends one at least twice a second."""
+    sends one at least twice a second. `sender` names the running program a heartbeat comes from: a real machine goes
+    by one controller, and stops when it hears two."""
     assert command in ("heartbeat", "stop", "hold", "resume")
     msg = header(seq, ts)
     msg.update({"site": site, "command": command, "reason": reason})
+    if sender:
+        msg["sender"] = sender
     return msg
 
 
