@@ -94,7 +94,7 @@ WATCHDOG_PARAM = "DLK_RELAY"
 # had faults that are mended since) and which relay it watches: the version times 100, plus the relay; 0 for none.
 # Six of its messages can be lost before the machine is stopped.
 WATCHDOG_ALIVE = "DLK_WDOG"
-WATCHDOG_VERSION = 2                  # VERSION in kill_watchdog.lua: raise both with every change to the script
+WATCHDOG_VERSION = 3                  # VERSION in kill_watchdog.lua: raise both with every change to the script
 WATCHDOG_SILENT_S = 3.0
 
 
@@ -107,6 +107,9 @@ def watchdog_script() -> str:
 MISSION, FENCE = 0, 1                 # MAV_MISSION_TYPE_MISSION, MAV_MISSION_TYPE_FENCE
 CMD_FENCE_INSIDE, CMD_FENCE_OUTSIDE = 5001, 5002   # MAV_CMD_NAV_FENCE_POLYGON_VERTEX_INCLUSION / _EXCLUSION
 GCS_SYSTEM = 254                      # the MAVLink system id this bridge speaks as
+# A vehicle may carry other things that speak MAVLink under its own system id (a gimbal, a camera, a second computer),
+# each with a component id of its own. The autopilot's is 1 (MAV_COMP_ID_AUTOPILOT1), and only it is listened to.
+AUTOPILOT = 1
 # What `Vehicle.setup` asks of an ArduPilot Rover, so that the vehicle protects itself when dirtlathe, the radio or
 # this bridge fails. Each entry: the parameter (and its name in older firmware), the value, and what it does.
 VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
@@ -215,7 +218,7 @@ class Vehicle:
             raise ValueError("pymavlink is running MAVLink 1; set MAVLINK20=1 in the environment")
         # The bridge identifies itself as a ground station (system 254), component 191 (MAV_COMP_ID_ONBOARD_COMPUTER).
         self.m: Any = mavutil.mavlink_connection(url, source_system=GCS_SYSTEM, source_component=191)
-        first = self.m.wait_heartbeat(timeout=timeout)
+        first = self._first(timeout)
         if first is None:
             self.m.close()
             raise ValueError(f"no MAVLink heartbeat on {url}")
@@ -252,7 +255,10 @@ class Vehicle:
         self.ons = 0                            # relay-on commands not yet answered: their answers come first
         self.relay_answer: tuple[bool, int] | None = None     # the latest answer: (to an "on", MAV_RESULT)
         self.dog: float | None = None           # what the autopilot's watchdog script last said (WATCHDOG_ALIVE)
-        self.dog_at = 0.0                       # and when it last said that it watches the relay
+        self.dog_at = -1.0e9                    # and when it last said that it watches the relay: when it was sent
+        self.dog_boot = -1.0                    # the autopilot's own time on that message, seconds since it started
+        # How far this computer's clock is ahead of the autopilot's, by the quickest message, and when that was found.
+        self.dog_lead: tuple[float, float] | None = None
         try:
             # Before anything else, and above all before our heartbeat is sent: a vehicle still driving the mission
             # of a bridge that crashed must not be kept going by the next one while it is being set up.
@@ -270,6 +276,22 @@ class Vehicle:
         except ValueError:
             self.close()
             raise
+
+    def _first(self, timeout: float) -> Any:
+        """The first heartbeat of a vehicle's autopilot, or None if none came in time. That vehicle is the one spoken to
+        from then on. A gimbal, another computer aboard (autopilot 8: none) or a ground station (type 6) may be heard
+        before it, and is not taken for the vehicle."""
+        end = time.monotonic() + timeout
+        while (left := end - time.monotonic()) > 0:
+            msg = self.m.recv_match(type="HEARTBEAT", blocking=True, timeout=left)
+            if msg is not None and msg.get_srcComponent() == AUTOPILOT and msg.type != 6 and msg.autopilot != 8:
+                self.m.target_system, self.m.target_component = msg.get_srcSystem(), AUTOPILOT
+                return msg
+        return None
+
+    def _ours(self, msg: Any) -> bool:
+        """Whether a message comes from this vehicle's autopilot, and not from another vehicle or another component."""
+        return msg.get_srcSystem() == self.m.target_system and msg.get_srcComponent() == AUTOPILOT
 
     def _streams(self) -> None:
         """Ask the vehicle for the messages the bridge reads, and how often. An autopilot forgets this when it
@@ -329,6 +351,11 @@ class Vehicle:
         return self.armed and self.mode in PILOT_MODES
 
     @property
+    def watchdog_lost(self) -> bool:
+        """With a kill relay: has the watchdog script not said for 3 s that it watches the relay, or said otherwise?"""
+        return self.kill_relay is not None and time.monotonic() - self.dog_at > WATCHDOG_SILENT_S
+
+    @property
     def fault(self) -> str | None:
         """`vehicleLinkLost` when the vehicle's own heartbeat has not been heard for 3 s; `vehicleManualMode` while
         a person drives it; `vehicleFenceBreach` while it reports being outside its fences (it holds there until a
@@ -347,7 +374,7 @@ class Vehicle:
             return "vehicleManualMode"
         if (self.disarming or self.relay_unconfirmed) and now - self.estop_at > UNCONFIRMED_S:
             return "stopUnconfirmed"
-        if self.kill_relay is not None and now - self.dog_at > WATCHDOG_SILENT_S:
+        if self.watchdog_lost:
             return "killWatchdogLost"
         if self.pose is not None and now - self.pose_at > POSITION_FRESH_S:
             return "vehiclePositionStale"
@@ -375,23 +402,26 @@ class Vehicle:
         shows it took effect.
 
         The first poll after connecting switches the kill relay on, if there is one: by then the bridge is running
-        and its heartbeat flows, so the autopilot's watchdog lets it stay on. Raises ValueError if the vehicle
-        refuses it or does not answer.
+        and its heartbeat flows, so the autopilot's watchdog lets it stay on. What has arrived is read before that, and
+        while the watchdog is not heard the relay stays off: nothing would drop it if this bridge crashed. It goes on at
+        the first poll that hears the watchdog again. Raises ValueError if the vehicle refuses it or does not answer.
         """
         self._beat()
-        if self.relay_wanted:
+        while (msg := self.m.recv_match(blocking=False)) is not None:
+            self._take(msg)
+        if self.relay_wanted and not self.watchdog_lost:
             self.relay_wanted = False
             if not self.stopped_hard:
                 self.relay(True)                # the engine may run from now until an e-stop or the bridge stops
-        while (msg := self.m.recv_match(blocking=False)) is not None:
-            self._take(msg)
         if (self.disarming or self.relay_unconfirmed) and time.monotonic() - self.stop_sent_at >= RESEND_S:
             self._hard_stop()                   # not yet confirmed: the command may have been lost
 
     def _take(self, msg: Any) -> None:
-        """Take in one message. Only the vehicle's own count: on a shared link another vehicle's position, or a
-        ground station's heartbeat (type 6), is somebody else's."""
-        if msg.get_srcSystem() != self.m.target_system:
+        """Take in one message. Only the vehicle's autopilot counts: on a shared link another vehicle's position, or a
+        ground station's heartbeat (type 6), is somebody else's. So is that of a gimbal or a second computer on the same
+        vehicle: its heartbeat, which is never "armed", once ended an e-stop's repeated disarm, and hid that the
+        autopilot itself had fallen silent."""
+        if not self._ours(msg):
             return
         t, now = msg.get_type(), time.monotonic()
         if t == "HEARTBEAT" and msg.type != 6:
@@ -442,9 +472,7 @@ class Vehicle:
             self.said = msg.text
             print(f"dirtlathe: autopilot says: {msg.text}", file=sys.stderr, flush=True)
         elif t == "NAMED_VALUE_FLOAT" and str(msg.name).rstrip("\x00") == WATCHDOG_ALIVE:
-            self.dog = float(msg.value)
-            if self.kill_relay is not None and self.dog == WATCHDOG_VERSION * 100 + self.kill_relay:
-                self.dog_at = now               # any other value is no watchdog: another copy, or not this relay
+            self._heard_watchdog(float(msg.value), msg.time_boot_ms / 1000.0, now)
         elif t == "FENCE_STATUS":
             self.breached = bool(msg.breach_status)
         elif t == "COMMAND_ACK" and msg.command == CMD_SET_RELAY:
@@ -454,6 +482,25 @@ class Vehicle:
             self.relay_answer = (on, msg.result)
             if not on and msg.result == 0:
                 self.relay_unconfirmed = False  # the e-stop's relay-off has taken effect
+
+    def _heard_watchdog(self, value: float, boot: float, now: float) -> None:
+        """The watchdog script has said `value`, at `boot` seconds by the autopilot's clock.
+
+        It counts from when it was sent, not from when it came: messages held up on the way (a radio link, a buffer
+        nobody read) and then delivered say that the script ran some time ago. The quickest message so far tells how
+        the two clocks stand to each other, which may drift by a thousandth. One that is not newer than the last is a
+        repeat, or came late, and says nothing. (After the autopilot has restarted none is newer. Its relay is off then,
+        and this bridge has to be started again anyway.) Any value but this version's with this relay is no watchdog, at
+        once: another copy, one that watches nothing, or another relay."""
+        if boot <= self.dog_boot:
+            return
+        self.dog, self.dog_boot = value, boot
+        lead = now - boot
+        if self.dog_lead is not None:
+            lead = min(lead, self.dog_lead[0] + (now - self.dog_lead[1]) * 1e-3)
+        self.dog_lead = (lead, now)
+        good = self.kill_relay is not None and value == WATCHDOG_VERSION * 100 + self.kill_relay
+        self.dog_at = boot + lead if good else -1.0e9
 
     def _hold_first(self, timeout: float = 10.0) -> None:
         """Put the vehicle in HOLD before anything else is done with it, and see that it goes. One that a person
@@ -626,7 +673,7 @@ class Vehicle:
             if msg.get_type() not in ("MISSION_REQUEST_INT", "MISSION_REQUEST", "MISSION_ACK"):
                 self._take(msg)
                 continue
-            if msg.get_srcSystem() != m.target_system or getattr(msg, "mission_type", MISSION) != kind:
+            if not self._ours(msg) or getattr(msg, "mission_type", MISSION) != kind:
                 continue
             asked = True
             if msg.get_type() == "MISSION_ACK":
@@ -666,7 +713,7 @@ class Vehicle:
             while time.monotonic() < end:
                 self._beat()
                 msg = m.recv_match(type="PARAM_VALUE", blocking=True, timeout=0.2)
-                if msg is not None and str(msg.param_id).rstrip("\x00") == name:
+                if msg is not None and self._ours(msg) and str(msg.param_id).rstrip("\x00") == name:
                     return name, float(msg.param_value)
         raise ValueError(f"the vehicle does not answer for parameter {' / '.join(names)}")
 
@@ -722,20 +769,37 @@ class Vehicle:
                 raise ValueError(f"the vehicle did not accept {name} = {relay} (it reports {now:g})")
             print(f"dirtlathe: vehicle parameter {name}: {have:g} -> {relay} (the engine kill watchdog watches this "
                   "relay)", file=sys.stderr, flush=True)
-        # It now has to say that it is this version's copy and watches this relay. What it said before does not count.
+        # It now has to say that it is this version's copy and watches this relay. What it said before does not count,
+        # and may still be on its way or lie in a buffer: so it has to say it twice, as far apart here as by its own
+        # clock (half a second). Old messages come all at once.
+        while (msg := self.m.recv_match(blocking=False)) is not None:
+            self._take(msg)
         self.dog, self.dog_at, asked = None, -1.0e9, time.monotonic()
-        while self.dog_at < asked and time.monotonic() - asked < WATCHDOG_SILENT_S:
+        heard: tuple[float, float] | None = None              # the first good one: (when it came, its own time)
+        alive = False
+        while not alive and time.monotonic() - asked < WATCHDOG_SILENT_S:
             self._beat()
+            last = self.dog_boot
             msg = self.m.recv_match(blocking=True, timeout=0.1)
             if msg is not None:
                 self._take(msg)
-        if self.dog_at < asked:
+            if self.dog_boot == last:
+                continue                                      # nothing new from the script
+            came = time.monotonic()
+            if self.dog_at < -1.0e8:
+                heard = None                                  # it says something else
+            elif heard is None or came - heard[0] < self.dog_boot - heard[1] - 0.25:
+                heard = came, self.dog_boot                   # the first, or those before it were old
+            else:
+                alive = self.dog_boot - heard[1] >= 0.4
+        if not alive:
             said = self.dog
             pin = f"RELAY{relay + 1}_FUNCTION and RELAY{relay + 1}_PIN"
             raise ValueError("the engine kill watchdog on the autopilot " + (
                 "is an older copy, which does not say what it is" if said is None else
                 f"watches no relay that is set up: check {pin}" if said == 0 else
-                f"says it is version {said // 100:g} and watches relay {said % 100:g}")
+                f"says it is version {said // 100:g} and watches relay {said % 100:g}"
+                if said != WATCHDOG_VERSION * 100 + relay else "said once that it runs, and then no more")
                 + f". This dirtlathe needs version {WATCHDOG_VERSION} on relay {relay}: copy "
                 f"{watchdog_script()} to APM/scripts/ on its SD card again and restart it")
 
