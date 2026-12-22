@@ -3,7 +3,7 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
-## [Unreleased]
+## [0.0.18] - 2026-12-22
 
 Findings of an audit of the runtime's safety rules (21 December), each with a test that fails on the code as it was:
 - **A position that drops out no longer gives a moving machine its time again.** Told to stop and still moving, a
@@ -65,7 +65,7 @@ Safety findings of a second review (Gemini), each checked against the code and f
 - `kill_watchdog.lua` compares the bridge's silence as the unsigned number it is. On ArduPilot's 32-bit Lua a
   silence of more than 24.9 days came out negative, and a relay switched on then was never dropped.
 - `Vehicle.fix_ok` said 2 s where the limit is 1 s (`FIX_FRESH_S`); `Vehicle.fault` read the clock twice.
-- Numbers in docstrings and in the 0.0.18 notes brought in line with the code: the heartbeat goes out every 0.2 s
+- Numbers in docstrings and in these notes brought in line with the code: the heartbeat goes out every 0.2 s
   (not "twice a second"), a real machine starts stopping 0.8 s after the last one (2 s is the simulated machine's
   limit and the Wire rule), a fix is stale after 1 s, and the real-time loop sleeps 0.1 s at most.
 - Tests for each: a creep at every speed from 0.02 to 0.5 m/s, and at 0.13 m/s against the stand-in vehicle; a
@@ -73,8 +73,6 @@ Safety findings of a second review (Gemini), each checked against the code and f
   flood during an upload; a child that ignores SIGTERM; the watchdog at 24.9, 34.7 and 49.7 days of uptime.
 - CI builds ArduPilot Rover 4.7.3's simulator (kept between runs) and runs the firmware tests on every push: the
   `sitl` job. They used to run only on a computer that had the simulator.
-
-## [0.0.18] - 2026-12-16
 
 Safety review before the first field test (docs/SAFETY.md has every failure, before and after)
 - **Only a person starts a real machine again.** After any fault, lost link or rule, and when the bridge starts, it
@@ -92,7 +90,7 @@ Safety review before the first field test (docs/SAFETY.md has every failure, bef
   someone.
 - Stops are acted on during a mission upload; a lost HOLD is sent again after 0.2 s; the blade no longer rises by
   itself when the machine stops; the machines' heartbeat and vehicle timeouts no longer depend on the
-  time of day (`dirtlathe sense` still did until the release after this one).
+  time of day (`dirtlathe sense` still did; that is put right above).
 - `dirtlathe estop` works on a program that no longer checks, and fails loudly when the broker did not get it.
 - A site with a rule about people and no people sensor is stopped, and says so. A people sensor that freezes is
   noticed after 4 s with real machines (was 15); `dirtlathe sense` repeats everything every second (was 5).
