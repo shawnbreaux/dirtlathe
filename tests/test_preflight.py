@@ -116,6 +116,16 @@ def test_a_mark_needs_two_good_readings_ten_minutes_apart():
     assert mark_check((30.0, 40.0), mark, ft, 6, [bad], now)[0].ok is False                 # it was off then
 
 
+def test_a_mark_read_badly_is_no_reading():
+    """Without the fix that is needed, or jumping about: wrong now, and no first reading for a later one."""
+    mark, now, ft = (30.0, 40.0), 1.0e9, 0.3048
+    for bad in ({"fix": 5}, {"spread_m": 0.2}):
+        kw = {"fix": 6, "spread_m": 0.0, **bad}
+        got, row = mark_check(mark, mark, ft, kw["fix"], [], now - 700, kw["spread_m"])
+        assert got.ok is False
+        assert mark_check(mark, mark, ft, 6, [row], now)[0].ok is None
+
+
 def test_the_firmware():
     """The version the failsafes were measured on, another one, and something that is not a rover."""
     assert version_check(SimpleNamespace(flight_sw_version=0x040703FF), 10).ok is True
@@ -166,6 +176,10 @@ def test_against_the_stand_in_vehicle(tmp_path, capsys):
         assert {k for k, ok in got.items() if ok is None} == {"firmware", "known mark"}, got  # no version; one reading
         assert False not in got.values() and got["on the site"] and got["standing still"]
         assert json.loads(marks.read_text())["off_m"] < 0.02
+        rover.pos_on = rover.gps_on = False                            # nothing comes any more: nothing passes
+        gone = of(run_preflight(model, "dz1", url, frame, 0, mark=(50.0, 50.0), seconds=1.5))
+        assert gone["fix"] is False and gone["known mark"] is False and "on the site" not in gone
+        rover.pos_on = rover.gps_on = True
         rover.params["SERVO1_FUNCTION"] = 0.0
         with pytest.raises(SystemExit) as e:
             main(["preflight", str(tmp_path / "yard.dirt"), "--machine", "dz1", "--vehicle", url, "--origin",
