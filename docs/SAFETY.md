@@ -43,7 +43,7 @@ review)*, each with a test that fails on the code as it was.
 | Autopilot dead | Its relay output goes low → relay drops | The wiring |
 | Vehicle not heard from while it drives or is stopping | Bridge, 3 s after its last heartbeat → e-stop and relay off (the vehicle may still hear) | Bridge, autopilot's receiving side |
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
-| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after it last said that it watches the relay. The engine keeps running: the bridge is there to stop it | Bridge, autopilot |
+| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. The engine keeps running: the bridge is there to stop it. At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 

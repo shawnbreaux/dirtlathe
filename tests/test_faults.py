@@ -1126,7 +1126,8 @@ def test_another_component_of_the_vehicle_is_not_its_autopilot(monkeypatch):
         assert until(lambda: v.fault == "vehicleLinkLost", poll=v.poll, timeout=5)
         # Nor does another component speak for the engine kill watchdog.
         v.dog_at = 0.0
-        v._take(types.SimpleNamespace(name="DLK_WDOG", value=200.0, get_type=lambda: "NAMED_VALUE_FLOAT",
+        v._take(types.SimpleNamespace(name="DLK_WDOG", value=300.0, time_boot_ms=1_000_000_000,
+                                      get_type=lambda: "NAMED_VALUE_FLOAT",
                                       get_srcSystem=lambda: v.m.target_system, get_srcComponent=lambda: 154))
         assert v.dog_at == 0.0
     finally:
