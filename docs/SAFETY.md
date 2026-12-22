@@ -132,8 +132,8 @@ off within 3 s on a quiet computer, within 5 s on CI runners, where position noi
 standing and the 0.5 m creep limit trips instead, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
 
 So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
-its actuators have to bring the levers back. Measure it (the checklist says how), start at 1 mph, and lower `max_speed` if
-it does not make it.
+its actuators have to bring the levers back. Measure it (the checklist says how; `dirtlathe stoptime` takes the times
+from the autopilot's reports), start at 1 mph, and lower `max_speed` if it does not make it.
 
 What the simulator showed that the stand-in had not, all fixed: the speed limit was forgotten after every stop and
 resume, and the machine then drove at ArduPilot's default; a lost link took 2.5 s to come to rest, so the limits are
@@ -172,7 +172,9 @@ dropped.
     estimate can wander faster than 0.10 m/s while the machine stands, and the engine would then be cut 1.5 s after
     a stop for nothing. That fails the safe way, and it has not been seen in the simulator (GPS lost, GPS jumping),
     but it has never been tried on a real receiver: **stop the machine a few times on the stands and at the field
-    before trusting it**, and expect to restart the engine if the fix is poor.
+    before trusting it**, and expect to restart the engine if the fix is poor. `dirtlathe stoptime --standing 120`
+    measures how much the position of a standing machine wanders, by the same rule. It has not seen a real receiver
+    either.
 13. **The version of `kill_watchdog.lua`** is a number written in it by hand. The bridge refuses another number, and a
     copy from before it had one; a copy that somebody has edited and left the number alone is accepted.
 14. **People located by phone still lean on the time of day at the moment a fix arrives**, to know how old the phone

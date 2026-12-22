@@ -33,6 +33,9 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] The stop button works with the autopilot's relay held closed by hand (a welded contact)
 - [ ] The relay is not an "active-low" board
 
+The times can be taken by the computer, for the stops that go through the autopilot (`dirtlathe stoptime`, below E):
+engine off, the machine stands, so only "relay off" counts here.
+
 ## C. Tracks off the ground on rated stands, engine running, nobody within 10 m but at the button
 
 - [ ] Every row of B that stops the engine does so with it running: button, RC kill, transmitter off, `estop`
@@ -57,6 +60,8 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
+- [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` says it would be taken for
+      standing still. Fastest ______ m/s (0.10 at most), spread ______ m
 
 ## E. First movement: open ground, 1 mph, 10 m straight, no digging
 
@@ -72,6 +77,18 @@ where the track is when the stop is given, and measure to where it ends once the
 | Bridge killed with `kill -9` | | | [ ] |
 | RTK corrections switched off at the base | | | [ ] |
 | Transmitter switched to MANUAL | | | [ ] |
+
+The computer can take the times and distances, from the autopilot's own reports, on a telemetry port the bridge does
+not use. It only listens, and nothing it prints replaces looking at the machine:
+
+```
+dirtlathe stoptime --vehicle PORT --record stops.jsonl --name "RC kill"                    # Enter as you throw it
+dirtlathe stoptime --vehicle PORT --record stops.jsonl --name estop --do "dirtlathe estop site.dirt --broker ..."
+dirtlathe stoptime --show stops.jsonl                                                      # this table, filled in
+```
+
+Measure the first two stops with a tape and a stopwatch as well, and go on with the computer's numbers only if they
+agree. A row that says "by hand" was not measured (its position was lost).
 
 - [ ] After **every** one of these, put right what was wrong and wait a minute: the machine does **not** move
 - [ ] It moves again only after `dirtlathe resume` (after an e-stop: bridge, engine, then resume)
@@ -89,6 +106,6 @@ Longest time ______ s. Longest distance ______. **Keep people at least five time
 ## G. Afterwards
 
 - [ ] Engine off, button pressed, autopilot unplugged, bucket on the ground
-- [ ] Logs saved: the bridge's and controller's output, the `--record` file, the autopilot's SD card
+- [ ] Logs saved: the bridge's and controller's output, the `--record` files, the autopilot's SD card
 
 Signed ____________________  ____________________

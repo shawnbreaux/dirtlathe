@@ -14,6 +14,14 @@ before 1.0 any minor release may change the language.
 - **An error in `kill_watchdog.lua` cannot end it**, not even when the message about the error fails too, and it looks again
   after 0.1 s and not after 1 s.
 
+For the first field test. **None of it has run on a machine.**
+- **`dirtlathe stoptime`** times a stop and measures how far the machine goes, from the autopilot's own reports on a
+  telemetry port of its own: when it went to HOLD, disarmed, dropped the kill relay and stood still, and whether it
+  then stayed. The stop is a command (`--do`) or given by hand. `--standing` measures how much a standing machine's
+  position wanders, by the rule the bridge cuts the engine by. `--record` keeps the results and `--show` prints them as
+  the checklist's table. It only listens: no heartbeat, no mode, no parameter. Against ArduPilot Rover's simulator it
+  is compared with the simulator's own position.
+
 ## [0.0.18] - 2026-12-22
 
 Simulator
