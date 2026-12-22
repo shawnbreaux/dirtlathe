@@ -303,7 +303,8 @@ def test_the_stop_timer_agrees_with_the_simulator(field):
     show("stop timer: the simulator", hold, rest, far)
     show("stop timer: what it said", r["hold_s"], r["rest_s"] or math.nan, r["distance_m"] or math.nan, r["why"])
     assert r["ok"] is True and r["do_status"] == 0 and r["moved_again_m"] < 0.3, r
-    assert abs(r["rest_s"] - rest) < 0.5 and abs(r["distance_m"] - far) < 0.4, (r, rest, far)
+    assert rest - 0.1 < r["rest_s"] < rest + 0.5, (r, rest)         # a little too long at worst, never too short
+    assert abs(r["distance_m"] - far) < 0.4, (r, far)
     assert r["relay_off_s"] < 1.2                                  # it is not taken for the bridge
     still = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "", standing_s=15.0)
     print(f"      standing: {still}", flush=True)

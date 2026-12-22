@@ -29,12 +29,13 @@ def drive(speed=1.0, react=0.5, brake=1.0, until=5.0, creep=0.0, noise=0.0):
 
 
 def test_a_stop_is_timed_and_measured():
-    """Half a second to react and a second to slow from 1 m/s: at rest within 1.5 s and a little over a metre on."""
+    """Half a second to react and a second to slow from 1 m/s: at rest 1.5 s after, a little over a metre on. The time
+    given may be a few tenths too long, never too short."""
     changes = [*GOOD, (0.4, "mode", 4), (0.6, "armed", False), (0.7, "relay", False)]
     r = measure(drive(), changes, 0.0, 5.0)
     assert (r["hold_s"], r["disarm_s"], r["relay_off_s"]) == (0.4, 0.6, 0.7)
     assert r["speed_m_s"] == pytest.approx(1.0, abs=0.01) and r["lowest_fix"] == 6
-    assert 1.0 < r["rest_s"] <= 1.6 and r["distance_m"] == pytest.approx(1.05, abs=0.1) and r["ok"] is True
+    assert 1.5 <= r["rest_s"] <= 1.9 and r["distance_m"] == pytest.approx(1.05, abs=0.1) and r["ok"] is True
     assert measure(drive(brake=2.5), changes, 0.0, 5.0)["ok"] is False                      # stopped, but too late
 
 
