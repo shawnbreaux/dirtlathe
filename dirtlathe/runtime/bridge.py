@@ -253,8 +253,9 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                             and msg["orderId"] == ms.order["orderId"]:
                         _finish(ms, adapter, bus, clock, t)
             check(go)
-            if real and ms.stop_reason() == "heartbeatLost":
-                dropped = dropped or "controllerLinkLost"    # what the controller wants now is not known any more
+            if real and ms.stop_reason() in ("heartbeatLost", "twoControllers"):
+                # What the controller wants now is not known any more, or which of the two is to be believed.
+                dropped = dropped or ("controllerLinkLost" if ms.stop_reason() == "heartbeatLost" else "twoControllers")
             # An order the vehicle cannot run is reported once, as `orderFailed`, and dropped, so the controller can
             # re-plan and this machine is free for its next order.
             failed = (dropped or adapter.order_error) if ms.order is not None and not ms.waiting else None

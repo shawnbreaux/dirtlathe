@@ -89,6 +89,10 @@ class MachineSim:
         self.hb_timeout = REAL_HEARTBEAT_TIMEOUT_S if human_restart else HEARTBEAT_TIMEOUT_S
         self.trip: str | None = "startup" if human_restart else None     # what stopped it last, until a resume
         self.beat = Beat()
+        # Whose heartbeat it goes by (the `sender` on it; "" for one that does not say), when that one was last heard,
+        # and when another was heard beside it.
+        self.beat_from: str | None = None
+        self.beat_heard = self.rival_at = -math.inf
         self.order_held = False             # the current order arrived during a hold: it waits for the resume
         self.rule_stops: set[str] = set()   # rules of the program holding this machine stopped, by name
         self.rule_heard: dict[str, float] = {}   # when each of those stops was last sent (monotonic)
@@ -225,6 +229,8 @@ class MachineSim:
             c = msg.get("command")
             if c == "heartbeat":
                 now = time.monotonic()
+                if self.human_restart and not self._ours(str(msg.get("sender") or "")[:64], now):
+                    return
                 stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
                 if not self.human_restart or self.beat.prompt(stamp, now):
                     self.last_hb = now
@@ -247,6 +253,22 @@ class MachineSim:
                 if "wall" in msg:                         # simulated sites stamp the press for latency
                     late = time.time() - float(msg["wall"])
                     self.stop_latency_s = max(late, self.stop_latency_s or 0.0)
+
+    def _ours(self, sender: str, now: float) -> bool:
+        """Whether a heartbeat comes from the controller this machine goes by. A second one beside it stops the machine
+        (`twoControllers`) and never counts as the first: a `dirtlathe drive` left open in another window used to keep
+        a machine driving after the controller that had sent it off was dead.
+
+        Another controller is gone by only once the first has been silent for twice the heartbeat's limit. By then the
+        machine has stopped for want of a heartbeat, so nothing goes on under the new one until a person resumes."""
+        if self.beat_from not in (None, sender) and now - self.beat_heard <= 2 * self.hb_timeout:
+            self.rival_at = now
+            return False
+        if sender != self.beat_from:
+            self.beat_from, self.rival_at = sender, -math.inf
+            self.beat.best = None                         # another program, and maybe another clock
+        self.beat_heard = now
+        return True
 
     def _resume(self, msg: dict) -> None:
         """A person says go on. Every stop and latch is lifted; whatever is still wrong stops the machine again at
@@ -278,8 +300,8 @@ class MachineSim:
 
     def stop_reason(self) -> str | None:
         """What is stopping the machine right now, by its code, or None. In order: an e-stop is pressed; one was
-        released and nobody has resumed; a stop was ordered; a hold was in force when this order came; the
-        controller's heartbeat has not been heard for too long."""
+        released and nobody has resumed; a stop was ordered; a hold was in force when this order came; a second
+        controller is there; the controller's heartbeat has not been heard for too long."""
         if self.estop or self.latched:
             return "estop" if self.estop else "estopReset"
         if self.human_restart and self.rule_stops:
@@ -288,6 +310,8 @@ class MachineSim:
             return "stop"
         if self.order_held and self.order is not None:
             return "hold"
+        if time.monotonic() - self.rival_at <= 2 * self.hb_timeout:
+            return "twoControllers"
         return "heartbeatLost" if time.monotonic() - self.last_hb > self.hb_timeout else None
 
     def watch(self, fault: str | None) -> bool:

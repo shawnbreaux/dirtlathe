@@ -71,6 +71,20 @@ Findings of an outside review of the rest of the program (22 December), each wit
   end the run.
 - A people report that cannot be read means "near" also before any machine has said where it is.
 
+Findings of a last review before the first field test (22 December), each with a test that fails on the code as it was:
+- **A machine counts as standing only by positions reported after the stop.** With a jammed lever and a vehicle that fell
+  silent just as it was told to stop, the last position was looked at again and again, passed for a machine that stood,
+  and the engine was left running.
+- **A runaway is found out at any speed, and with few position reports.** One much faster than the program's `max_speed`
+  went farther between two reports than the program allows. Each report was taken for a leap of the position, which is
+  not held against the machine. One that goes on the same way with every report is now a machine that drives.
+- **A vehicle that reports its position less than three times a second is held** (`vehiclePositionSeldom`).
+- **A real machine goes by one controller.** Heartbeats now name the program that sends them (`sender` in the `safety`
+  message). A second one beside the first stops the machine (`twoControllers`) until only one is left and a person
+  resumes; it used to keep the machine driving after the first had died. `dirtlathe run --real-time` does not start
+  while another controller is on the broker. **Use the same version on every computer.**
+- **A creeping machine is found out also when its RTK fix flickers.** Each drop to float forgot where it had stood.
+
 Simulator
 - **A second site built from the same loaded program runs.** `Sim(model)` adds tasks to the model (strips, a
   pipe's steps, layers, the fill left out); a second `Sim` or controller built from that model added a second set

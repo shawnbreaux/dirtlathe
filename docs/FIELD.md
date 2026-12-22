@@ -63,7 +63,7 @@ dirtlathe conform site.dirt --machine dz1 --window 20,-5,60,5 --broker mqtts://c
 well-formed state at least once a second, reports itself ready, works an order and reports it done once, never
 runs an order twice, stops within 2 s of a stop and goes on after a resume, stops by itself within 2 s when the
 controller falls silent, and stops on the e-stop without restarting when it is released. **The machine drives
-short passes across the window, so clear the area**, and run it with no other controller on the broker. Any
+short passes across the window, so clear the area**, and run it with no other controller on the broker (a real machine that hears two stops: `twoControllers`). Any
 maker can run it against their own machine; passing it is what "works with dirtlathe" means.
 
 ### The engine kill, for a machine with nobody aboard

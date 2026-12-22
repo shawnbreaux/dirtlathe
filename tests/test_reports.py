@@ -1,0 +1,270 @@
+"""What the last review before the first field test found (December 2026): the guard judges the positions a vehicle
+really reported, whatever their number and quality, and a real machine goes by one controller.
+
+The tests that name a fault fail on the code as it was before. Those that say what must not cost a machine its engine
+are the other side of them."""
+import random
+import time
+import types
+
+import pytest
+from conftest import EXAMPLE, wire_valid
+from test_audit import FT, program
+
+pytest.importorskip("paho.mqtt")
+from dirtlathe import cli, drive, wire
+from dirtlathe.runtime import machine as rm
+from dirtlathe.runtime.guard import CREEP_M, NOT_STOPPING, STOP_PROOF_S, Guard
+
+MPH1 = 0.447                                         # m/s
+
+
+class Watched:
+    """A machine, its reports, and a guard that looks fifty times a second, as the bridge does: `known` is false once
+    the last report is more than a second old, as `mavlink.Vehicle.position_known` says."""
+
+    def __init__(self, hz: float = 10.0):
+        """It stands at (60, 50) and reports its position `hz` times a second."""
+        self.g = Guard(program(), "dz1", strict=True)
+        self.hz, self.t, self.x, self.due = hz, 100.0, 60.0, 0.0
+        self.seen, self.at = (60.0, 50.0, 0.0), 100.0
+        self.said: list[str] = []                    # what the guard found, each once
+        self.sends = True
+
+    def run(self, seconds: float, speed=0.0, go: bool = False, fixed=lambda t: True, off=lambda t: 0.0) -> float | None:
+        """Let it move at `speed` m/s (a number, or a function of the time in this run): after how long the engine would
+        be cut, or None. `fixed`: whether it has an RTK fix then; `off`: how far off its position is then, metres."""
+        t0 = self.t
+        for _ in range(round(seconds * 50)):
+            t = self.t - t0
+            self.x += (speed(t) if callable(speed) else speed) * 0.02 / FT
+            if self.sends and self.t >= self.due - 1e-9:
+                self.seen, self.at, self.due = (self.x + off(t) / FT, 50.0, 0.0), self.t, self.t + 1 / self.hz
+            why = self.g.look(self.seen, go, trusted=fixed(t), known=self.t - self.at <= 1.0, now=self.t, at=self.at)
+            self.t += 0.02
+            if why == NOT_STOPPING:
+                return t
+            if why is not None and why not in self.said:
+                self.said.append(why)
+        return None
+
+
+# -- a machine that is not heard from ------------------------------------------------------------------------------
+@pytest.mark.parametrize("after", [-0.9, -0.5, -0.2, 0.0, 0.2, 0.45])
+def test_a_machine_whose_reports_end_is_not_seen_to_stand(after):
+    """A lever is jammed, and the reports end about when the machine is told to stop (`after` seconds later, or before).
+    The last position was looked at again and again, with the time of each look: the machine seemed to stand, so its
+    engine was left running when nothing more was heard from the vehicle. The bridge cuts it only while `standing` is
+    false."""
+    m = Watched()
+    assert m.run(3.0 + min(after, 0.0), MPH1, go=True) is None
+    m.sends = after > 0
+    assert m.run(max(after, -after), MPH1, go=after < 0) is None
+    m.sends = False
+    assert m.run(4.0, MPH1) is None                                       # nothing to judge it by, so no verdict here
+    assert not m.g.standing
+
+
+def test_a_machine_that_was_seen_to_stand_keeps_its_engine_when_the_reports_end():
+    """The other side: it stopped, was seen to stand for as long as is asked, and then the reports end."""
+    m = Watched()
+    m.run(3.0, MPH1, go=True)
+    assert m.run(1.5) is None and m.g.standing
+    m.sends = False
+    assert m.run(4.0) is None and m.g.standing
+
+
+def test_late_reports_do_not_cut_the_engine_of_a_machine_that_stops():
+    """It brakes within a second. Then its reports pause for 0.9 s, with the last of them still showing it braking. That
+    says nothing about the machine after it: no verdict until the next report, which shows it standing."""
+    m = Watched()
+    m.run(3.0, MPH1, go=True)
+    assert m.run(0.7, lambda t: MPH1 * max(1 - t, 0.0)) is None
+    m.sends = False
+    assert m.run(0.9, lambda t: MPH1 * max(0.3 - t, 0.0)) is None and not m.g.standing
+    m.sends = True
+    assert m.run(3.0) is None and m.g.standing
+
+
+# -- few reports, and a machine faster than its program says ----------------------------------------------------------
+@pytest.mark.parametrize("hz", [10.0, 5.0, 4.0, 3.0, 2.0])
+@pytest.mark.parametrize("speed", [0.15, MPH1, 1.34, 2.0, 4.0, 6.0])
+def test_a_machine_that_does_not_stop_is_found_out_whatever_its_speed_and_however_few_its_reports(hz, speed):
+    """Told to stop, it goes on, or runs away faster than its `max_speed` (3 mph). At 4 m/s each report was taken for a
+    leap of the position, and with few of them also at 2 m/s. A leap is not held against the machine: it was said to
+    stand, and never found out."""
+    m = Watched(hz)
+    assert m.run(3.0, 1.0, go=True) is None
+    cut = m.run(6.0, speed)
+    assert cut is not None and cut <= STOP_PROOF_S + 1 / hz + 0.05
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0, 3.0])
+@pytest.mark.parametrize("speed", [2.0, 5.0])
+def test_a_machine_that_sets_off_by_itself_is_found_out_at_any_speed(hz, speed):
+    """It stands, nothing asked of it, and a lever jams hard over."""
+    m = Watched(hz)
+    assert m.run(5.0) is None
+    cut = m.run(5.0, speed)
+    assert cut is not None and cut <= 4 / hz + 0.55
+
+
+@pytest.mark.parametrize("hz, few", [(10.0, False), (5.0, False), (4.0, False), (2.5, True), (1.5, True)])
+def test_a_vehicle_that_reports_too_seldom_is_held(hz, few):
+    """Asked for ten positions a second, a vehicle on a poor link sends fewer. With fewer than three the machine is
+    held, and says so; it used to drive on, with nothing said."""
+    m = Watched(hz)
+    assert m.run(8.0, 1.0, go=True) is None
+    assert ("vehiclePositionSeldom" in m.said) is few
+    m.hz, m.said = 10.0, []                                               # the link is good again
+    m.run(1.5)
+    m.said.clear()
+    m.run(3.0)
+    assert m.said == []
+
+
+def test_leaps_of_the_position_do_not_cut_the_engine():
+    """A standing machine's position leaps by 1 to 6 m, out and back, or twice the same way: held, engine on."""
+    rng = random.Random(3)
+    for hz in (10.0, 5.0, 4.0):
+        m = Watched(hz)
+        assert m.run(2.0) is None
+        for _ in range(40):
+            at = float(rng.randint(-3, 3))
+            assert m.run(rng.uniform(0.7, 2.0), off=lambda t, a=at: a) is None
+        assert m.said == ["vehiclePositionJump"] and m.g.standing
+
+
+# -- a fix that flickers ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("creep, every, lost", [(0.2, 1.5, 0.3), (0.2, 2.0, 0.3), (0.08, 5.0, 0.3), (0.08, 2.0, 0.3),
+                                                (0.2, 8.0, 6.0)])
+def test_a_machine_that_creeps_while_its_fix_flickers_is_found_out(creep, every, lost):
+    """It stands, and then creeps away on a lever not quite in neutral, while the receiver drops from RTK fixed to float
+    for a moment every few seconds. Each time the place where it had stood was forgotten, so it crept on for ever. Now
+    what it creeps while the fix is good adds up, but for the half second after the fix comes back."""
+    m = Watched()
+    m.run(2.0)
+    judged = creep * (every - lost - 0.5) / every                         # how fast that adds up, m/s
+    cut = m.run(120.0, creep, fixed=lambda t: t % every >= lost)
+    assert cut is not None and cut <= CREEP_M / judged + 2 * every
+
+
+def test_a_flickering_fix_does_not_cut_the_engine_of_a_machine_that_stands():
+    """The other side: ten minutes on the spot. The fix goes some two hundred times, the position wanders off by up to
+    half a metre meanwhile and comes back over the next moments, and it is never still to better than a centimetre."""
+    rng, m = random.Random(11), Watched()
+    m.run(2.0)
+    wander = 0.0
+
+    def off(t: float) -> float:
+        """How far the position is off, eased toward where it is going (0 with a fix)."""
+        nonlocal wander
+        wander += (aim - wander) * 0.3
+        return wander + rng.gauss(0.0, 0.007)
+    for _ in range(200):
+        aim = 0.0
+        assert m.run(rng.uniform(0.3, 4.0), off=off) is None
+        aim = rng.uniform(-0.5, 0.5)
+        assert m.run(rng.uniform(0.1, 1.0), fixed=lambda t: False, off=off) is None
+
+
+def test_stops_with_noise_and_lost_reports_do_not_cut_the_engine():
+    """Two hundred ordinary stops from 1 mph, at rest 0.4 to 1.2 s after the stop, one report in ten lost and the rest a
+    few millimetres off: the machine is seen to stand each time, and its engine runs on."""
+    rng = random.Random(4)
+    for _ in range(200):
+        m, rest = Watched(rng.choice([10.0, 5.0])), rng.uniform(0.4, 1.2)
+        noise = lambda t: rng.gauss(0.0, 0.004)                          # noqa: E731
+        assert m.run(2.0, MPH1, go=True, off=noise) is None
+        for _ in range(35):
+            m.sends = rng.random() > 0.1
+            since = m.t - 102.0
+            assert m.run(0.1, lambda t, s=since, r=rest: MPH1 * max(1 - (s + t) / r, 0.0), off=noise) is None
+        assert m.g.standing
+
+
+# -- two controllers ---------------------------------------------------------------------------------------------------
+class Heard:
+    """A machine and the heartbeats it hears, on a clock of its own."""
+
+    def __init__(self, monkeypatch, real: bool = True):
+        """A real machine (or a simulated one), just started and resumed."""
+        self.now, self.wall = 1000.0, time.time()
+        clock = types.SimpleNamespace(monotonic=lambda: self.now, time=lambda: self.wall)
+        monkeypatch.setattr(rm, "time", clock)
+        self.ms = rm.MachineSim(program(), "dz1", "x", (0.0, 0.0), human_restart=real)
+
+    def hear(self, seconds: float, *senders: str) -> set:
+        """Heartbeats five times a second from each of `senders`; everything that stopped the machine meanwhile."""
+        why = set()
+        for _ in range(round(seconds * 5)):
+            for s in senders:
+                self.ms.control("safety", wire.safety("yard", 1, ts=self.wall, sender=s))
+            for _ in range(10):                      # the bridge looks fifty times a second
+                self.ms.watch(None)
+                why.add(self.ms.stop_reason())
+                self.now, self.wall = self.now + 0.02, self.wall + 0.02
+        return why - {None}
+
+    def resume(self) -> None:
+        """A person says go on."""
+        self.ms.control("safety", wire.safety("yard", 1, "resume", ts=self.wall))
+
+
+def test_a_second_controller_does_not_keep_a_machine_going(monkeypatch):
+    """`dirtlathe run` drives the machine while a `dirtlathe drive` is left open in another window. Their heartbeats
+    looked the same: when the first died, the machine drove on by the second one's, on an order that was nobody's.
+    Now the second one stops the machine as soon as it is heard, and only a person's resume starts it again."""
+    m = Heard(monkeypatch)
+    m.hear(1.0, "run1")
+    m.resume()
+    assert m.hear(2.0, "run1") == set() and m.ms.safety_state()[0] == "ok"
+    assert m.hear(1.0, "run1", "drive1") == {"twoControllers"}
+    m.resume()                                                            # no use while both are there
+    assert m.hear(1.0, "run1", "drive1") == {"twoControllers"}
+    m.hear(5.0, "drive1")                                                 # the first one dies: no help either
+    assert m.ms.safety_state()[0] == "stopped" and m.ms.trip in ("twoControllers", "heartbeatLost")
+    m.resume()
+    assert m.hear(1.0, "drive1") == set() and m.ms.safety_state()[0] == "ok"
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.4, 0.85, 1.2, 3.0])
+def test_a_controller_started_again_never_takes_over_a_machine_that_drives(monkeypatch, gap):
+    """The controller ends and another starts, `gap` seconds later: the machine has stopped by then or stops now, and
+    waits for a person. It goes by the new one afterwards."""
+    m = Heard(monkeypatch)
+    m.hear(1.0, "old")
+    m.resume()
+    assert m.hear(1.0, "old") == set()
+    m.hear(gap)
+    m.hear(3.0, "new")
+    assert m.ms.safety_state()[0] == "stopped" and m.ms.stop_reason() is None      # nothing but the wait for a person
+    m.resume()
+    assert m.hear(1.0, "new") == set() and m.ms.safety_state()[0] == "ok"
+
+
+def test_a_heartbeat_without_a_name_still_counts(monkeypatch):
+    """A controller from before the name, or a simple one: it is one sender like any other. A simulated machine does not
+    look at names at all."""
+    m = Heard(monkeypatch)
+    m.hear(1.0, "")
+    m.resume()
+    assert m.hear(2.0, "") == set() and m.hear(0.4, "", "x") == {"twoControllers"}
+    assert Heard(monkeypatch, real=False).hear(2.0, "a", "b") == set()
+
+
+def test_heartbeats_name_who_sent_them():
+    """Each run has a name of its own, and the message is as the schema says, with it and without."""
+    assert len({wire.new_sender() for _ in range(20)}) == 20
+    beat = wire.safety("yard", 1, ts=time.time(), sender=wire.new_sender())
+    wire_valid("safety", beat)
+    wire_valid("safety", wire.safety("yard", 1, ts=time.time()))
+    assert "sender" not in wire.safety("yard", 1)
+
+
+def test_run_does_not_start_beside_another_controller(monkeypatch):
+    """`dirtlathe drive` looked for another controller before it started; `dirtlathe run` on a real site did not."""
+    monkeypatch.setattr(drive, "controller_there", lambda broker, site: True)
+    a = types.SimpleNamespace(real_time=True, broker="x", file=EXAMPLE)
+    with pytest.raises(ValueError, match="another controller"):
+        cli.cmd_run(cli.load(EXAMPLE), a)

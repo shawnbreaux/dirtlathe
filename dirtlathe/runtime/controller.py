@@ -578,10 +578,10 @@ class Controller(Sim):
 
     def working(self) -> set[str]:
         """The machines on site that could move something now: online, heard from within 3 s, and either "ok" or
-        stopped only by the site (a stop, an e-stop, the heartbeat). One stopped for its own reason (rolled over, a
-        fault) or degraded (no RTK fix: it is given no orders) is not counted."""
+        stopped only by the site (a stop, an e-stop, the heartbeat, a second controller). One stopped for its own reason
+        (rolled over, a fault) or degraded (no RTK fix: it is given no orders) is not counted."""
         now = time.monotonic()
-        site_stop = {"stop", "estop", "estopReset", "heartbeatLost", "restartNeeded"}
+        site_stop = {"stop", "estop", "estopReset", "heartbeatLost", "twoControllers", "restartNeeded"}
         return {n for n, s in self.mstate.items()
                 if s["conn"] == "online" and now - s["seen"] < STATE_TIMEOUT_S
                 and (s["safety"] == "ok" or (s["safety"] == "stopped" and set(s.get("errors", [])) <= site_stop))}
@@ -778,7 +778,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
     ctl: Controller | None = None
     files: StatusFiles | None = None
     last_hb = last_status = -1.0e9
-    hb_seq = 0
+    hb_seq, me = 0, wire.new_sender()                # who the heartbeat is from: this run, and no other
     try:                                             # from here on, whatever goes wrong, all that is open is closed
         clock = Clock()
         if wait_for_clock:                               # a simulated site publishes its clock; a real one does not
@@ -799,7 +799,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             now = time.monotonic()                   # not the time of day, which can be set back
             if now - last_hb >= HEARTBEAT_EVERY_S:   # five a second; the spec asks for two
                 last_hb, hb_seq = now, hb_seq + 1
-                bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts()))
+                bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts(), sender=me))
             if now - last_status >= 1.0 or done:
                 last_status, ctl.status_seq = now, ctl.status_seq + 1
                 bus.pub(wire.topic(site, None, "status"), wire.status(site, ctl.status_seq, ctl.status(), ctl.ts()),
