@@ -113,6 +113,12 @@ class Guard:
         self.blind_at: float | None = None   # since when its position has not been a measurement
         self.anchor: Point | None = None     # where it came to rest
 
+    @property
+    def standing(self) -> bool:
+        """Whether nothing is owed: the machine was not told to drive, and if it was told to stop it has since been
+        seen to stand still. False while it drives, and after a stop until it is seen standing."""
+        return not self.going and self.stop_at is None
+
     # -- an order, before it is driven --------------------------------------------------------------
     def check_order(self, order: dict, beat_stamp: float | None) -> str | None:
         """Why an order must be refused on its own terms, or None. `beat_stamp` is the time on the controller's

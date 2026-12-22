@@ -14,6 +14,17 @@ Findings of an audit of the runtime's safety rules (21 December), each with a te
   free to drive toward the person the rule had seen until the controller sent the stop again, up to a second later.
   A rule's stop now stays while the controller repeats it and is forgotten 3 s after the last repeat
   (`machine.RULE_STOP_FRESH_S`); the machine then still needs a person's resume, as before.
+- **A vehicle not heard from while it drives has its engine cut**, 3 s after its last heartbeat (e-stop and relay
+  off, which it may still hear). The bridge's own heartbeat kept the relay on for as long as it ran. One that was
+  standing keeps its engine. The engine and the bridge are started again afterwards.
+- A vehicle disarmed by somebody after the bridge armed it, and before it was seen in AUTO, is not armed again (it
+  was, a second later); an autopilot that refuses to arm is asked once a second, not every cycle.
+- `dirtlathe mavlink --no-vehicle-setup --kill-relay` will not start unless `MAV_GCS_SYSID` is 254: otherwise the
+  engine kill watchdog watches another ground station. **A vehicle never set up by dirtlathe must have it set.**
+- A site e-stop that is pressed when the bridge starts is in force before the engine's relay is touched.
+- People sensors: a detection held up on the way (over 1 s later than the quickest) does not count as hearing from
+  the sensor, and its "nobody" is not believed; a message that cannot be read is "cannot tell", a person everywhere;
+  and `dirtlathe run --expect-sensor NAME` makes a sensor that never starts stop the site.
 - `test_mavlink_setup_makes_the_vehicle_protect_itself` is skipped without pymavlink, like the other MAVLink tests;
   it failed with `ModuleNotFoundError` there.
 

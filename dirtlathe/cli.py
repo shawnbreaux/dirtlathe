@@ -405,6 +405,10 @@ def add_field_commands(sub) -> None:
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--record", help="write every message the controller sends as JSON lines")
     p.add_argument("--real-time", action="store_true", help="no simulated clock: run at wall-clock speed")
+    p.add_argument("--expect-sensor", action="append", metavar="NAME",
+                   help="a people sensor the site relies on (the --name of a `dirtlathe sense`; may be repeated): "
+                        "until it has reported it counts as seeing a person everywhere, so one that never starts "
+                        "stops the site")
     p.add_argument("--max-minutes", type=float, default=48 * 60)
     p.add_argument("--status-dir", metavar="DIR", help="keep the schedule files (MS Project XML, P6 XER, CSV, "
                    "calendar, PDF, JSON) current in DIR, for project managers' software")
@@ -963,7 +967,8 @@ def cmd_run(model, a) -> None:
     """`dirtlathe run`: run the site controller against the machines on an MQTT broker until every task is done."""
     from .runtime.controller import run_controller
     r = run_controller(model, os.path.dirname(os.path.abspath(a.file)), a.broker, a.record, a.max_minutes,
-                       wait_for_clock=not a.real_time, status_dir=a.status_dir, program=a.file)
+                       wait_for_clock=not a.real_time, status_dir=a.status_dir, program=a.file,
+                       expect_sensors=tuple(a.expect_sensor or ()))
     r.pop("log", None)
     if a.json:
         print(json.dumps(r, indent=2))

@@ -167,6 +167,15 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,
                       flush=True)
                 adapter.estop()
+            if fault == "vehicleLinkLost" and guard.strict and not guard.standing and not escalated:
+                # Nothing has been heard from the vehicle for seconds, and when it was last seen it was driving, or
+                # had been told to stop and was not yet standing. Whether it has stopped cannot be known, and this
+                # bridge's own heartbeat keeps the engine's relay on all the while: so the hardest stop, which the
+                # vehicle may still hear. One that was seen standing before it fell silent is left as it is.
+                escalated = True
+                print(f"dirtlathe: {name}: NOT HEARD FROM, and not seen to stand: emergency stop", file=sys.stderr,
+                      flush=True)
+                adapter.estop()
             ms.gnss_bad = not adapter.fix_ok
             if ms.watch(fault or seen or (blade[0].fault if blade is not None else None)):
                 print(f"dirtlathe: {name}: stopped ({ms.trip}); it needs `dirtlathe resume`", file=sys.stderr,
@@ -195,6 +204,12 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
 
         if hasattr(adapter, "urgent"):
             adapter.urgent = urgent
+        if real:
+            # What the broker has kept comes first, before the vehicle is touched: a site e-stop that is pressed
+            # (it is retained) must be in force before the first `poll`, which switches the engine's relay on.
+            for m in bus.drain(0.3):
+                if not command(*m):
+                    later.append(m)
         while max_wall_s is None or time.monotonic() - started < max_wall_s:
             adapter.poll()
             ms.gnss_bad = not adapter.fix_ok

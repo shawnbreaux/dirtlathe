@@ -38,6 +38,7 @@ from ..checker import Model
 from ..schedule import CAUSES, Stoppage
 from ..sim import Events, Sim
 from .bus import Bus, Clock, tolerant
+from .guard import Beat
 
 # A machine not heard from for this long gets no new orders.
 STATE_TIMEOUT_S = 3.0
@@ -51,7 +52,7 @@ MAX_CLOCK_SKEW_S = 2.0
 # real site: heartbeats, the people rules and the stops all wait for it.
 MAX_SLEEP_S = 0.1
 HEARTBEAT_EVERY_S = 0.2    # machines stop after 2 s without it, real ones after 0.8 s: three may be lost before
-# A people sensor repeats what it sees at least every 5 s. One silent for three repeats may be hung
+# A people sensor is taken to repeat what it sees at least every 5 s. One silent for three repeats may be hung
 # while its broker connection lives on (so its last will never fires): its last "clear" is not trusted, and it is
 # taken to see a person everywhere until it speaks again.
 SENSOR_SILENT_S = 15.0
@@ -59,6 +60,10 @@ SENSOR_SILENT_S = 15.0
 # second, so here one that misses three repeats is not trusted.
 LIVE_SENSOR_SILENT_S = 4.0
 STOP_REPEAT_S = 1.0        # a rule's stop is sent again this often while the rule holds (real sites)
+# A detection that took this much longer on its way than the quickest from that sensor was held up (a radio link
+# that stalls, then delivers everything at once): it says what the sensor saw then, and does not count as hearing
+# from it now.
+SENSOR_LATE_S = 1.0
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 CHILD_EXIT_S = 5.0         # how long the baseline's child process gets to end when asked, before it is killed
 
@@ -91,11 +96,14 @@ class Controller(Sim):
         skew          seconds its clock differs from the controller's (real sites only)
     """
     def __init__(self, model: Model, base_dir: str, bus: Bus, clock: Clock, record: str | None = None,
-                 log=print, max_minutes: float = 48 * 60, dt: float = 0.25, live: bool = False):
+                 log=print, max_minutes: float = 48 * 60, dt: float = 0.25, live: bool = False,
+                 expect_sensors: tuple[str, ...] = ()):
         """`bus` and `clock` are already connected. `record`, if given, is a file that receives every message sent,
         one JSON object per line. `live` is for a site of real machines: a rule that clears does not restart
         them (a person does, with `dirtlathe resume`), a rule's stop is repeated while it holds, and a rule about
-        people stops the site until some people sensor has reported.
+        people stops the site until some people sensor has reported. `expect_sensors` names people sensors the
+        site relies on (`dirtlathe sense`'s `--name`): until each of them has reported, it counts as seeing a person
+        everywhere. Without it only sensors that have reported once are missed when they fall silent.
         """
         super().__init__(model, base_dir, events=Events.none(), log=log, max_minutes=max_minutes, dt=dt,
                          start_epoch=clock.epoch)
@@ -118,6 +126,10 @@ class Controller(Sim):
         self.people: dict[str, tuple[float, float, float]] = {}   # per sensor: x, y and how well they are known
         self.sensor_seen: dict[str, float] = {}   # per people sensor: when it last reported (wall clock)
         self.silent: set[str] = set()             # sensors already logged as silent
+        self.expected = set(expect_sensors)       # sensors that must report before the site may count as watched
+        self.awaited: set[str] = set()            # those of them already logged as not reporting
+        self.garbled: set[str] = set()            # sensors whose last message could not be read (logged once)
+        self.sensor_beat: dict[str, Beat] = {}    # per people sensor: whether its messages arrive promptly
         self.rain = 0.0
         self.estop = False
         self.last_delivery: tuple | None = None                    # the delivery message booked last
@@ -212,15 +224,7 @@ class Controller(Sim):
             else:
                 self.log(f"{n}: online")
         elif kind == "detection":
-            sensor = msg["sensor"]
-            self.sensor_seen[sensor] = time.monotonic()
-            if sensor in self.silent:
-                self.silent.discard(sensor)
-                self.log(f"people sensor {sensor}: reporting again")
-            if msg["kind"] == "clear":
-                self.people.pop(msg["sensor"], None)
-            elif msg["kind"] in ("person", "unknown"):    # unknown: a sensor that cannot tell, or has failed
-                self.people[msg["sensor"]] = (float(msg["x"]), float(msg["y"]), float(msg.get("radius") or 0.0))
+            self.detection(msg)
         elif kind == "weather":
             self.rain = float(msg.get("rain", 0.0))
         elif kind == "delay":
@@ -234,6 +238,7 @@ class Controller(Sim):
         elif kind == "obstacle":
             self.obstacle(msg)
         elif kind == "safety" and msg.get("command") == "resume":
+            self.sensor_beat.clear()                      # a sensor's clock may have been set since: measured afresh
             if "delay" in self.open_stop:
                 self.log("work resumed")
             self._close("delay")
@@ -256,6 +261,46 @@ class Controller(Sim):
                 else:
                     self._close("estop")
             self.estop = bool(msg["pressed"])
+
+    def detection(self, msg: dict) -> None:
+        """Take in what a people sensor says: somebody at a place, nobody, or that it cannot tell.
+
+        Only a message that can be read, and (on a real site) that came promptly, counts as hearing from the sensor.
+        One that cannot be read is no reason to trust the sensor's last "nobody": it is taken as "cannot tell", a
+        person everywhere, until a message that can be read comes. One that was held up on the way says what the
+        sensor saw then: a person in it is still believed, a "nobody" is not, and neither makes the sensor heard
+        from now. Its silence is then noticed as any other (`proximity`).
+        """
+        sensor = str(msg["sensor"])
+        try:
+            what = msg["kind"]
+            if what not in ("clear", "person", "unknown"):    # unknown: a sensor that cannot tell, or has failed
+                raise ValueError(f"kind {str(what)[:40]!r}")
+            where = None if what == "clear" else (float(msg["x"]), float(msg["y"]), float(msg.get("radius") or 0.0))
+            if where is not None and not all(math.isfinite(v) for v in where):
+                raise ValueError("a position that is not a number")
+        except (KeyError, TypeError, ValueError) as e:
+            self.people[sensor] = (0.0, 0.0, math.inf)
+            if sensor not in self.garbled:
+                self.garbled.add(sensor)
+                self.log(f"people sensor {sensor}: a message that cannot be read ({e}), treated as seeing a person "
+                         "everywhere")
+            return
+        self.garbled.discard(sensor)
+        now = time.monotonic()
+        stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
+        if self.live and not self.sensor_beat.setdefault(sensor, Beat()).prompt(stamp, now, SENSOR_LATE_S):
+            if where is not None:
+                self.people[sensor] = where
+            return
+        self.sensor_seen[sensor] = now
+        if sensor in self.silent:
+            self.silent.discard(sensor)
+            self.log(f"people sensor {sensor}: reporting again")
+        if where is None:
+            self.people.pop(sensor, None)
+        else:
+            self.people[sensor] = where
 
     def step(self) -> bool:
         """One planning step. First withdraw any pass whose machine has been stopped or degraded for too long (not
@@ -484,6 +529,12 @@ class Controller(Sim):
                          "Start `dirtlathe sense`, or take the rule out of the program if people are kept away "
                          "otherwise")
             return 0.0
+        missing = self.expected - set(self.sensor_seen)
+        for sensor in sorted(missing - self.awaited):
+            self.log(f"people sensor {sensor}: expected and not reporting, treated as seeing a person everywhere")
+        self.awaited = (self.awaited | missing) & self.expected
+        if missing:
+            return 0.0
         silent = {n for n, seen in self.sensor_seen.items() if now - seen > self.sensor_silent_s}
         for sensor in silent - self.silent:
             self.log(f"people sensor {sensor}: silent for {self.sensor_silent_s:.0f} s, treated as seeing a person "
@@ -700,13 +751,13 @@ class StatusFiles:
 
 def run_controller(model: Model, base_dir: str, broker: str, record: str | None = None,
                    max_minutes: float = 48 * 60, wait_for_clock: bool = True, status_dir: str | None = None,
-                   program: str | None = None) -> dict:
+                   program: str | None = None, expect_sensors: tuple[str, ...] = ()) -> dict:
     """Run a site from its dirtlathe program until every task is done or `max_minutes` pass, and return the report.
 
     Each loop: take in the messages that have arrived, do one planning step, send the safety heartbeat that
     machines must keep hearing (every 0.2 s), and publish the site status. `wait_for_clock=False` is for a real
     site, where site time is simply the time of day. With `status_dir` (and the `program` path) the schedule files
-    are kept current there (see `StatusFiles`).
+    are kept current there (see `StatusFiles`). `expect_sensors`: people sensors that must report (see `Controller`).
     """
     site = model.site["name"]
     bus = Bus(broker, f"dirtlathe-controller-{site}").start([f"dirtlathe/v0/{site}/#", f"sim/{site}/clock"])
@@ -723,7 +774,8 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         print(s, flush=True)
         logs.append(s)
         printed += 1
-    ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes, live=not wait_for_clock)
+    ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes, live=not wait_for_clock,
+                     expect_sensors=expect_sensors)
     files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
     last_hb = last_status = -1.0e9
     hb_seq = 0

@@ -85,6 +85,7 @@ HOLD_RESEND_S = 0.2                   # a hold is sent again this often until th
 EKF_POSITION, EKF_GUESSING, EKF_GPS_GLITCH = 16, 128, 32768
 UNCONFIRMED_S = 2.0                   # an e-stop the vehicle has not confirmed after this is reported as such
 RESEND_S = 0.5                        # how often an unconfirmed e-stop is sent again
+ARM_RESEND_S = 1.0                    # how often an arming command not yet taken is sent again
 # The engine kill watchdog that runs on the autopilot (see `kill_watchdog.lua`), and the parameter it adds. The
 # bridge reads the parameter to know the script is running, and sets it to the relay to watch.
 WATCHDOG_SCRIPT = "kill_watchdog.lua"
@@ -234,6 +235,7 @@ class Vehicle:
         self.in_auto = False                    # it has been seen driving our mission since it was last released
         self.left_auto = False                  # and then stopped by itself, or was stopped by someone
         self.sent_at = 0.0
+        self.arm_at = 0.0                       # when it was last asked to arm
         self.failed: str | None = None          # why the current order cannot run, until the next order
         self.last_hb = time.monotonic()
         self.beat_at = 0.0                      # when this bridge last sent its own heartbeat
@@ -253,6 +255,8 @@ class Vehicle:
                 self.setup(fences)
             if kill_relay is not None:
                 self.watchdog(kill_relay)         # the autopilot cuts the engine by itself if this bridge goes silent
+                if fences is None:
+                    self._watched()               # not set up here: at least see that the watchdog watches us
                 self.relay(False)                 # answered for, and off until the bridge is running
                 self.relay_wanted = True
         except ValueError:
@@ -291,7 +295,11 @@ class Vehicle:
     def position_known(self) -> bool:
         """Is the position measured: a receiver with a 3D fix or better, reporting, and an autopilot that uses it?"""
         ekf = self.ekf is None or (bool(self.ekf & EKF_POSITION) and not self.ekf & (EKF_GUESSING | EKF_GPS_GLITCH))
-        return ekf and self.fix >= 3 and time.monotonic() - self.fix_at <= FIX_FRESH_S and self.disagree < 2
+        now = time.monotonic()
+        # A position that has stopped coming is not a measurement of where the machine is now: the last one must not
+        # be read as "it stands".
+        fresh = self.pose is None or now - self.pose_at <= POSITION_FRESH_S
+        return ekf and fresh and self.fix >= 3 and now - self.fix_at <= FIX_FRESH_S and self.disagree < 2
 
     @property
     def _inaccurate(self) -> bool:
@@ -384,7 +392,9 @@ class Vehicle:
             self.mode = msg.custom_mode
             driving = self.armed and self.mode == MODE_AUTO
             if not self.paused:
-                self.left_auto = self.left_auto or (self.in_auto and not driving)
+                # It was armed when it was sent off (see `pause`): disarmed now, somebody or something disarmed it,
+                # whether or not it had got as far as AUTO. It is not armed again from here.
+                self.left_auto = self.left_auto or (self.in_auto and not driving) or not self.armed
                 if driving and self.limit:
                     # A mission's speed limit is forgotten each time the vehicle goes back to AUTO after a hold: it
                     # then drives at its default. So the limit is given again, with every heartbeat it drives.
@@ -496,7 +506,11 @@ class Vehicle:
                 self.set_mode(MODE_HOLD)          # out of a mode a person steers in before it is armed
                 return
             elif not self.stopped_hard:
-                self.arm(True)                    # AUTO needs arming; the next poll sets the mode
+                # AUTO needs arming; a later call sets the mode. Asked once a second, not every cycle: an autopilot
+                # that refuses to arm was sent fifty commands a second, and each refusal is a warning to its pilot.
+                if time.monotonic() - self.arm_at >= ARM_RESEND_S:
+                    self.arm_at = time.monotonic()
+                    self.arm(True)
                 return
             self.paused = on
 
@@ -694,6 +708,17 @@ class Vehicle:
                 raise ValueError(f"the vehicle did not accept {name} = {relay} (it reports {now:g})")
             print(f"dirtlathe: vehicle parameter {name}: {have:g} -> {relay} (the engine kill watchdog watches this "
                   "relay)", file=sys.stderr, flush=True)
+
+    def _watched(self) -> None:
+        """With the vehicle's set-up left alone (`--no-vehicle-setup`): check that the autopilot counts this bridge
+        as its ground station. The watchdog script measures the silence of the system MAV_GCS_SYSID names. Set to
+        an operator's laptop (255 is the usual default), a crashed bridge would leave the engine running for as long
+        as the laptop stays connected. Nothing is written. Raises ValueError otherwise."""
+        name, have = self.param(("MAV_GCS_SYSID", "SYSID_MYGCS"))
+        if abs(have - GCS_SYSTEM) > 1e-6:
+            raise ValueError(f"the autopilot's {name} is {have:g}, not {GCS_SYSTEM}: its engine kill watchdog would "
+                             f"watch another ground station and not this bridge. Set {name} to {GCS_SYSTEM}, or run "
+                             "without --no-vehicle-setup")
 
     def relay(self, on: bool, timeout: float = 3.0) -> None:
         """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again each second).

@@ -105,7 +105,8 @@ These figures come from SITL's simulated GPS, not RTK in the field.
 
 **The vehicle protects itself.** Before the first order, `dirtlathe mavlink` sets the vehicle up so that the site's
 limits hold even if dirtlathe or the radio fails. It prints every parameter it changes; the changes are stored on the
-vehicle. `--no-vehicle-setup` leaves the vehicle as it is.
+vehicle. `--no-vehicle-setup` leaves the vehicle as it is (with `--kill-relay` its `MAV_GCS_SYSID` must then already be 254,
+or the bridge will not start).
 
 - **Fences.** The working area is uploaded as an inclusion fence: the convex hull of the boundary, zones and
   stockpiles, grown by 10 m for turning room. Each exclusion zone, grown by its buffer, is uploaded as an

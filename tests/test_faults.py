@@ -615,6 +615,79 @@ def test_a_straight_line_through_an_exclusion_zone():
     assert g.check_path(path, plans_around=True) is None and g.path == []
 
 
+def test_an_autopilot_that_will_not_arm_is_asked_once_a_second(rig):
+    """Sent off on an order, an autopilot that refuses to arm (a pre-arm check fails) is asked again once a second.
+    It used to be asked every cycle, fifty times a second."""
+    r = rig(no_arm=True)
+    r.ctl.ready()
+    r.order(wait=False)
+    assert until(lambda: (400, 1.0, 0.0) in r.rover.commands, timeout=10)
+    n = r.rover.commands.count((400, 1.0, 0.0))
+    time.sleep(2.5)
+    assert 1 <= r.rover.commands.count((400, 1.0, 0.0)) - n <= 4
+
+
+def test_a_vehicle_disarmed_before_it_was_under_way_is_not_armed_again(rig):
+    """The bridge arms the vehicle and asks for AUTO; before it is seen in AUTO somebody disarms it. It is not armed
+    again: it stays stopped until a person's resume, as one that left AUTO by itself. It used to be armed again a
+    second later, because only a vehicle already seen in AUTO counted as having stopped itself."""
+    r = rig(deaf=10_000)                                          # the mode change never arrives: armed, in HOLD
+    r.ctl.ready()
+    r.order(wait=False)
+    assert until(lambda: r.rover.armed, timeout=10)
+    time.sleep(0.5)                                               # AUTO has been asked for by now
+    r.rover.armed = False                                         # somebody at the machine disarms it
+    r.stopped("vehicleStoppedItself")
+    n = r.rover.commands.count((400, 1.0, 0.0))
+    time.sleep(2.5)
+    assert not r.rover.armed and r.rover.commands.count((400, 1.0, 0.0)) == n
+
+
+def test_a_vehicle_that_falls_silent_while_driving_has_its_engine_cut(rig):
+    """Nothing more is heard from the vehicle while it drives (its radio's sending side dies; it still hears). The
+    bridge cannot know whether it stopped, and its own heartbeat keeps the engine's relay on: 3 s after the last
+    heartbeat it gives the hardest stop, which the vehicle still hears. The relay used to stay on for as long as
+    the bridge ran."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    r.rover.beating = r.rover.pos_on = r.rover.gps_on = False
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=8)
+    assert 2.5 < time.time() - t0 < 5.0 and (400, 0.0, 21196.0) in r.rover.commands
+    r.stopped("vehicleLinkLost")
+
+
+def test_a_vehicle_that_falls_silent_while_standing_keeps_its_engine(rig):
+    """The other side: a vehicle that was standing, nothing asked of it, when it fell silent is stopped (it needs a
+    resume once it is heard again), and its engine is left running."""
+    r = rig()
+    r.ctl.ready()
+    assert until(lambda: r.rover.relays == {0: True}, timeout=5)
+    r.rover.beating = r.rover.pos_on = r.rover.gps_on = False
+    r.stopped("vehicleLinkLost", timeout=8)
+    time.sleep(1.5)
+    assert r.rover.relays == {0: True} and (400, 0.0, 21196.0) not in r.rover.commands
+
+
+def test_a_pressed_estop_is_in_force_before_the_engines_relay_goes_on(mqtt_broker, rig):
+    """The site e-stop is pressed (the broker keeps it) and the bridge is started. The relay is never switched on.
+    It used to be switched on by the bridge's first look at its vehicle, and off a moment later when the e-stop
+    was read."""
+    bus = Bus(mqtt_broker, "estop-first").start([])
+    topic = wire.topic("yard", None, "estop")
+    try:
+        assert bus.pub(topic, wire.estop("yard", 1, True, "test", ts=time.time()), qos=1, retain=True, wait=5.0)
+        r = rig()
+        r.stopped("estop", timeout=15)
+        time.sleep(1.0)
+        assert (181, 0.0, 1.0) not in r.rover.commands and r.rover.relays.get(0) is not True
+    finally:
+        bus.clear(topic)
+        time.sleep(0.2)
+        bus.stop()
+
+
 # -- the blade ------------------------------------------------------------------------------------------------------
 def test_a_blade_that_does_not_follow_stops_the_machine(tmp_path):
     """Its actuator is stuck, so the edge stays a foot too low whatever is sent: a fault after five seconds. A
@@ -667,6 +740,60 @@ def test_people_rules_on_a_real_site():
     c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam", 1, "clear", 0, 0))
     assert not c.apply_rules()["stop"] and "resume" not in c.bus.actions()
     assert any("until a person sends `dirtlathe resume`" in line for line in logs)
+
+
+def test_a_people_sensors_late_or_garbled_word_does_not_count_as_hearing_from_it():
+    """On a real site: detections held up on the way and delivered together (a radio link that stalls) say what the
+    sensor saw then. A late "nobody" is not believed and does not make the sensor heard from, so its silence is
+    still noticed; a late "person" is believed. A message that cannot be read is taken as "cannot tell": it used to
+    count as hearing from the sensor, with its last "nobody" left standing."""
+    logs: list[str] = []
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True)
+    topic, now = "dirtlathe/v0/s/detection", time.time()
+    c.handle(topic, wire.detection("s", "cam", 1, "clear", 0, 0, ts=now))
+    assert not c.apply_rules()["stop"]
+    seen = c.sensor_seen["cam"]
+    for k in range(2, 6):                                          # sent 3 s ago and after, arriving only now
+        c.handle(topic, wire.detection("s", "cam", k, "clear", 0, 0, ts=now - 5 + k / 2))
+    assert c.sensor_seen["cam"] == seen                            # not heard from since
+    c.sensor_seen["cam"] -= rc.LIVE_SENSOR_SILENT_S + 0.5
+    assert c.proximity("person", "machine") == 0.0 and c.apply_rules()["stop"]
+    c.handle(topic, wire.detection("s", "cam", 6, "clear", 0, 0, ts=time.time()))      # prompt again
+    assert c.proximity("person", "machine") > 0
+    c.mstate["dz1"]["x"], c.mstate["dz1"]["y"] = 10.0, 10.0
+    c.handle(topic, wire.detection("s", "cam", 7, "person", 10, 10, ts=time.time() - 30))   # late, but a person
+    assert c.proximity("person", "machine") == 0.0
+    c.handle(topic, wire.detection("s", "cam", 8, "clear", 0, 0, ts=time.time()))
+    assert c.proximity("person", "machine") > 0
+    good = wire.detection("s", "cam", 9, "person", 10, 10, ts=time.time())
+    for bad in ({**good, "kind": "nobody"}, {**good, "x": "here"}, {k: v for k, v in good.items() if k != "y"},
+                {**good, "x": float("nan")}):
+        seen = c.sensor_seen["cam"]
+        c.mstate["dz1"]["x"], c.mstate["dz1"]["y"] = 500.0, 500.0  # far from (10, 10): only "everywhere" reaches it
+        c.handle(topic, bad)
+        assert c.proximity("person", "machine") == 0.0 and c.sensor_seen["cam"] == seen, bad
+        c.handle(topic, wire.detection("s", "cam", 10, "clear", 0, 0, ts=time.time()))
+        assert c.proximity("person", "machine") > 0
+    assert sum("cannot be read" in line for line in logs) == 4
+
+
+def test_a_people_sensor_that_never_starts_is_missed_when_it_is_expected():
+    """Two sensors watch the site and one never starts. Named with `--expect-sensor`, it counts as seeing a person
+    everywhere until it reports; unnamed, only the one that reports is watched, as before."""
+    logs: list[str] = []
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True,
+                      expect_sensors=("sense", "gate"))
+    topic = "dirtlathe/v0/s/detection"
+    c.handle(topic, wire.detection("s", "sense", 1, "clear", 0, 0))
+    assert c.proximity("person", "machine") == 0.0 and c.apply_rules()["stop"]
+    assert sum("gate: expected and not reporting" in line for line in logs) == 1
+    c.proximity("person", "machine")
+    assert sum("expected and not reporting" in line for line in logs) == 1          # said once
+    c.handle(topic, wire.detection("s", "gate", 1, "clear", 0, 0))
+    assert c.proximity("person", "machine") > 0 and not c.apply_rules()["stop"]
+    plain = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=lambda x: None, live=True)
+    plain.handle(topic, wire.detection("s", "sense", 1, "clear", 0, 0))
+    assert plain.proximity("person", "machine") > 0
 
 
 # -- the commands and the broker link ----------------------------------------------------------------------------------
