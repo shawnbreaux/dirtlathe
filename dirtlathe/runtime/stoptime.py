@@ -47,7 +47,10 @@ FIX_NAMES = {0: "no-gps", 1: "no-fix", 2: "2d", 3: "3d", 4: "dgps", 5: "rtk-floa
 
 LISTENER_SYSTEM = 200                   # the MAVLink system this speaks as: not the bridge's 254, nor a laptop's 255
 LIMIT_S = 2.0                           # the checklist's limit from the stop to standing still
-REST_M = 0.03                           # this close to where it ended up, it has arrived (RTK noise is 1 to 2 cm)
+# This close to where it ended up, it has arrived. A stop dies away slowly, some 0.1 m/s with 3 cm to go, so a position
+# a centimetre or two out is a tenth or two of a second. At 3 cm that made the time up to 0.18 s too short against
+# ArduPilot's simulator; for a safety limit it has to err on the long side.
+REST_M = 0.02
 MOVED_M = 0.3                           # after it stood, this far from there is setting off again
 GAP_S = 1.0                             # no position for this long: the machine was not seen (the bridge's own limit)
 SETTLED_S = 1.0                         # standing for this long ends the measurement
