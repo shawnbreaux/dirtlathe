@@ -71,6 +71,18 @@ def speeds(track: Sequence[Sample]) -> list[tuple[float, float]]:
     return out
 
 
+def _pairs(track: Sequence[Sample], apart_s: float) -> list[tuple[Sample, Sample]]:
+    """Each position with the newest one at least `apart_s` older."""
+    out: list[tuple[Sample, Sample]] = []
+    k = 0
+    for p in track:
+        while k + 1 < len(track) and p[0] - track[k + 1][0] >= apart_s - 1e-6:
+            k += 1
+        if p[0] - track[k][0] >= apart_s - 1e-6:
+            out.append((track[k], p))
+    return out
+
+
 def standing(track: Sequence[Sample]) -> dict:
     """How much the position of a machine that stands still wanders, and whether the bridge would take that for a
     machine that has not stopped.
@@ -147,11 +159,14 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
         moving = [i for i, p in enumerate(after) if math.hypot(p[1] - x, p[2] - y) > REST_M]
         rest = after[min(moving[-1] + 1, len(after) - 1)] if moving else after[0]
         v = speeds(after)
-        # At rest from the later of two moments: when it had come to where it ended up, and when the bridge's guard
-        # would call it standing. The first alone says so while the last few centimetres are still being driven; the
-        # second looks back over half a second, so the time given is a little too long and not too short.
+        # At rest from the later of two moments: when it had come to where it ended up, which alone comes while the last
+        # few centimetres are still being driven, and when it last moved at the guard's limit or faster over 0.2 s. The
+        # guard's own speed looks back over 0.6 s and shows the braking for up to that long after it is over, so it
+        # only says how far to look: a machine it calls standing is not set moving again by the noise in one position.
         slow = next((t for t, s in reversed(v) if s >= STILL_M_S), rest[0])
-        at_rest = max(rest[0], next((t for t, _ in v if t > slow), slow))
+        moved = (b[0] for a, b in _pairs(after, 0.2)
+                 if b[0] <= slow and math.hypot(b[1] - a[1], b[2] - a[2]) >= STILL_M_S * (b[0] - a[0]))
+        at_rest = max([rest[0], *moved])
         if not seen_well(track, changes, t0, t1):
             out["why"] = "its position was lost or not trusted meanwhile: measure by hand"
         elif not v or v[-1][1] >= STILL_M_S:
