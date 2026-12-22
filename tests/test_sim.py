@@ -11,7 +11,7 @@ from conftest import EXAMPLE, EXAMPLES
 from dirtlathe.checker import check, has_errors
 from dirtlathe.evaluate import evaluate
 from dirtlathe.parser import parse
-from dirtlathe.sim import Beliefs, Events, Sim, Soil, _overlap
+from dirtlathe.sim import Beliefs, Events, Sim, Soil, _overlap, _room
 
 
 def quiet(model, **kw):
@@ -312,3 +312,73 @@ def test_a_comparison_with_an_infinity_is_as_it_should_be(example_src):
     assert not has_errors(diags), diags
     assert evaluate(rule.rules["r"]["when"], s, unknown=True) is True
     assert evaluate(rule.rules["r"]["when"], s) is False
+
+
+def two_exclusions(src: str, gap: float) -> str:
+    """The example with two exclusions in its fill zone, `gap` feet apart."""
+    zones = [f"zone w{x} {{ role exclusion; area rect ({x:g}, 40) ({x + 15:g}, 60) }}\n" for x in (110, 125 + gap)]
+    return src.replace("stockpile sp1", "".join(zones) + "stockpile sp1", 1)
+
+
+@pytest.mark.parametrize("gap", [4, 6])
+def test_a_gap_too_narrow_for_the_tool_is_left_to_a_person(example_src, gap):
+    """Fill was placed between two exclusions where the 7 ft roller has no room. It stayed loose, the zone never came to
+    95 %, and the job ran until its time was up. Now no machine works there, and a person is told where it is: ground
+    that was not rolled must not pass for ground that was."""
+    model, diags = check(parse(two_exclusions(example_src, gap)))
+    assert not has_errors(diags)
+    said: list[str] = []
+    s = Sim(model, base_dir=EXAMPLES, log=said.append, events=Events.none())
+    r = s.run()
+    assert r["finished"] and not (s.loose[~s.excl] > 1e-9).any()
+    found = next(p for p in r["by_hand"] if p["zone"] == "C")
+    assert (found["from"], found["to"], found["area"]) == ([125.0, 40.0], [125.0 + gap, 60.0], gap * 20.0)
+    assert found["task"] == "compact_C" and found["tool"] == 7.0
+    assert any("BY HAND" in line and "zone C" in line and f"{gap * 20} ft2" in line for line in said)
+    between = np.zeros_like(s.excl)
+    between[40:60, 125:125 + gap] = True
+    assert between.sum() == gap * 20 and not s.excl[between].any()
+    np.testing.assert_array_equal(s.z[between], s.z_start[between])              # nothing was put there or taken away
+
+
+def test_a_gap_wide_enough_for_the_tool_is_worked(example_src):
+    """Nine feet between the exclusions: the 7 ft roller goes in, the 10 ft dozer that finishes the pad does not. A site
+    without an exclusion has nothing to do by hand."""
+    model, _ = check(parse(two_exclusions(example_src, 9)))
+    s = quiet(model, events=Events.none())
+    r = s.run()
+    assert r["finished"] and {p["zone"] for p in r["by_hand"]} == {"pad"}
+    assert (s.z[45:55, 126:133] != s.z_start[45:55, 126:133]).any()              # filled and rolled
+    assert quiet(check(parse(example_src))[0]).by_hand == []
+
+
+def test_room_for_a_tool_is_what_a_square_can_cover():
+    """`_room` against the plain way of finding it: put the square everywhere and mark what it covers."""
+    rng = np.random.default_rng(1)
+    for _ in range(200):
+        shut = rng.random((rng.integers(1, 18), rng.integers(1, 18))) < rng.choice([0, 0.02, 0.1])
+        wide = int(rng.integers(1, 8))
+        h, w = min(wide, shut.shape[0]), min(wide, shut.shape[1])
+        want = np.zeros_like(shut)
+        for j in range(shut.shape[0] - h + 1):
+            for i in range(shut.shape[1] - w + 1):
+                if not shut[j:j + h, i:i + w].any():
+                    want[j:j + h, i:i + w] = True
+        np.testing.assert_array_equal(_room(shut, wide), want)
+
+
+def test_a_finish_zone_wholly_inside_an_exclusion_still_has_a_report(example_src):
+    """Nothing in it may be worked, so the report says how the ground there is and does not fail for want of cells."""
+    src = example_src.replace(
+        "stockpile sp1", "zone keep { role exclusion; area rect (0, 0) (160, 100) }\nstockpile sp1", 1)
+    s = quiet(check(parse(src))[0], max_minutes=30)
+    r = s.run()
+    assert r["zone"] == "pad" and r["true_ground"]["within_tolerance_pct"] < 50
+    np.testing.assert_array_equal(s.z, s.z_start)
+
+
+def test_a_condition_is_not_a_number(example_src):
+    """`(0 / 0 > 1) + 1` passed the checker and ended the run with a TypeError."""
+    for text in ("(0 / 0 > 1) + 1", "1 - done(strip_A)", "2 * (elapsed() > 1 min) > 1", "(elapsed() > 1 min) / 2 > 0"):
+        _, diags = check(parse(example_src + f"\nrule r {{ when {text}; do stop all }}\n"))
+        assert any("not on a true/false condition" in d.msg for d in diags if has_errors([d])), text

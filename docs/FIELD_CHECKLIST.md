@@ -13,6 +13,8 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] The ArduPilot simulator tests pass with this version: `pytest -k sitl` (how: `tests/test_sitl_faults.py`)
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
 - [ ] Boundary and exclusion zones drawn on the map match the real field
+- [ ] Every `BY HAND` patch the program names (`dirtlathe simulate site.dirt` prints them first) has somebody to cut,
+      fill and compact it: no machine will
 - [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card, copied again after **every** update of
       dirtlathe (the bridge refuses an older one), autopilot restarted
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)

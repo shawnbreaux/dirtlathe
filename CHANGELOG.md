@@ -62,6 +62,14 @@ Findings of an outside review of the rest of the program (22 December), each wit
   Two conditions compared with `==` no longer end the controller when one of them cannot be told.
 - A hole in a survey no longer makes the learned swell or compaction, and every plan after it, not-a-number.
 - A controller that cannot start closes its broker connection and its record file.
+- **Ground beside an exclusion that the tool has no room for is left to a person, and said.** Fill was placed in a gap
+  between two exclusions where the roller does not fit: it stayed loose and the job never ended. No machine works there
+  now and no condition counts it. The run names each such patch at its start (`BY HAND: ...`), and `by_hand` in the
+  report and the status message lists them: **cut, fill and compact them by hand.** Tasks that run `along` a line are not
+  looked at.
+- A true/false condition in a sum or a product (`(0 / 0 > 1) + 1`) is refused by `dirtlathe check`; it passed, and could
+  end the run.
+- A people report that cannot be read means "near" also before any machine has said where it is.
 
 Simulator
 - **A second site built from the same loaded program runs.** `Sim(model)` adds tasks to the model (strips, a
