@@ -98,14 +98,22 @@ def drive(model: Model, machine: str, broker: str, to: tuple[float, float], spee
         st = wait(lambda st: st["safetyState"] == "stopped" and not st["driving"], "is its bridge running?")
         if st is None:
             return False
-        far = math.hypot(to[0] - st["pose"]["x"], to[1] - st["pose"]["y"]) * unit
-        if far > FARTHEST_M:
-            raise ValueError(f"that is {far:.0f} m away; {FARTHEST_M:g} m at most")
-        say(f"{far:.1f} m to ({to[0]:g}, {to[1]:g}) at {limit:.2f} m/s ({limit / 0.44704:.1f} mph). When everybody is "
-            "clear: `dirtlathe resume`. IT THEN DRIVES AT ONCE")
+
+        def distance(st: dict) -> float:
+            """How far it is from where a state puts the machine, metres; too far is an error."""
+            far = math.hypot(to[0] - st["pose"]["x"], to[1] - st["pose"]["y"]) * unit
+            if far > FARTHEST_M:
+                raise ValueError(f"that is {far:.0f} m away; {FARTHEST_M:g} m at most")
+            return far
+        # A bridge that has no position yet says so, and gives (0, 0) meanwhile, which is not where the machine is.
+        lost = any(e.get("code") == "vehicleNoPose" for e in st["errors"])
+        far = "its position is not known yet; the line is" if lost else f"{distance(st):.1f} m"
+        say(f"{far} to ({to[0]:g}, {to[1]:g}) at {limit:.2f} m/s ({limit / 0.44704:.1f} mph). When everybody is clear: "
+            "`dirtlathe resume`. IT THEN DRIVES AT ONCE")
         ready = wait(lambda st: st["safetyState"] == "ok", "waiting for a resume")
         if ready is None:
             return False
+        distance(ready)                                  # it is "ok", so this position is a real one
         a, b = [ready["pose"]["x"], ready["pose"]["y"]], [float(to[0]), float(to[1])]
         oid = f"drive-{int(time.time())}"
         window = [[min(a[0], b[0]) - 1, min(a[1], b[1]) - 1], [max(a[0], b[0]) + 1, min(a[1], b[1]) - 1],
