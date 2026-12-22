@@ -307,3 +307,8 @@ def test_a_comparison_with_an_infinity_is_as_it_should_be(example_src):
         rule, diags = check(parse(example_src + f"\nrule r {{ when {text}; do stop all }}\n"))
         assert not has_errors(diags), diags
         assert evaluate(rule.rules["r"]["when"], s) is want, text
+    # Two conditions compared, one of which cannot be told: that ended the controller with a TypeError.
+    rule, diags = check(parse(example_src + "\nrule r { when (0 / 0 > 1) == done(strip_A); do stop all }\n"))
+    assert not has_errors(diags), diags
+    assert evaluate(rule.rules["r"]["when"], s, unknown=True) is True
+    assert evaluate(rule.rules["r"]["when"], s) is False

@@ -38,6 +38,7 @@ Findings of an outside review of the rest of the program (22 December), each wit
 - **A "person" from a people sensor counts also when the message's time cannot be read**: a person everywhere, as with any
   other message that cannot be read. It was dropped, and the sensor's last "nobody" was still believed.
 - **A comparison with an infinity (a reading divided by zero) is right**: `inf > 50` was false and `inf <= 50` true.
+  Two conditions compared with `==` no longer end the controller when one of them cannot be told.
 - A hole in a survey no longer makes the learned swell or compaction, and every plan after it, not-a-number.
 - A controller that cannot start closes its broker connection and its record file.
 

@@ -197,8 +197,9 @@ def _value(node, ctx: Context):
         b = scalar(_value(node.right, ctx))
         if node.op in ("+", "-", "*", "/"):
             return {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: divide(a, b)}[node.op]()
-        if a != a or b != b:
-            return None                         # not-a-number is neither less, nor more, nor equal: it cannot be told
+        if a is None or b is None or a != a or b != b:
+            return None                         # not-a-number is neither less, nor more, nor equal: it cannot be told;
+            #                                     nor can `(0 / 0 > 1) == done(a)`, where one side is such a condition
         if a == b and node.op in ("==", "!="):
             return node.op == "=="              # also for two equal infinities, whose difference is not a number
         # unit conversion leaves rounding noise (95 % -> 0.9500000000000001); compare with a tiny epsilon. An infinity
