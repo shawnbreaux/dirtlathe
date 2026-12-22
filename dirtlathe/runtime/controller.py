@@ -543,8 +543,8 @@ class Controller(Sim):
             self.log(f"people sensor {sensor}: silent for {self.sensor_silent_s:.0f} s, treated as seeing a person "
                      "everywhere")
         self.silent |= silent
-        if silent:
-            return 0.0
+        if silent or any(r == math.inf for _, _, r in self.people.values()):
+            return 0.0                               # a person who may be anywhere is near, wherever the machines are
         d = [max(0.0, math.hypot(px - s["x"], py - s["y"]) - r) for px, py, r in self.people.values()
              for s in self.mstate.values() if s["x"] is not None]
         return min(d) * self.u if d else math.inf
@@ -619,7 +619,7 @@ class Controller(Sim):
             "measured": self._measured(),
             "stopped": [{"cause": s.cause, "label": s.label, "note": s.note, "since": s.start}
                         for s in self.open_stop.values()],
-            "finds": self.finds[-40:],
+            "finds": self.finds[-40:], "by_hand": self.by_hand,
             "done": all(v is not None for v in self.done_at.values()),
         }
 

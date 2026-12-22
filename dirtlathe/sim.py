@@ -230,6 +230,7 @@ class Sim(Context):
         self.loose_rolled_pred, self.dep_pred = zeros(), zeros()
         self.excl = np.zeros_like(self.z, bool)              # `mask` leaves these cells out of the zones to be worked
         self.excl = self._exclusion()
+        self.no_room: dict[str, Mask] = {}           # per zone, the cells its tools have no room for (see `_by_hand`)
         # Fill the design needs and the program does not ask for becomes a task of its own (see fill.py); so do
         # stripping the topsoil and placing each layer of stone (see stages.py). Earthwork aims at the subgrade.
         sub = stages.subgrade(model, self.design, self.masks, self.unit)
@@ -260,6 +261,7 @@ class Sim(Context):
         self.probe_count = self.order_seq = 0
         self.order_tag = ""                          # set by a live controller: makes its order ids its own
         self.design = self.target()                  # the surface the work aims at now (see stages.py)
+        self.by_hand = self._by_hand()               # the ground that no machine has room to work
 
     # -- setup -----------------------------------------------------------
     def _exclusion(self) -> Mask:
@@ -297,11 +299,55 @@ class Sim(Context):
         """The cells of a zone right now. A zone defined by `area where ...` changes as the ground does.
 
         A zone to be worked is without the cells of an exclusion inside it, as in the surfaces `dirtlathe target`
-        makes: nothing may touch those, so a condition on the zone that counted them could stay false for ever."""
+        makes: nothing may touch those, so a condition on the zone that counted them could stay false for ever. Nor
+        has it the ground beside an exclusion that its tools have no room for: that is left as it is, nothing is
+        placed there, and a person is told of it (`_by_hand`)."""
         mk = self.grid.zone_mask(zone, self.checked_surface(), self.design)
         if zone in self.m.zones and self.m.zones[zone].get("role") != "exclusion":
-            return mk & ~self.excl
+            mk = mk & ~self.excl
+            if zone in self.no_room:
+                mk &= ~self.no_room[zone]
         return mk
+
+    def _by_hand(self) -> list[dict[str, Any]]:
+        """Find the ground that no machine can work, because an exclusion leaves less room there than the tool is wide,
+        and say so: per patch its zone, the box that bounds it (site coordinates), its area and the tool that is too
+        wide.
+
+        Fill used to be placed in such a gap, where no roller could follow. The zone never reached its compaction and
+        the job never ended; and loose fill that is merely left out of the count would pass for compacted ground. So a
+        zone is without these cells from the start (`mask`): no machine cuts, fills or rolls them, no condition counts
+        them, and the log and the report name them as work for a person. A task that runs `along` a line is not looked
+        at: its lanes follow the line, not the grid.
+        """
+        if not self.excl.any():
+            return []
+        wide: dict[str, tuple[float, str]] = {}          # per zone the widest tool that has to pass over all of it
+        for name, t in self.m.tasks.items():
+            if t["op"] not in ("cut", "trench", "compact", "finish") or not t.get("zone") or t.get("along"):
+                continue
+            # Of the machines that may do the task the narrowest gets furthest.
+            fit = [m.width for m in self.machines.values() if self.fits(m, name)]
+            if fit:
+                wide[t["zone"]] = max(wide.get(t["zone"], (0.0, "")), (min(fit), name))
+        out: list[dict[str, Any]] = []
+        for zone, (width, name) in wide.items():
+            tight = ~self.excl & ~_room(self.excl, max(1, round(width / self.cell)))
+            fixed = self.masks.get(zone)
+            left = tight if fixed is None else tight & fixed     # an `area where ...` may come to any of them
+            if not left.any():
+                continue
+            self.no_room[zone] = tight
+            for w, cells in _patches(left):
+                box = [[round(float(v), 2) for v in p] for p in (self._window_poly(w)[0], self._window_poly(w)[2])]
+                area = round(cells * self.area, 1)
+                out.append({"zone": zone, "from": box[0], "to": box[1], "area": area, "task": name,
+                            "tool": round(width, 2)})
+                self.log(f"BY HAND: {area:g} {self.unit}2 of zone {zone} between ({box[0][0]:g}, {box[0][1]:g}) and "
+                         f"({box[1][0]:g}, {box[1][1]:g}): an exclusion leaves less room than {name} needs "
+                         f"({width:g} {self.unit}). It is left out of the zone and not counted: "
+                         "cut, fill and compact it by hand")
+        return out
 
     # -- surfaces --------------------------------------------------------
     def plan_view(self) -> Grid:
@@ -333,11 +379,13 @@ class Sim(Context):
         """Whether a strip or pipe task's cells are at its target (see stages.py): a cut or trench when 95 % of
         them are no more than 1.5 x the tolerance above it, a placing task when 95 % are no more than that under it.
         The tolerance is the zone's, or 0.1 ft for a pipe's trench. Cells the survey has no height for (a hole in a
-        scan) or that lie in an exclusion are left out; a task none of whose cells were measured is not reached."""
+        scan), or that lie in an exclusion or in a gap too narrow for the tool, are left out; a task none of whose cells
+        were measured is not reached."""
         cells, height = self.own_cells[task]
         t = self.m.tasks[task]
         tol = 1.5 * (self.tolerance(t["zone"]) if t.get("zone") else 0.1 * FT)
-        r = (self.checked_surface() - height)[cells & ~self.excl] * self.u
+        shut = self.no_room.get(t.get("zone") or "", self.excl) | self.excl
+        r = (self.checked_surface() - height)[cells & ~shut] * self.u
         if r.size == 0:                      # the task has no cells of its own: nothing to wait for
             return True
         r = r[np.isfinite(r)]
@@ -1232,6 +1280,7 @@ class Sim(Context):
                                    "true_swell": self.soil.swell, "true_keep": self.soil.keep},
             "rule_events": [{"min": round(t, 3), "rule": n, "active": on} for t, n, on in self.rule_log],
             "zone": zone, "tolerance": tol, "units": self.unit,
+            "by_hand": self.by_hand,                 # ground no machine had room to work, and which nothing here counts
             "true_ground": stats(true_r),
             "as_seen_by_program": stats(seen_r),
             "ledger_error": self.ledger_error(),
@@ -1256,6 +1305,41 @@ class Sim(Context):
             fig.savefig(path, dpi=120)
         finally:
             plt.close(fig)
+
+
+def _room(shut: Mask, wide: int) -> Mask:
+    """The cells that a square of `wide` x `wide` cells can cover while it is clear of `shut` and inside the grid. (On a
+    grid smaller than that, a square as large as the grid allows.)"""
+    ny, nx = shut.shape
+    h, w = min(wide, ny), min(wide, nx)
+    # How many shut cells lie in the square at each place it can stand, from running totals.
+    total = np.zeros((ny + 1, nx + 1), np.int64)
+    total[1:, 1:] = shut.cumsum(0).cumsum(1)
+    free = (total[h:, w:] - total[:-h, w:] - total[h:, :-w] + total[:-h, :-w]) == 0
+    # And a cell can be covered if a free place lies within reach below and to the left of it.
+    total = np.zeros((ny + h, nx + w), np.int64)
+    total[h:h + free.shape[0], w:w + free.shape[1]] = free
+    total = total.cumsum(0).cumsum(1)
+    # Past the last place the totals stay level: fill them on to the edge of the grid (the cumulative sums did).
+    return (total[h:, w:] - total[:-h, w:] - total[h:, :-w] + total[:-h, :-w])[:ny, :nx] > 0
+
+
+def _patches(mk: Mask) -> list[tuple[Window, int]]:
+    """The separate patches of a mask, cells touching at a side: for each the block that bounds it, and its cells."""
+    left, out = mk.copy(), []
+    while left.any():
+        j, i = divmod(int(np.argmax(left)), mk.shape[1])                 # the first cell not yet in a patch
+        todo, left[j, i] = [(j, i)], False
+        r0, r1, c0, c1, n = j, j, i, i, 0
+        while todo:
+            j, i = todo.pop()
+            r0, r1, c0, c1, n = min(r0, j), max(r1, j), min(c0, i), max(c1, i), n + 1
+            for a, b in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)):
+                if 0 <= a < mk.shape[0] and 0 <= b < mk.shape[1] and left[a, b]:
+                    left[a, b] = False
+                    todo.append((a, b))
+        out.append(((slice(r0, r1 + 1), slice(c0, c1 + 1)), n))
+    return out
 
 
 def _clear(s0: float, s1: float, shut: Grid, pad: float) -> tuple[float, float] | None:

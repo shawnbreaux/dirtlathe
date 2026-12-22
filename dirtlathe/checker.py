@@ -364,6 +364,10 @@ class Checker:
                 if lt != rt:
                     self.error(f"cannot compare a {lt} with a {rt}", node.pos)
                 return "bool"
+            if "bool" in (lt, rt):
+                # A condition that cannot be told (0 / 0 > 1) is no 0 or 1: adding to it ended the run with a TypeError.
+                self.error(f"'{node.op}' works on numbers and quantities, not on a true/false condition", node.pos)
+                return None
             if node.op in ("+", "-"):
                 if lt != rt and "number" not in (lt, rt):
                     self.error(f"cannot add a {lt} and a {rt}", node.pos)

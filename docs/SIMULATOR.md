@@ -60,6 +60,10 @@ applied when it lands (`busy_until`). Consequences:
 * The planner plans against `plan_view = pred + plan_dz − (p_loose + plan_dloose)(1 − est_keep)`,
   so concurrent machines do not plan the same fill twice.
 * Work windows of in-flight passes are reserved; two passes never overlap (tested).
+* Ground beside an exclusion where a square as wide as the zone's widest needed tool (of the machines that may do a
+  task, the narrowest) does not fit is not worked, not filled and not counted. It is listed as `by_hand` in the
+  report, and logged at the start (tested). Tasks that run `along` a line are not looked at: beside an exclusion in
+  the way of a lane, up to a lane's width can stay unworked, and is still counted.
 
 A cut or finish task with `along [...]` is planned in lanes in place of windows: the line, or the line moved a
 whole number of tool widths to one side, one push long, stepped half a push. The lane chosen is the one with the

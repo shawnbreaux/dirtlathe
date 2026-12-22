@@ -223,3 +223,37 @@ def test_a_controller_that_cannot_start_leaves_nothing_open(monkeypatch, tmp_pat
     with pytest.raises(SystemExit):                                 # the simulated site is not running
         rc.run_controller(load(EXAMPLE), EXAMPLES, "x")
     assert len(stopped) == 3
+
+
+class Quiet:
+    """A bus that sends nothing."""
+    def pub(self, *a, **k):
+        """Nobody listens."""
+
+
+def test_a_person_who_may_be_anywhere_is_near_before_any_machine_is_heard():
+    """A people report that cannot be read means a person everywhere. Until the first machine had said where it is that
+    came out as "nobody near". No machine is given work before that, so it did no harm."""
+    from dirtlathe.runtime import controller as rc
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Quiet(), rc.Clock(), log=lambda s: None, live=True)
+    topic = "dirtlathe/v0/s/detection"
+    c.handle(topic, wire.detection("s", "cam", 1, "clear", 0, 0, ts=time.time()))
+    assert c.proximity("person", "machine") > 1e9
+    c.handle(topic, {**wire.detection("s", "cam", 2, "person", 10, 10, ts=time.time()), "timestamp": "yesterday"})
+    assert c.proximity("person", "machine") == 0.0
+
+
+def test_the_measured_score_leaves_out_what_no_machine_may_work():
+    """The status message's share of each finish zone within tolerance: without the cells of an exclusion, and without
+    the zone itself if it has no others."""
+    from dirtlathe.runtime import controller as rc
+    with open(EXAMPLE, encoding="utf-8") as f:
+        src = f.read()
+    for area, want in (("(0, 0) (80, 100)", {"pad": 100.0}), ("(0, 0) (160, 100)", {})):
+        model, diags = check(parse(src.replace(
+            "stockpile sp1", f"zone keep {{ role exclusion; area rect {area} }}\nstockpile sp1", 1)))
+        assert not has_errors(diags)
+        c = rc.Controller(model, EXAMPLES, Quiet(), rc.Clock(), log=lambda s: None)
+        c.has_survey = True
+        c.meas = c.design + 5.0 * c.excl                             # on grade, but for the ground nobody may touch
+        assert c.status()["measured"] == want
