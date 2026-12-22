@@ -59,7 +59,7 @@ from ..geo import Frame
 from ..units import Quantity
 from .blade import Blade
 from .bridge import run_bridge
-from .guard import site_limits
+from .guard import EMERGENCY_STOPPED, site_limits
 
 # Numbers from the MAVLink common message set and ArduPilot Rover: GPS_FIX_TYPE names, command ids, the coordinate
 # frame for waypoints, Rover's mode numbers, and the magic value that forces a disarm.
@@ -252,6 +252,7 @@ class Vehicle:
         self.kill_relay = kill_relay
         self.relay_wanted = False               # the kill relay is to be switched on at the next poll
         self.relay_unconfirmed = False          # an e-stop's relay-off not yet acknowledged by the vehicle
+        self.relay_on = False                   # the relay has been told to go on, and not off since
         self.ons = 0                            # relay-on commands not yet answered: their answers come first
         self.relay_answer: tuple[bool, int] | None = None     # the latest answer: (to an "on", MAV_RESULT)
         self.dog: float | None = None           # what the autopilot's watchdog script last said (WATCHDOG_ALIVE)
@@ -351,6 +352,12 @@ class Vehicle:
         return self.armed and self.mode in PILOT_MODES
 
     @property
+    def can_drive(self) -> bool:
+        """Can the machine drive: is it armed, or may its engine be running? Disarmed, the autopilot moves no lever; but
+        a lever that is jammed moves the machine for as long as the engine runs, and the kill relay lets it run."""
+        return self.armed or self.relay_on
+
+    @property
     def watchdog_lost(self) -> bool:
         """With a kill relay: has the watchdog script not said for 3 s that it watches the relay, or said otherwise?"""
         return self.kill_relay is not None and time.monotonic() - self.dog_at > WATCHDOG_SILENT_S
@@ -365,7 +372,8 @@ class Vehicle:
         `vehiclePositionDisagrees` when the receiver and the autopilot put it in different places;
         `vehicleStoppedItself` when it left our mission without being told to (its own failsafe, or someone on the
         transmitter: either way it is not to be sent off again); `stopUnconfirmed` when an e-stop has not been
-        confirmed: use the button on the machine. Else None.
+        confirmed: use the button on the machine; `vehicleEmergencyStopped` after an e-stop, for as long as this bridge
+        runs: it arms the vehicle no more. Else None.
         """
         now = time.monotonic()                  # read once: every age below is measured from the same moment
         if now - self.last_hb >= VEHICLE_LINK_TIMEOUT_S:
@@ -382,6 +390,8 @@ class Vehicle:
             return "vehiclePositionUncertain"
         if self.breached:
             return "vehicleFenceBreach"
+        if self.stopped_hard:
+            return EMERGENCY_STOPPED
         if self.disagree >= 2:
             return "vehiclePositionDisagrees"
         return "vehicleStoppedItself" if self.left_auto else None
@@ -522,6 +532,7 @@ class Vehicle:
         10 s). If it refuses or does not answer, the last mission is still on board: nothing of it may
         count toward this order, and the vehicle must not be put in AUTO to run it again."""
         self.n_wp, self.reached, self.paused, self.failed = 0, -1, True, None
+        self.in_auto = False                    # not seen driving this one yet: a late heartbeat may tell of the last
         self.limit = max_speed_ms
         if not self.person_driving:             # never take the machine from someone driving it
             self.set_mode(MODE_HOLD)
@@ -583,7 +594,7 @@ class Vehicle:
         """
         self.stopped_hard = self.disarming = True
         self.estop_at = time.monotonic()
-        self.relay_wanted = False
+        self.relay_wanted = self.relay_on = False
         self.relay_unconfirmed = self.kill_relay is not None
         self._hard_stop()
 
@@ -834,6 +845,7 @@ class Vehicle:
             if time.monotonic() - sent >= 1.0:
                 sent = time.monotonic()
                 self.ons += on
+                self.relay_on = on
                 self.command(CMD_SET_RELAY, self.kill_relay, 1 if on else 0)
             msg = m.recv_match(blocking=True, timeout=0.1)
             self.relay_answer = None
@@ -882,12 +894,13 @@ def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, mi
 
 
 def blade_zero(url: str, frame: Frame, servo: int, down_pwm: int, elevation: float, seconds: float = 3.0,
-               gps2: bool = False, min_fix: int = 0) -> dict:
+               gps2: bool = False, min_fix: int = 6) -> dict:
     """Measure a blade's `height` for `--blade-height`: lower the blade onto a mark of known `elevation` (site
     units), read the vehicle's altitude for a few seconds, and return how far it is above the cutting edge.
 
     Returns {"blade_height", "altitude", "spread", "samples"}; `spread` is the highest reading minus the lowest,
-    which says how steady the height is. `gps2` reads the second GPS, as `--blade-gps2` does.
+    which says how steady the height is. `gps2` reads the second GPS, as `--blade-gps2` does. A height counts only on
+    a fix of `min_fix` or better, as when grading: without RTK it can be metres off, and as steady as a good one.
     """
     v = Vehicle(url, frame, min_fix=min_fix, blade_servo=servo, blade_gps2=gps2)
     try:
@@ -896,14 +909,15 @@ def blade_zero(url: str, frame: Frame, servo: int, down_pwm: int, elevation: flo
         end, seen = time.monotonic() + seconds, 0.0
         while time.monotonic() < end:
             v.poll()
-            if v.height is not None and v.height_at != seen:        # a new reading
+            if v.height is not None and v.height_at != seen and (gps2 or v.fix_ok):    # a new reading, on a good fix
                 seen = v.height_at
                 got.append(v.height)
             time.sleep(0.05)
     finally:
         v.close()
     if not got:
-        raise ValueError("the vehicle reported no position: wait for its position estimate and try again")
+        raise ValueError(f"the vehicle reported no height on a fix good enough (--min-fix {min_fix}, "
+                         f"{FIX_NAMES.get(min_fix, min_fix)}): wait for it and try again")
     mean = sum(got) / len(got)
     return {"blade_height": round(mean - elevation, 4), "altitude": round(mean, 4),
             "spread": round(max(got) - min(got), 4), "samples": len(got)}

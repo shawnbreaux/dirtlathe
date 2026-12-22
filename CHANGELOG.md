@@ -14,6 +14,21 @@ before 1.0 any minor release may change the language.
 - **An error in `kill_watchdog.lua` cannot end it**, not even when the message about the error fails too, and it looks again
   after 0.1 s and not after 1 s.
 
+Findings of an outside audit (22 December), each with a test that fails on the code as it was. None has run on a machine:
+- **A machine that drives off by itself is judged also when the autopilot is disarmed and the engine may be running, and
+  when its fix is below RTK.** Neither was looked at: a jammed lever drove it as far as it liked. Stop the bridge before
+  the machine is pushed or towed.
+- **Only the autopilot is listened to**, not a gimbal or second computer with the same system id: their heartbeats ended
+  an e-stop's repeated disarm and hid an autopilot that had fallen silent.
+- **An e-stop or stop that is no JSON object is a stop**, as the documents said. It was dropped.
+- **After an e-stop the machine says so (`vehicleEmergencyStopped`) until its bridge is started again.** Released and
+  resumed, it said `ok`, and its blade was free to move.
+- **The engine is no longer cut for one position 0.6 m off, nor for a machine that is at rest 1.2 to 1.5 s after the
+  stop.** One that never stops is found out as soon as before.
+- An OPERA carrier stopped while it dumps no longer drives on; a VDA 5050 robot is paused before it is given an order,
+  not after; an order taken before the first state message starts from where the machine is; a late heartbeat about the
+  last order no longer stops the next; `--blade-zero` wants the fix that `--min-fix` asks for (6, RTK fixed).
+
 For the first field test. **None of it has run on a machine.**
 - **`docs/FIELD_SETUP.md`: from parts to the first bench run**, with `examples/field/loader.param` (the autopilot's
   settings for a two-lever machine on a Matek H743) and `examples/field/first_drive.dirt` (a 60 ft square, 1 mph). In

@@ -256,6 +256,8 @@ class FakeRover(threading.Thread):
     origin), GPS, the mission and fence handshakes, parameters, modes, arming; in AUTO it drives to each waypoint
     in turn."""
 
+    gimbal = False                                # another component aboard sends heartbeats too, before each of ours
+
     def __init__(self, port: int, lat0: float, lon0: float):
         """Connect out to the bridge's UDP port, as a vehicle at (lat0, lon0) in HOLD (mode 4), disarmed."""
         super().__init__(daemon=True)
@@ -290,12 +292,17 @@ class FakeRover(threading.Thread):
         self.ekf = 831                            # EKF_STATUS_REPORT flags: all is well
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
         self.h_acc = 0                            # the receiver's own error estimate, mm
+        self.fix = 6                              # its fix type (6: RTK fixed)
         self.no_arm = False                       # refuse to arm (a pre-arm check fails)
         self.dog = 3                              # the version of the watchdog script on board, where there is one
 
     def send_state(self):
-        """Send what a vehicle streams: heartbeat, position and GPS status (RTK fixed)."""
+        """Send what a vehicle streams: heartbeat, position and GPS status."""
         mav = self.m.mav
+        if self.gimbal:
+            mav.srcComponent = 154                # MAV_COMP_ID_GIMBAL: type 26, no autopilot (8), never armed
+            mav.heartbeat_send(26, 8, 0, 0, 4)
+            mav.srcComponent = 1
         if self.beating:
             mav.heartbeat_send(10, 3, (128 if self.armed else 0) | 1, self.mode, 4)
         lat, lon = (self.lat, self.lon) if self.origin else (0.0, 0.0)
@@ -303,7 +310,7 @@ class FakeRover(threading.Thread):
             at = (lat + self.shift[0], lon + self.shift[1]) if self.origin else (0.0, 0.0)
             mav.global_position_int_send(0, round(at[0] * 1e7), round(at[1] * 1e7), self.alt_mm, 0, 0, 0, 0, 9000)
         if self.gps_on:
-            mav.gps_raw_int_send(0, 6, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
+            mav.gps_raw_int_send(0, self.fix, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
                                  h_acc=self.h_acc)
         if "DLK_RELAY" in self.params and self.dog is not None:       # the script is on board and says it is alive
             r = self.params["DLK_RELAY"]

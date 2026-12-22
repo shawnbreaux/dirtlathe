@@ -1164,7 +1164,8 @@ def cmd_mavlink(model, a) -> None:
     if a.blade_zero is not None:
         if a.blade_servo is None:
             raise ValueError("--blade-zero needs --blade-servo")
-        _show(blade_zero(a.vehicle, frame, a.blade_servo, pwm[0], a.blade_zero, gps2=a.blade_gps2), False)
+        _show(blade_zero(a.vehicle, frame, a.blade_servo, pwm[0], a.blade_zero, gps2=a.blade_gps2,
+                         min_fix=a.min_fix), False)
         return
     blade = None
     if a.blade_servo is not None:

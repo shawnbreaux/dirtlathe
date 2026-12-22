@@ -195,21 +195,31 @@ class Bus:
         self.subscribed.set()
 
     def _on_message(self, client, userdata, msg) -> None:
-        """Runs on paho's network thread: decode and queue the message for the owner's own thread."""
+        """Runs on paho's network thread: decode and queue the message for the owner's own thread.
+
+        What cannot be read is dropped, except on the topics of `NEVER_DROPPED`: there it is passed on as
+        {"malformed": how it began}, which every reader of those topics takes as a stop. Somebody wanted to say
+        something about stopping, and what is unclear is a stop."""
         if self.inbox.qsize() >= MAX_INBOX and not msg.topic.endswith(NEVER_DROPPED):
             self.lost += 1                            # bounded memory: the program is hung, or someone floods it
             return
         # Not ours: ignore malformed traffic. JSON nested thousands deep raises RecursionError; nothing a stranger
         # sends may end this thread, because every later stop would go unheard.
+        payload: Any = None
+        data = msg.payload or b""                     # paho gives bytes, empty ones for no payload
         with contextlib.suppress(ValueError, UnicodeDecodeError, RecursionError):
             try:
-                payload = json.loads(msg.payload)
+                payload = json.loads(data)
             except ValueError:
-                if not self.raw:
-                    raise
-                payload = msg.payload.decode("utf-8")
-            if isinstance(payload, dict) or self.raw:               # every dirtlathe message is a JSON object
+                if self.raw:
+                    payload = data.decode("utf-8")
+            if self.raw:
                 self.inbox.put((msg.topic, payload))
+                return
+        if isinstance(payload, dict):                               # every dirtlathe message is a JSON object
+            self.inbox.put((msg.topic, payload))
+        elif msg.topic.endswith(NEVER_DROPPED) and not self.raw:
+            self.inbox.put((msg.topic, {"malformed": bytes(data[:40]).decode("utf-8", "replace")}))
 
     def start(self, subs: list[str], timeout: float = 10.0) -> Bus:
         """Connect, start the network thread and subscribe to `subs`, and wait until the broker has confirmed every

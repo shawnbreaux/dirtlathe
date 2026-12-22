@@ -95,6 +95,14 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A parse error in mid run | The program is read once, at the start, so the run goes on; but **`dirtlathe estop` refused to work** | The e-stop needs only the site's name |
 | An e-stop the broker never got | Printed `pressed` | Fails: `WAS NOT DELIVERED` |
 | A garbled stop or e-stop message | Ignored | Is a stop |
+| An e-stop message that is no JSON object at all (`garbage`, nothing, `true`) *(outside audit)* | **Dropped before the machine saw it**, whatever the row above said | Is an e-stop, on the machines, in the controller and on the dashboard (`bus.Bus._on_message`). So **clearing the kept e-stop with an empty message presses it**: release it with `dirtlathe estop --release` |
+| A lever jams while the autopilot is disarmed and the engine runs *(outside audit)* | **Not judged at all**, taken for a machine being towed: the engine ran on | Judged for as long as the kill relay is on (`mavlink.can_drive`): the engine is killed after 0.5 m. Without a kill relay a disarmed machine is still not judged |
+| A lever jams while the receiver is below RTK fixed and the machine stands *(outside audit)* | **Not judged at all** | The engine is killed once it has gone on moving at 0.3 m/s or more for 1.5 s and 2 m (`guard._motion`): after about 2.5 s at 3 mph, 5 s at 1 mph. Slower than that it is not found out on a poor fix |
+| A gimbal, camera or second computer on the machine sends MAVLink heartbeats of its own *(outside audit)* | Taken for the autopilot's: they **ended an e-stop's repeated disarm** while the machine was still armed, and hid that the autopilot had fallen silent | Only the autopilot (component 1) is listened to (`mavlink.Vehicle._ours`) |
+| After an e-stop: released, and a person resumes, with the bridge still running *(outside audit)* | Said `ok`, though it could not be armed again. **Its blade was free to move** | Stopped (`vehicleEmergencyStopped`) until the bridge is started again |
+| One position report leaps 0.5 to 0.75 m while the machine stands *(outside audit)* | **The engine was cut**, as if it had crept there | The position leapt, not the machine: stopped (`vehiclePositionJump`), engine on. What the machine moves by itself counts as before |
+| The machine is at rest 1.2 to 1.5 s after a stop *(outside audit)* | **The engine was cut**: the speed is measured over 0.6 s and still showed the braking | It must also have moved in the last 0.2 s. One that never stops is found out as soon as before |
+| A stop or e-stop while an OPERA carrier dumps *(outside audit)* | **It was sent its next goal** when the vessel was down again | It stays where it is; a vessel not yet raised stays down |
 | An unhandled error in the bridge or controller | Held: the bridge holds and drops the relay on its way out (`run_bridge`'s `finally`); a dead controller's heartbeat ends | The same, and it makes sure of the HOLD |
 | A flood on the broker while the bridge gives its vehicle an order *(second review)* | Everything that arrived during the upload (up to 10 s) was kept, without limit | The newest 1,000 are kept and the bridge says how many it dropped. Stops are never among them: they are acted on at once, as before |
 | The controller's schedule child process does not end when asked *(second review)* | The controller waited for it without limit on its way out, its broker connection never closed | Killed after 5 s, and collected (`controller.StatusFiles.close`) |
@@ -192,3 +200,6 @@ dropped.
 17. **A vehicle not heard from for 3 s while driving loses its engine**, also when only its radio hiccuped: the
     bridge and the engine are started again. With a poor telemetry link this will be a nuisance; the alternative
     (hold, and leave the relay on) leaves a stuck lever unseen and unstopped.
+18. **Handed back from the transmitter while it still rolls, a machine loses its engine.** Switched from MANUAL to HOLD at
+    speed, it counts as one that was standing, so half a metre of braking is taken for creeping. That fails the safe way:
+    bring it to a stand first, then hand it back.

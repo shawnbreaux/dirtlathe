@@ -141,6 +141,8 @@ Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, a
 - when the bridge crashes, hangs or loses its radio link (the watchdog, after 0.8 s);
 - when the machine is still moving 1.5 s after it was told to stop, at 0.10 m/s (4 inches a second) or faster, or
   has crept 0.5 m from where it came to rest (a stuck actuator, or a lever that does not quite return);
+- when it moves 0.5 m although nobody has sent it off, also with the autopilot disarmed: **stop the bridge before the
+  machine is pushed, towed or driven by its own levers**, or the engine is cut and the bridge has to be started again;
 - when the autopilot loses power, restarts or its output wire breaks;
 - when the stop button is pressed or the RC kill is thrown.
 
