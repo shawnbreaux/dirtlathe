@@ -328,8 +328,8 @@ class Sim(Context):
                 continue
             # Of the machines that may do the task the narrowest gets furthest.
             fit = [m.width for m in self.machines.values() if self.fits(m, name)]
-            if fit and min(fit) > wide.get(t["zone"], (0.0, ""))[0]:
-                wide[t["zone"]] = (min(fit), name)
+            if fit:
+                wide[t["zone"]] = max(wide.get(t["zone"], (0.0, "")), (min(fit), name))
         out: list[dict[str, Any]] = []
         for zone, (width, name) in wide.items():
             tight = ~self.excl & ~_room(self.excl, max(1, round(width / self.cell)))
@@ -1328,9 +1328,9 @@ def _patches(mk: Mask) -> list[tuple[Window, int]]:
     """The separate patches of a mask, cells touching at a side: for each the block that bounds it, and its cells."""
     left, out = mk.copy(), []
     while left.any():
-        j, i = np.argwhere(left)[0]
-        todo, left[j, i] = [(int(j), int(i))], False
-        r0, r1, c0, c1, n = int(j), int(j), int(i), int(i), 0
+        j, i = divmod(int(np.argmax(left)), mk.shape[1])                 # the first cell not yet in a patch
+        todo, left[j, i] = [(j, i)], False
+        r0, r1, c0, c1, n = j, j, i, i, 0
         while todo:
             j, i = todo.pop()
             r0, r1, c0, c1, n = min(r0, j), max(r1, j), min(c0, i), max(c1, i), n + 1
