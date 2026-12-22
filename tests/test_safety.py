@@ -178,6 +178,7 @@ class FakeRover(threading.Thread):
         self.ekf = 831                            # EKF_STATUS_REPORT flags: all is well
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
         self.h_acc = 0                            # the receiver's own error estimate, mm
+        self.no_arm = False                       # refuse to arm (a pre-arm check fails)
 
     def send_state(self):
         """Send what a vehicle streams: heartbeat, position and GPS status (RTK fixed)."""
@@ -271,7 +272,7 @@ class FakeRover(threading.Thread):
                 self.dropped += 1
                 return
             self.commands.append((msg.command, msg.param1, msg.param2))
-            if msg.command == 400:
+            if msg.command == 400 and not (self.no_arm and msg.param1 == 1):
                 self.armed = msg.param1 == 1
             elif msg.command == 181:                                  # MAV_CMD_DO_SET_RELAY, acknowledged
                 if self.relay_result == 0:
@@ -449,6 +450,7 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
     sends a heartbeat five times a second, and reports a fence breach as a fault. An older parameter name is found; a
     vehicle that will not be set up is refused, with the link closed.
     """
+    pytest.importorskip("pymavlink")
     from dirtlathe.runtime.mavlink import VEHICLE_SETUP, Vehicle, fence_items
     model, _ = check(parse(FENCED))
     lat0, lon0 = 34.4459, -85.7197
@@ -511,6 +513,7 @@ def _vehicle(watchdog: bool = False, **kw):
     rover = FakeRover(port, lat0, lon0)
     if watchdog:
         rover.params["DLK_RELAY"] = -1.0
+        rover.params["MAV_GCS_SYSID"] = 254.0     # set up before: its failsafe and watchdog watch this bridge
     rover.start()
     try:
         return rover, Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), **kw)
@@ -568,6 +571,7 @@ def test_mavlink_kill_relay_must_be_acknowledged():
     port = free_port()
     rover = FakeRover(port, lat0, lon0)
     rover.params["DLK_RELAY"] = 2.0
+    rover.params["MAV_GCS_SYSID"] = 254.0
     rover.relay_result = 4                                               # MAV_RESULT_FAILED
     rover.start()
     try:
@@ -601,6 +605,34 @@ def test_mavlink_kill_relay_needs_the_autopilots_watchdog():
         rover.join(5)
 
 
+def test_mavlink_kill_relay_needs_the_watchdog_to_watch_this_bridge():
+    """With the vehicle's set-up left alone (`--no-vehicle-setup`) and a kill relay, the bridge reads which ground
+    station the autopilot's failsafe and watchdog watch. Left at an operator's laptop (255), a crashed bridge would
+    leave the engine running while the laptop is connected: the bridge will not start, writes nothing and switches
+    nothing on. It used to start. Pointed at the bridge (254), it starts."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.params["DLK_RELAY"] = -1.0                                     # the script runs; MAV_GCS_SYSID is 255
+    rover.start()
+    try:
+        with pytest.raises(ValueError, match="MAV_GCS_SYSID is 255, not 254"):
+            Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0)
+        assert rover.relays.get(0) is not True and "MAV_GCS_SYSID" not in rover.sets
+    finally:
+        rover.running = False
+        rover.join(5)
+    rover, v = _vehicle(watchdog=True, kill_relay=0)                     # as one set up before: 254
+    try:
+        assert v.kill_relay == 0
+    finally:
+        v.close()
+        rover.running = False
+        rover.join(5)
+
+
 def test_mavlink_kill_relay_drops_when_the_bridge_stops(mqtt_broker):
     """Stopping the bridge stops the engine: the relay is on while the bridge runs, and off once it has stopped,
     whichever way it stops. It is not switched on until the bridge is running, so a slow broker connection does not
@@ -615,6 +647,7 @@ def test_mavlink_kill_relay_drops_when_the_bridge_stops(mqtt_broker):
     port = free_port()
     rover = FakeRover(port, lat0, lon0)
     rover.params["DLK_RELAY"] = -1.0
+    rover.params["MAV_GCS_SYSID"] = 254.0                                # set up before: it watches this bridge
     rover.start()
     bridge = threading.Thread(target=run_mavlink, args=(model, "dz1", mqtt_broker, f"udpin:127.0.0.1:{port}",
                                                        Frame(0.3048, 0.0, lat0, lon0), 6, False, 4.0),

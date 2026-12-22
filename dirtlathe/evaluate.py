@@ -5,6 +5,8 @@ world: residual grids per zone, probe ages, proximity, weather and task state.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from . import ast as A
@@ -119,12 +121,25 @@ def in_tolerance(ctx: Context, zone: str) -> bool:
     return Stat(ctx.residual(zone)).get("p95") <= ctx.tolerance(zone) + 1e-12
 
 
-def evaluate(node, ctx: Context):
+def evaluate(node, ctx: Context, unknown: bool = False):
     """The value of a condition or expression right now.
 
     Numbers and quantities evaluate to floats in SI units; function calls ask the `Context`; comparisons and `and` /
     `or` / `not` give booleans. A `residual(zone)` that is compared directly stands for its `.p95`.
+
+    A condition that cannot be told gives `unknown`. That is one with a comparison against not-a-number (0 / 0, an
+    infinity less an infinity, a reading that is not a number) whose answer the rest of the condition does not
+    settle: `not` of it cannot be told either, `x and false` is false and `x or true` is true whatever x is. The
+    caller says which way it must fall: a rule that stops or holds work takes it as holding (`unknown=True`),
+    because a rule that cannot be worked out protects nobody by keeping quiet; a task's `until` takes it as not
+    yet met (the default). Before this, such a comparison was simply false, and `not` made it true.
     """
+    v = _value(node, ctx)
+    return unknown if v is None else v
+
+
+def _value(node, ctx: Context):
+    """As `evaluate`, with None for a condition that cannot be told."""
     if isinstance(node, A.Num):
         return node.value
     if isinstance(node, A.Qty):
@@ -161,26 +176,49 @@ def evaluate(node, ctx: Context):
             return ctx.reached(name(0))
         raise ValueError(f"unknown function {f}")
     if isinstance(node, A.Attr):
-        return evaluate(node.obj, ctx).get(node.name)
+        return _value(node.obj, ctx).get(node.name)
     if isinstance(node, A.Not):
-        return not truth(evaluate(node.expr, ctx))
+        v = truth(_value(node.expr, ctx))
+        return None if v is None else not v
     if isinstance(node, A.BinOp):
-        # Python's own `and`/`or` stop early: in `done(a) and residual(Z) < x`, the residual of a big zone is not
-        # computed at all while `a` is not done. Conditions are evaluated every planning step, so this matters.
-        if node.op == "and":
-            return truth(evaluate(node.left, ctx)) and truth(evaluate(node.right, ctx))
-        if node.op == "or":
-            return truth(evaluate(node.left, ctx)) or truth(evaluate(node.right, ctx))
-        a = scalar(evaluate(node.left, ctx))
-        b = scalar(evaluate(node.right, ctx))
+        # `and`/`or` stop early: in `done(a) and residual(Z) < x`, the residual of a big zone is not computed at all
+        # while `a` is not done. Conditions are evaluated every planning step, so this matters. A side that cannot
+        # be told does not stop it: the other side may still settle the answer.
+        if node.op in ("and", "or"):
+            settles = node.op == "or"           # the value of one side that settles the whole
+            left = truth(_value(node.left, ctx))
+            if left is settles:
+                return settles
+            right = truth(_value(node.right, ctx))
+            if right is settles:
+                return settles
+            return None if left is None or right is None else not settles
+        a = scalar(_value(node.left, ctx))
+        b = scalar(_value(node.right, ctx))
+        if node.op in ("+", "-", "*", "/"):
+            return {"+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: divide(a, b)}[node.op]()
+        if a != a or b != b:
+            return None                         # not-a-number is neither less, nor more, nor equal: it cannot be told
         # unit conversion leaves rounding noise (95 % -> 0.9500000000000001); compare with a tiny epsilon
         eps = 1e-9 * max(1.0, abs(a), abs(b))
         return {
             "<": lambda: a < b - eps, "<=": lambda: a <= b + eps, ">": lambda: a > b + eps,
             ">=": lambda: a >= b - eps, "==": lambda: abs(a - b) <= eps, "!=": lambda: abs(a - b) > eps,
-            "+": lambda: a + b, "-": lambda: a - b, "*": lambda: a * b, "/": lambda: a / b,
         }[node.op]()
     raise ValueError(f"cannot evaluate {node!r}")
+
+
+def divide(a: float, b: float) -> float:
+    """`a / b`, with a zero divisor answered as measurements are everywhere else: an infinity of the right sign,
+    and not-a-number for 0 / 0. A reading of zero is an ordinary moment (`elapsed()` when the job starts, the
+    volume left in a finished zone), and Python's ZeroDivisionError there ended the controller. A comparison with
+    an infinity is true or false as it should be; one with not-a-number cannot be told (see `evaluate`).
+    """
+    if b != 0:
+        return a / b
+    if a == 0 or a != a:
+        return math.nan
+    return math.copysign(math.inf, a) * math.copysign(1.0, b)
 
 
 def scalar(v):
@@ -188,6 +226,6 @@ def scalar(v):
     return v.get("p95") if isinstance(v, Stat) else v
 
 
-def truth(v) -> bool:
-    """A value as a yes or no."""
-    return bool(v)
+def truth(v) -> bool | None:
+    """A value as a yes or no; None for one that cannot be told (None itself, or not-a-number)."""
+    return None if v is None or v != v else bool(v)

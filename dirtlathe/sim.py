@@ -475,8 +475,10 @@ class Sim(Context):
             self.log("built-in hold: probe data is stale" if stale else "built-in hold cleared: probe data fresh")
         eff["hold"] = stale
         for name, r in self.m.rules.items():
-            on = bool(evaluate(r["when"], self))
             act = r["do"]
+            # A rule that restricts work and cannot be worked out (0 / 0, a reading that is not a number) holds: it
+            # protects nobody by keeping quiet. A rule that lets work go on again does not act on a guess.
+            on = bool(evaluate(r["when"], self, unknown=act["verb"] != "resume"))
             # Messages to machines go out only when a rule changes state (becomes active, or clears): a rule that
             # stays active for an hour sends one stop, not one per planning step. What the planner itself must not
             # do while the rule holds is in `eff`, rebuilt every step.

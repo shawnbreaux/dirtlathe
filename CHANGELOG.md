@@ -5,6 +5,44 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Findings of an audit of the runtime's safety rules (21 December), each with a test that fails on the code as it was:
+- **A position that drops out no longer gives a moving machine its time again.** Told to stop and still moving, a
+  machine whose position stopped being a measurement for a moment had its 1.5 s started anew each time
+  (`runtime/guard.py`), so with a position that flickered every second it was never `vehicleNotStopping` and the
+  engine's relay never dropped. Now only the time without a position is left out.
+- **A person's resume does not lift a rule's stop that still holds** (real machines). It did, and the machine was
+  free to drive toward the person the rule had seen until the controller sent the stop again, up to a second later.
+  A rule's stop now stays while the controller repeats it and is forgotten 3 s after the last repeat
+  (`machine.RULE_STOP_FRESH_S`); the machine then still needs a person's resume, as before.
+- **A vehicle not heard from while it drives has its engine cut**, 3 s after its last heartbeat (e-stop and relay
+  off, which it may still hear). The bridge's own heartbeat kept the relay on for as long as it ran. One that was
+  standing keeps its engine. The engine and the bridge are started again afterwards.
+- A vehicle disarmed by somebody after the bridge armed it, and before it was seen in AUTO, is not armed again (it
+  was, a second later); an autopilot that refuses to arm is asked once a second, not every cycle.
+- `dirtlathe mavlink --no-vehicle-setup --kill-relay` will not start unless `MAV_GCS_SYSID` is 254: otherwise the
+  engine kill watchdog watches another ground station. **A vehicle never set up by dirtlathe must have it set.**
+- A site e-stop that is pressed when the bridge starts is in force before the engine's relay is touched.
+- People sensors: a detection held up on the way (over 1 s later than the quickest) does not count as hearing from
+  the sensor, and its "nobody" is not believed; a message that cannot be read is "cannot tell", a person everywhere;
+  and `dirtlathe run --expect-sensor NAME` makes a sensor that never starts stop the site.
+- `test_mavlink_setup_makes_the_vehicle_protect_itself` is skipped without pymavlink, like the other MAVLink tests;
+  it failed with `ModuleNotFoundError` there.
+
+Property tests (Hypothesis) for the lexer, parser, units and evaluator (`tests/test_language.py`), and what they
+found:
+- **A division by zero in a condition no longer ends the controller.** `x / elapsed()` at the start of a job raised
+  ZeroDivisionError. It is an infinity now (not-a-number for 0 / 0), `evaluate.divide`.
+- **A rule that cannot be worked out holds.** A comparison with not-a-number (0 / 0, a reading that is not a number)
+  cannot be told true or false, and neither can `not` of it; `and false` and `or true` still settle it. A rule that
+  stops, holds, pauses, slows or alerts then counts as active; a `resume` rule, a `replan` and a task's `until` as
+  not met (`evaluate(..., unknown=)`). It was simply false before, so a stop rule kept quiet, and true under `not`.
+- **Deep nesting and very long expressions are syntax errors**, with a place: more than 50 levels of brackets, `not`,
+  minus or `->`, or more than 200 operators in one statement. They ran the parser or the checker out of stack
+  (RecursionError).
+- A backslash at the end of a line inside a string is an unterminated string. It carried the string over the line
+  end without counting the line, so every later error pointed a line too high.
+- The line end after a comment carries its own column, not the column where the comment began.
+
 Safety findings of a second review (Gemini), each checked against the code and fixed; docs/SAFETY.md has them marked
 *(second review)*. **Copy `kill_watchdog.lua` to the autopilot again.**
 - **A machine creeping after a stop is stopped the hard way.** Told to stop, a machine moving at 0.10 to 0.15 m/s was
