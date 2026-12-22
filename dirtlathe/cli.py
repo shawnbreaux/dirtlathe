@@ -1516,6 +1516,9 @@ def print_report(r: dict) -> None:
           f"(true {me['true_swell']} / {me['true_keep']})")
     for n, t in r["tasks"].items():
         print(f"  {n:<12} passes {t['passes']:>4}  done at {t['done_min']} min")
+    for g in r["by_hand"]:                           # said at the start too, but `--quiet` leaves the log out
+        print(f"  BY HAND: {g['area']:g} {u}2 of zone {g['zone']} from {g['from']} to {g['to']}, too narrow for "
+              f"{g['task']}")
     tg, sg = r["true_ground"], r["as_seen_by_program"]
     print(f"zone {r['zone']} (±{r['tolerance']:g} {u}):")
     for label, s in (("as the program saw it", sg), ("true ground", tg)):
