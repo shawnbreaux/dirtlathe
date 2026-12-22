@@ -303,9 +303,9 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
         else:
             # The receiver's own position, not the autopilot's: the mark is under the antenna.
             xs, ys = frame.wgs84_to_local([a[0] for a in antenna], [a[1] for a in antenna])
-            x, y = float(xs.mean()), float(ys.mean())
-            spread = float(np.hypot(xs - x, ys - y).max()) * frame.unit_m
-            check, row = mark_check((x, y), mark, frame.unit_m, getattr(gps, "fix_type", 0), earlier, time.time(),
+            mx, my = float(xs.mean()), float(ys.mean())
+            spread = float(np.hypot(xs - mx, ys - my).max()) * frame.unit_m
+            check, row = mark_check((mx, my), mark, frame.unit_m, getattr(gps, "fix_type", 0), earlier, time.time(),
                                     spread, min_fix)
             out.append(check)
             if marks:
