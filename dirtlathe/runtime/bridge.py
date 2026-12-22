@@ -50,6 +50,9 @@ from .machine import STATE_EVERY_S, MachineSim
 # What is kept is orders, surveys and the simulated world's answers, of which only the newest matter, so past the
 # limit the oldest go.
 MAX_LATER = 1000
+# How long a real machine's bridge listens, once its subscriptions are confirmed, to what the broker has kept (a pressed
+# e-stop above all) before it touches the vehicle.
+RETAINED_S = 0.3
 
 
 class Adapter(Protocol):
@@ -206,10 +209,14 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
             adapter.urgent = urgent
         if real:
             # What the broker has kept comes first, before the vehicle is touched: a site e-stop that is pressed
-            # (it is retained) must be in force before the first `poll`, which switches the engine's relay on.
-            for m in bus.drain(0.3):
-                if not command(*m):
-                    later.append(m)
+            # (it is retained) must be in force before the first `poll`, which switches the engine's relay on. `connect`
+            # has waited until the broker confirmed the subscriptions, so what it kept is on its way. The whole time is
+            # listened out: `drain` returns with the first message, and the e-stop need not be the first.
+            end = time.monotonic() + RETAINED_S
+            while (left := end - time.monotonic()) > 0:
+                for m in bus.drain(left):
+                    if not command(*m):
+                        later.append(m)
         while max_wall_s is None or time.monotonic() - started < max_wall_s:
             adapter.poll()
             ms.gnss_bad = not adapter.fix_ok

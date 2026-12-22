@@ -35,6 +35,19 @@ Findings of an audit of the runtime's safety rules (21 December), each with a te
 - `test_mavlink_setup_makes_the_vehicle_protect_itself` is skipped without pymavlink, like the other MAVLink tests;
   it failed with `ModuleNotFoundError` there.
 
+What was left of the second review's last look (17 December), each with a test that fails on the code as it was:
+- **A heartbeat landing while the engine kill watchdog looks no longer cuts the engine.** `kill_watchdog.lua` read the
+  time and then when the bridge was last heard; a heartbeat between the two made the silence 49.7 days. It reads them
+  the other way round now. **Copy the script to the autopilot again.**
+- **A program starts only once the broker has confirmed every subscription** (`Bus.start`), and a machine is announced
+  online only then. A slow broker could hand over a pressed e-stop after the bridge had switched the engine's relay
+  on. **A refused subscription, or one not confirmed within 10 s, is an error and the program exits**; it ran on,
+  deaf to that topic. Refused after a reconnect, the program leaves the broker and says why, so a machine stops.
+- The bridge listens for the whole 0.3 s to what the broker has kept before it touches the vehicle, not only until the
+  first message, and looks for an e-stop before each relay-on command it sends, not after it.
+- A phone, tracker or scanner whose time stamp is not a number, infinite or `true` is refused and its last good fix
+  goes on growing old. Infinity counted as this very moment.
+
 Property tests (Hypothesis) for the lexer, parser, units and evaluator (`tests/test_language.py`), and what they
 found:
 - **A division by zero in a condition no longer ends the controller.** `x / elapsed()` at the start of a job raised

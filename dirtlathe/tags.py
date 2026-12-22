@@ -364,8 +364,17 @@ class Tags:
 
         It is as old as the time of day now (`wall`) says, never newer than now, and that age is taken off `now`.
         So the times kept here are all on the caller's one clock, and a time of day that is set later (a computer
-        hearing its first time server) changes nothing that is already kept. No stamp (None) is now."""
-        return now if stamped is None else now - max(wall - float(stamped), 0.0)
+        hearing its first time server) changes nothing that is already kept. No stamp (None) is now.
+
+        Raises ValueError for a stamp that is no time: `true`, or the NaN and Infinity that Python's JSON lets in. The
+        message then says nothing about when, so it is refused (see `bus.tolerant`) and the fix before it goes on
+        growing old. Infinity would have been "now", and not-a-number an age that no comparison can judge."""
+        if stamped is None:
+            return now
+        at = math.nan if isinstance(stamped, bool) else float(stamped)
+        if not math.isfinite(at):
+            raise ValueError(f"not a time: {stamped!r}")
+        return now - max(wall - at, 0.0)
 
     def feed(self, topic: str, msg: Any, now: float, wall: float | None = None) -> bool:
         """Take in one message. Returns whether it was one of ours.

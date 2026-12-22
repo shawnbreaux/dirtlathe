@@ -688,6 +688,64 @@ def test_a_pressed_estop_is_in_force_before_the_engines_relay_goes_on(mqtt_broke
         bus.stop()
 
 
+def test_an_estop_already_waiting_keeps_the_relay_from_being_switched_on():
+    """The e-stop has arrived and lies unread when the first `poll` is about to switch the engine's relay on. It is
+    looked at before the command is sent: the relay is never switched on, and no answer to an "on" is waited for. One
+    relay-on used to go out first, and the e-stop's relay-off after it."""
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    waiting = [True]
+
+    def urgent() -> bool:
+        """The bridge's look at its messages: the e-stop is the first one."""
+        if waiting:
+            waiting.clear()
+            v.estop()
+        return v.stopped_hard
+    v.urgent = urgent
+    try:
+        v.poll()
+        assert until(lambda: not v.relay_unconfirmed, poll=v.poll)       # its relay-off is confirmed, at the first try
+        assert (181, 0.0, 1.0) not in rover.commands and rover.relays == {0: False} and v.ons == 0
+    finally:
+        _done(rover, v)
+
+
+def test_what_the_broker_kept_is_read_to_the_end_before_the_vehicle_is_touched(monkeypatch):
+    """At the start the broker hands over what it has kept: here a survey first, and the pressed e-stop 0.15 s behind it
+    (a slow radio link). The bridge used to go on with the first message, and its first `poll` switches the relay on."""
+    bus = Bus("127.0.0.1:1", "never-connected")                         # its inbox is all that is used
+    monkeypatch.setattr(rm.MachineSim, "connect", lambda self, also=(): bus)
+
+    class Parked:
+        """A vehicle that stands there, and notes whether it had been stopped at each poll."""
+        pose, fix_ok, fix_name, fault, order_error, blocked = (50.0, 50.0, 0.0), True, "rtk", None, None, None
+        stopped, polls = False, ()
+
+        def poll(self):
+            """Note it."""
+            self.polls = (*self.polls, self.stopped)
+
+        def estop(self):
+            """The hardest stop."""
+            self.stopped = True
+
+        def pause(self, on):
+            """It stands anyway."""
+
+        def close(self):
+            """Nothing to close."""
+    v = Parked()
+    bus.inbox.put((wire.topic("yard", None, "terrain"), {}))
+    late = threading.Timer(0.15, bus.inbox.put, [(wire.topic("yard", None, "estop"),
+                                                  wire.estop("yard", 1, True, "test", ts=time.time()))])
+    late.start()
+    try:
+        rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.6)
+    finally:
+        late.join(5)
+    assert v.polls and all(v.polls)
+
+
 # -- the blade ------------------------------------------------------------------------------------------------------
 def test_a_blade_that_does_not_follow_stops_the_machine(tmp_path):
     """Its actuator is stuck, so the edge stays a foot too low whatever is sent: a fault after five seconds. A
