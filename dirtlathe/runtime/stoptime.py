@@ -188,7 +188,7 @@ class Listener:
                     break
                 if time.monotonic() > end:
                     raise ValueError(f"no vehicle heard on {url}")
-            self.system, self.component = hb.get_srcSystem(), hb.get_srcComponent()
+            self.system, self.component, self.kind = hb.get_srcSystem(), hb.get_srcComponent(), hb.type
             # HEARTBEAT, GLOBAL_POSITION_INT, GPS_RAW_INT, EKF_STATUS_REPORT, RELAY_STATUS, on this port only.
             for msg_id, hz in ((0, 10), (33, 10), (24, 5), (193, 5), (376, 10)):
                 self.m.mav.command_long_send(self.system, self.component, 511, 0, msg_id, 1e6 / hz,

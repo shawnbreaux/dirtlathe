@@ -164,18 +164,25 @@ def position_checks(gps: Any, ekf: bool | None, wander: dict | None, at: tuple[f
 
 
 def mark_check(read: tuple[float, float], mark: tuple[float, float], unit_m: float, fix: int, earlier: list[dict],
-               now: float) -> tuple[Check, dict]:
+               now: float, spread_m: float = 0.0, min_fix: int = 6) -> tuple[Check, dict]:
     """The receiver's reading at a known mark, in site units, beside those taken before (`earlier`). Good only when
     it is within `MARK_OFF_M` and so was one taken at least ten minutes ago, today: one good reading can be luck, and
-    a base that settles or drifts shows only in time. Also returns the line for the record."""
+    a base that settles or drifts shows only in time. A reading without the fix that is needed counts for nothing, and
+    one that jumped about (`spread_m`, from its mean) is not a reading. Also returns the line for the record."""
     off = math.hypot(read[0] - mark[0], read[1] - mark[1]) * unit_m
     row = {"mark": [round(c, 4) for c in mark], "read": [round(c, 4) for c in read], "off_m": round(off, 3),
            "fix": fix, "wall": round(now, 1), "when": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now))}
     said = f"the antenna reads {off * 100:.1f} cm from the mark"
+    row["spread_m"] = round(spread_m, 3)
+    if fix < min_fix:
+        return Check("known mark", False, f"{said}, but only with a {FIX_NAMES.get(fix, fix)} position"), row
+    if spread_m > MARK_OFF_M:
+        return Check("known mark", False, f"the readings jumped about, up to {spread_m * 100:.0f} cm: no use"), row
     if off > MARK_OFF_M:
         return Check("known mark", False, f"{said}, over {MARK_OFF_M * 100:.0f}: a wrong base position, --origin, "
                                           "rotation or fix. Do not go on"), row
-    before = [r for r in earlier if r.get("mark") == row["mark"] and MARK_AGAIN_S <= now - r["wall"] <= MARK_OLD_S]
+    before = [r for r in earlier if r.get("mark") == row["mark"] and r.get("fix", 0) >= min_fix
+              and r.get("spread_m", 0.0) <= MARK_OFF_M and MARK_AGAIN_S <= now - r["wall"] <= MARK_OLD_S]
     if not before:
         return Check("known mark", None, f"{said}. Read it again in ten minutes (with --marks FILE, to compare)"), row
     then = before[-1]
@@ -285,11 +292,15 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
     earlier = _rows(marks)                                       # read first: a broken file is told before the wait
     v = Reader(url, relay=relay or 0)
     try:
-        out.append(version_check(v.version(), v.newest["HEARTBEAT"].type))
+        out.append(version_check(v.version(), v.kind))
         names = [n for group, _, _ in VEHICLE_SETUP for n in group]
         out += param_checks(v.read_params([*wanted_params(relay), *names]), relay)
+        # The position is judged by what comes from here on: one that has stopped coming must not pass on its last word.
         v.track.clear()
         v.antenna.clear()
+        for old in ("GPS_RAW_INT", "GLOBAL_POSITION_INT"):
+            v.newest.pop(old, None)
+        v.now.pop("ekf", None)
         v.listen(seconds)
         track, antenna = list(v.track), list(v.antenna)
         try:
@@ -309,10 +320,11 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
             out.append(Check("known mark", False, "the receiver gave no position"))
         else:
             # The receiver's own position, not the autopilot's: the mark is under the antenna.
-            x, y = frame.wgs84_to_local(sum(a[0] for a in antenna) / len(antenna),
-                                        sum(a[1] for a in antenna) / len(antenna))
-            check, row = mark_check((float(x), float(y)), mark, frame.unit_m, getattr(gps, "fix_type", 0), earlier,
-                                    time.time())
+            xs, ys = frame.wgs84_to_local([a[0] for a in antenna], [a[1] for a in antenna])
+            x, y = float(xs.mean()), float(ys.mean())
+            spread = float(np.hypot(xs - x, ys - y).max()) * frame.unit_m
+            check, row = mark_check((x, y), mark, frame.unit_m, getattr(gps, "fix_type", 0), earlier, time.time(),
+                                    spread, min_fix)
             out.append(check)
             if marks:
                 with open(marks, "a", encoding="utf-8") as f:
