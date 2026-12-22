@@ -753,6 +753,9 @@ class Vehicle:
     def relay(self, on: bool, timeout: float = 3.0) -> None:
         """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again each second).
 
+        Before each "on" is sent, and while its answer is awaited, stops that have arrived are acted on (`urgent`).
+        After an e-stop no "on" is sent and this returns at once: the e-stop has switched the relay off itself.
+
         Raises ValueError if the vehicle refuses or does not answer: a run circuit nobody controls is not started.
         """
         assert self.kill_relay is not None
@@ -760,12 +763,14 @@ class Vehicle:
         end, sent = time.monotonic() + timeout, 0.0
         while time.monotonic() < end:
             self._beat()
+            if on:
+                self.urgent()                             # first: an e-stop may be waiting to be read
+                if self.stopped_hard:
+                    return
             if time.monotonic() - sent >= 1.0:
                 sent = time.monotonic()
                 self.ons += on
                 self.command(CMD_SET_RELAY, self.kill_relay, 1 if on else 0)
-            if on and self.urgent() and self.stopped_hard:
-                return                                    # an e-stop came meanwhile, and has sent it off
             msg = m.recv_match(blocking=True, timeout=0.1)
             self.relay_answer = None
             if msg is not None:

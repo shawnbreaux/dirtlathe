@@ -90,12 +90,18 @@ local function check()
     return                      -- already off: nothing to do
   end
   -- Both are milliseconds since boot as unsigned 32-bit numbers (uint32_t), so the difference stays right when they
-  -- wrap (after 49 days). Never seen at all, last_seen is 0 and the silence is the whole uptime.
+  -- wrap (after 49 days). Never seen at all, last_seen is 0 and the silence is the whole uptime (after a wrap, the
+  -- time since the wrap: as after a start, the relay is dropped once the timeout has passed).
+  -- last_seen is read FIRST. The autopilot goes on working between the two calls, so a heartbeat can land there: with
+  -- the time read first it would be "after now", the difference would wrap to 49.7 days, and the engine would be cut
+  -- with the bridge alive. This way round the silence can only come out too long, by the moment between the calls.
+  -- Do not "guard" it with a test for last_seen > now: that is also what a silence across the wrap looks like.
   -- The silence is compared as the unsigned number it is. ArduPilot's Lua has 32-bit signed integers, so :toint()
   -- turns a silence of more than 2^31 ms (24.9 days: an autopilot left switched on that has never heard the bridge)
   -- into a negative number, which is not "longer than the timeout": the relay would have stayed on. The timeout is
   -- made a uint32_t too, so both sides of the comparison are the same kind and none of it goes through an integer.
-  local silent = millis() - gcs:last_seen()
+  local seen = gcs:last_seen()
+  local silent = millis() - seen
   if silent > uint32_t(timeout_ms()) then
     relay:off(r)
     -- :tofloat() for the message only: a float holds any uint32_t's size, if not its last digits.

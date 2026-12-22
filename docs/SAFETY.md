@@ -11,7 +11,8 @@ of this software: the button on the machine and the RC kill.
 
 **Second review.** A second reviewer (Gemini) read the code after the first review and found eight things, one of them
 critical: a machine creeping at 0.10 to 0.15 m/s after a stop was never stopped the hard way. All eight were checked
-against the code, all eight held, and all are fixed. They are in "Failure by failure" below, marked *(second
+against the code, all eight held, and all are fixed. A look at those fixes found a few more (the watchdog's clock, the
+e-stop at the start, time stamps that are no time), fixed too. They are in "Failure by failure" below, marked *(second
 review)*, each with a test that fails on the code as it was.
 
 ## What can move the machine
@@ -97,6 +98,10 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A flood on the broker while the bridge gives its vehicle an order *(second review)* | Everything that arrived during the upload (up to 10 s) was kept, without limit | The newest 1,000 are kept and the bridge says how many it dropped. Stops are never among them: they are acted on at once, as before |
 | The controller's schedule child process does not end when asked *(second review)* | The controller waited for it without limit on its way out, its broker connection never closed | Killed after 5 s, and collected (`controller.StatusFiles.close`) |
 | The autopilot has been on for 24.9 days and has never heard the bridge (or not for that long) *(second review)* | The watchdog script's silence, as a signed 32-bit number, went **negative**: a relay switched on then was never dropped | Compared as the unsigned number it is (`kill_watchdog.lua`). **Copy the script to the autopilot again** |
+| A heartbeat lands on the autopilot between the watchdog script's two readings of the clock *(second review)* | The silence came out as 49.7 days and **the engine was cut** with the bridge alive | The last heartbeat is read before the time (`kill_watchdog.lua`). **Copy the script to the autopilot again** |
+| The site e-stop is pressed when the bridge starts, and the broker is slow to hand it over *(second review)* | The bridge did not wait for its subscriptions: **the engine's relay could go on** and off again a moment later | It waits until the broker has confirmed them, listens 0.3 s for what the broker kept, and looks for an e-stop before each relay-on (`bus.Bus.start`, `mavlink.relay`) |
+| The broker refuses a subscription, or never confirms it *(second review)* | The program ran on, **deaf to that topic**, and said nothing | It does not start, and names the topic. After a reconnect it leaves the broker, so a machine hears no heartbeat and stops |
+| A phone, tracker or scanner stamps its message with a time that is no time (NaN, Infinity, `true`) *(second review)* | Infinity counted as **this very moment**; the others gave a fix whose age was no number | Refused; the last good fix goes on growing (`tags.Tags._when`) |
 | Memory in long runs | The inbox had no limit | 10,000 messages, stops never dropped. A whole bridge at work for 6 minutes, 180 orders and 60 GPS faults: 69.0 MB throughout, threads and open files constant. A run of hours has not been made |
 
 ## How long a stop takes
