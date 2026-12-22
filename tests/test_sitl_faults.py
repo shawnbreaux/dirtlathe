@@ -312,7 +312,7 @@ def test_the_stop_timer_agrees_with_the_simulator(field):
 
 def test_preflight_reads_the_real_firmware(field):
     """`dirtlathe preflight` on the third port: the firmware has every parameter it asks for, under that name, and one
-    the bridge has set up passes. (Arming checks and fix are the simulator's own; any answer but "not there" will do.)"""
+    the bridge has set up passes. (The arming checks are the simulator's own: any answer but "not there" will do.)"""
     f, ctl = field
     t0 = time.time()
     ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
