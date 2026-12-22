@@ -11,7 +11,8 @@ of this software: the button on the machine and the RC kill.
 
 **Second review.** A second reviewer (Gemini) read the code after the first review and found eight things, one of them
 critical: a machine creeping at 0.10 to 0.15 m/s after a stop was never stopped the hard way. All eight were checked
-against the code, all eight held, and all are fixed. They are in "Failure by failure" below, marked *(second
+against the code, all eight held, and all are fixed. A look at those fixes found a few more (the watchdog's clock, the
+e-stop at the start, time stamps that are no time), fixed too. They are in "Failure by failure" below, marked *(second
 review)*, each with a test that fails on the code as it was.
 
 ## What can move the machine
@@ -43,6 +44,7 @@ review)*, each with a test that fails on the code as it was.
 | Autopilot dead | Its relay output goes low → relay drops | The wiring |
 | Vehicle not heard from while it drives or is stopping | Bridge, 3 s after its last heartbeat → e-stop and relay off (the vehicle may still hear) | Bridge, autopilot's receiving side |
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
+| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. The engine keeps running: the bridge is there to stop it. At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
@@ -97,6 +99,10 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A flood on the broker while the bridge gives its vehicle an order *(second review)* | Everything that arrived during the upload (up to 10 s) was kept, without limit | The newest 1,000 are kept and the bridge says how many it dropped. Stops are never among them: they are acted on at once, as before |
 | The controller's schedule child process does not end when asked *(second review)* | The controller waited for it without limit on its way out, its broker connection never closed | Killed after 5 s, and collected (`controller.StatusFiles.close`) |
 | The autopilot has been on for 24.9 days and has never heard the bridge (or not for that long) *(second review)* | The watchdog script's silence, as a signed 32-bit number, went **negative**: a relay switched on then was never dropped | Compared as the unsigned number it is (`kill_watchdog.lua`). **Copy the script to the autopilot again** |
+| A heartbeat lands on the autopilot between the watchdog script's two readings of the clock *(second review)* | The silence came out as 49.7 days and **the engine was cut** with the bridge alive | The last heartbeat is read before the time (`kill_watchdog.lua`). **Copy the script to the autopilot again** |
+| The site e-stop is pressed when the bridge starts, and the broker is slow to hand it over *(second review)* | The bridge did not wait for its subscriptions: **the engine's relay could go on** and off again a moment later | It waits until the broker has confirmed them, listens 0.3 s for what the broker kept, and looks for an e-stop before each relay-on (`bus.Bus.start`, `mavlink.relay`) |
+| The broker refuses a subscription, or never confirms it *(second review)* | The program ran on, **deaf to that topic**, and said nothing | It does not start, and names the topic. After a reconnect it leaves the broker, so a machine hears no heartbeat and stops |
+| A phone, tracker or scanner stamps its message with a time that is no time (NaN, Infinity, `true`) *(second review)* | Infinity counted as **this very moment**; the others gave a fix whose age was no number | Refused; the last good fix goes on growing (`tags.Tags._when`) |
 | Memory in long runs | The inbox had no limit | 10,000 messages, stops never dropped. A whole bridge at work for 6 minutes, 180 orders and 60 GPS faults: 69.0 MB throughout, threads and open files constant. A run of hours has not been made |
 
 ## How long a stop takes
@@ -156,7 +162,9 @@ dropped.
 5. **A blade measured from the machine's body** (`--blade-travel`) works its edge out from the command, so a stuck
    actuator cannot be seen.
 6. **Actuators report nothing to dirtlathe.** A wrong position is noticed only by what the machine then does.
-7. **The watchdog script** is checked when the bridge starts, not afterwards.
+7. **The watchdog script is heard, not proved.** It says twice a second that it runs, which copy it is and which relay
+   it watches, and the bridge stops the machine 3 s after the last time (`killWatchdogLost`). That it would cut the
+   engine is shown only by the checklist's `kill -9`.
 8. **The fence has a margin** for turning: 10 m unless `--fence-margin` says less.
 9. **`slow` rules** change the next order, not the one being driven.
 10. **`vda5050`, `nav2` and `opera` have weaker checks**: no stuck-lever or off-path check, a VDA 5050 robot may be
@@ -170,8 +178,8 @@ dropped.
     before trusting it**, and expect to restart the engine if the fix is poor. `dirtlathe stoptime --standing 120`
     measures how much the position of a standing machine wanders, by the same rule. It has not seen a real receiver
     either.
-13. **The bridge does not check which copy of `kill_watchdog.lua` the autopilot runs**, only that one runs. An older
-    copy is accepted. The checklist's line about copying it again is the only safeguard.
+13. **The version of `kill_watchdog.lua`** is a number written in it by hand. The bridge refuses another number, and a
+    copy from before it had one; a copy that somebody has edited and left the number alone is accepted.
 14. **People located by phone still lean on the time of day at the moment a fix arrives**, to know how old the phone
     says it is. A clock that is wrong at that moment makes that one fix look older (a wider circle) or newer than it
     is, until the phone's next fix.
