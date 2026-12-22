@@ -1,0 +1,43 @@
+# ArduPilot Rover settings for a stand-on mini track loader with one actuator on each drive lever, on a Matek H743.
+# Load them in Mission Planner (Config, Full Parameter List, Load from file) or QGroundControl, write them, and RESTART
+# the autopilot. docs/FIELD_SETUP.md says what each part is wired to. Then `dirtlathe preflight` reads them back.
+#
+# UNTRIED ON A MACHINE. Tests load this file into ArduPilot Rover 4.7.3's simulator and drive with it; the simulator has
+# no real board, levers or receiver. What `dirtlathe mavlink` sets by itself (fences, failsafe times, the ground station
+# it listens to) is not here.
+
+# -- the levers: output 1 the left one, output 3 the right one ----------------------------------------------------
+# 73 and 74 are "throttle left" and "throttle right". Set each actuator controller's input to the same range: 1100 full
+# back, 1500 neutral, 1900 full forward. A lever that moves the wrong way: SERVO1_REVERSED or SERVO3_REVERSED 1.
+SERVO1_FUNCTION,73
+SERVO3_FUNCTION,74
+SERVO1_MIN,1100
+SERVO1_TRIM,1500
+SERVO1_MAX,1900
+SERVO3_MIN,1100
+SERVO3_TRIM,1500
+SERVO3_MAX,1900
+
+# -- the engine's kill relay on output 11, which is pin 60 of this board ------------------------------------------
+# Off at power-up and not inverted: the engine cannot run until the bridge has switched it on.
+SERVO11_FUNCTION,-1
+RELAY1_FUNCTION,1
+RELAY1_PIN,60
+RELAY1_DEFAULT,0
+RELAY1_INVERTED,0
+
+# -- the engine's watchdog: copy dirtlathe/kill_watchdog.lua to APM/scripts/ on the SD card ------------------------
+SCR_ENABLE,1
+
+# -- route planning round the fences: the bridge sets it too, but it counts only from a restart --------------------
+OA_TYPE,2
+
+# -- no radio receiver on the autopilot -----------------------------------------------------------------------------
+# The hand-held kill has a receiver of its own that acts on the engine, not on the autopilot. With none on the autopilot
+# its radio failsafe would hold the machine for ever. IF YOU ADD A RECEIVER to drive by hand, set this to 1.
+FS_THR_ENABLE,0
+
+# -- the RTK receiver (one Unicore UM980) on the port marked for GPS -------------------------------------------------
+# 5: GPS. 24: a Unicore receiver with one antenna.
+SERIAL3_PROTOCOL,5
+GPS1_TYPE,24

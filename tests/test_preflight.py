@@ -28,7 +28,8 @@ from dirtlathe.runtime.preflight import (
 # Settings with nothing wrong: relay 0 on output 11 of the autopilot on the buy list, levers on outputs 1 and 3.
 RIGHT = {"SCR_ENABLE": 1, "DLK_RELAY": -1, "RELAY1_FUNCTION": 1, "RELAY1_PIN": 60, "RELAY1_DEFAULT": 0,
          "RELAY1_INVERTED": 0, "SERVO1_FUNCTION": 73, "SERVO3_FUNCTION": 74, "SERVO11_FUNCTION": -1,
-         "ARMING_SKIPCHK": 0, **{names[0]: want for names, want, _ in VEHICLE_SETUP}}
+         "ARMING_SKIPCHK": 0, "EK3_SRC1_YAW": 1, "COMPASS_ENABLE": 1, "COMPASS_DEV_ID": 97539,
+         **{names[0]: want for names, want, _ in VEHICLE_SETUP}}
 SITE = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
 probe p { kind static; sensor lidar; rate 5 s; accuracy 0.05 ft }
@@ -59,6 +60,7 @@ def test_the_right_settings_pass():
     ("SERVO3_FUNCTION", 73, "drive outputs"),         # both levers on one side
     ("SERVO1_FUNCTION", 26, "drive outputs"),         # set up as a car that steers
     ("ARMING_SKIPCHK", 8, "arming checks"),
+    ("COMPASS_DEV_ID", 0, "heading"),                 # set to a compass that is not there
 ])
 def test_one_wrong_setting_is_found(name, value, what):
     """Each mistake that can be typed in is named, and only its own line changes."""
@@ -78,6 +80,12 @@ def test_what_the_bridge_sets_is_no_mistake():
     assert of(param_checks({**old, "ARMING_CHECK": 1}, 0))["arming checks"] is True      # Rover 4.6 and older
     assert of(param_checks({**old, "ARMING_CHECK": 0}, 0))["arming checks"] is False
     assert of(param_checks(old, 0))["arming checks"] is None
+
+
+def test_where_the_heading_comes_from():
+    """Two antennas are good. A heading worked out from movement is for a person to judge."""
+    for source, ok in ((2, True), (3, True), (8, None), (6, None)):
+        assert of(param_checks({**RIGHT, "EK3_SRC1_YAW": source, "COMPASS_DEV_ID": 0}, 0))["heading"] is ok
 
 
 def test_the_program():

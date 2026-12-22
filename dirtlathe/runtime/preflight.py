@@ -75,7 +75,8 @@ def program_checks(model: Model, machine: str) -> list[Check]:
 def wanted_params(relay: int | None) -> list[str]:
     """The parameters `param_checks` looks at, besides those the bridge sets (`VEHICLE_SETUP`)."""
     n = None if relay is None else relay + 1
-    names = ["ARMING_SKIPCHK", "ARMING_CHECK", *(f"SERVO{i}_FUNCTION" for i in OUTPUTS)]
+    names = ["ARMING_SKIPCHK", "ARMING_CHECK", "EK3_SRC1_YAW", "COMPASS_ENABLE", "COMPASS_DEV_ID",
+             *(f"SERVO{i}_FUNCTION" for i in OUTPUTS)]
     if n is not None:
         names += ["SCR_ENABLE", WATCHDOG_PARAM, *(f"RELAY{n}_{w}" for w in ("FUNCTION", "PIN", "DEFAULT", "INVERTED"))]
     return names
@@ -105,6 +106,7 @@ def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
     out.append(Check("drive outputs", both, f"left lever on output {sides['left'][0]}, right on {sides['right'][0]}"
                      if both else f"left lever (SERVOn_FUNCTION {LEFT}) on outputs {sides['left'] or 'none'}, right "
                      f"({RIGHT}) on {sides['right'] or 'none'}: one each is needed"))
+    out.append(_heading(p))
     if "ARMING_SKIPCHK" in p:                                    # 4.7 names the checks left out; older ones those made
         skips = p["ARMING_SKIPCHK"] != 0
     elif "ARMING_CHECK" in p:
@@ -121,6 +123,22 @@ def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
                          ". Start it once, then RESTART the autopilot: OA_TYPE counts only from its start"
                          if "OA_TYPE" in differ else "") if differ else "already as the bridge wants them"))
     return out
+
+
+def _heading(p: dict[str, float]) -> Check:
+    """Where the autopilot takes its heading from. A machine on tracks turns on the spot, so its position does not tell
+    which way it faces, and some boards (the Matek H743) have no compass of their own."""
+    source = p.get("EK3_SRC1_YAW")
+    if source in (2, 3):
+        return Check("heading", True, "from a receiver with two antennas")
+    if source == 8:
+        return Check("heading", None, "worked out from movement: it has none until it has been driven, and at 1 mph "
+                                      "there is little to go by")
+    if source == 1:
+        there = p.get("COMPASS_ENABLE") == 1 and p.get("COMPASS_DEV_ID", 0) != 0
+        return Check("heading", there, "from a compass" if there else
+                     "set to a compass, and there is none: connect one, or use a receiver with two antennas")
+    return Check("heading", None, "could not be read" if source is None else f"EK3_SRC1_YAW is {source:g}")
 
 
 def position_checks(gps: Any, ekf: bool | None, wander: dict | None, at: tuple[float, float] | None,
