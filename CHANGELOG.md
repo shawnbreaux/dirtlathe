@@ -3,6 +3,16 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+For the first field test. **None of it has run on a machine.**
+- **`dirtlathe stoptime`** times a stop and measures how far the machine goes, from the autopilot's own reports on a
+  telemetry port of its own: when it went to HOLD, disarmed, dropped the kill relay and stood still, and whether it
+  then stayed. The stop is a command (`--do`) or given by hand. `--standing` measures how much a standing machine's
+  position wanders, by the rule the bridge cuts the engine by. `--record` keeps the results and `--show` prints them as
+  the checklist's table. It only listens: no heartbeat, no mode, no parameter. Against ArduPilot Rover's simulator it
+  is compared with the simulator's own position.
+
 ## [0.0.18] - 2026-12-22
 
 Findings of an audit of the runtime's safety rules (21 December), each with a test that fails on the code as it was:

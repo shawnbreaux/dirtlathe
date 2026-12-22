@@ -34,6 +34,7 @@ from dirtlathe.geo import Frame
 from dirtlathe.landxml import write_grid_tin
 from dirtlathe.runtime.bus import Bus
 from dirtlathe.runtime.mavlink import watchdog_script
+from dirtlathe.runtime.stoptime import run_stoptime
 
 pytestmark = [pytest.mark.slow, pytest.mark.skipif(ARDUROVER is None, reason="needs ArduPilot Rover SITL (ARDUROVER)")]
 
@@ -286,6 +287,24 @@ def test_the_bridge_crashes(field):
     stays(f)
     ctl.ready(timeout=30)
     drive(f, ctl, "o2")
+
+
+def test_the_stop_timer_agrees_with_the_simulator(field):
+    """`dirtlathe stoptime`, listening on a third port, times the bridge's death as the simulator itself saw it, and
+    finds a standing rover standing. Nothing it sends keeps the failsafe or the watchdog from acting."""
+    f, _ = field
+    began = time.time()
+    r = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "kill -9", f"kill -9 {f.procs['bridge'].pid}", watch_s=5.0)
+    t0 = next(t for t, m in f.rover.modes if m == 4 and t > began) - r["hold_s"]
+    hold, rest, far = f.rover.stops(t0)
+    show("stop timer: the simulator", hold, rest, far)
+    show("stop timer: what it said", r["hold_s"], r["rest_s"] or math.nan, r["distance_m"] or math.nan, r["why"])
+    assert r["ok"] is True and r["do_status"] == 0 and r["moved_again_m"] < 0.3, r
+    assert abs(r["rest_s"] - rest) < 0.5 and abs(r["distance_m"] - far) < 0.4, (r, rest, far)
+    assert r["relay_off_s"] < 1.2                                  # it is not taken for the bridge
+    still = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "", standing_s=15.0)
+    print(f"      standing: {still}", flush=True)
+    assert still["ok"] is True
 
 
 def test_the_controller_falls_silent(field):
