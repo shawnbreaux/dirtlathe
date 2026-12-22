@@ -3,6 +3,17 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+- **The bridge knows which copy of `kill_watchdog.lua` the autopilot runs, and whether it still runs.** The script says so
+  twice a second, with its version and the relay it watches. The bridge will not start with another copy or another
+  relay, and holds the machine when it has not heard it for 3 s (`killWatchdogLost`). It was looked for once, at the
+  start, and any copy was accepted. **Copy the script to the autopilot again: the bridge refuses the old one.**
+  It has to say so twice, half a second apart, before the bridge starts; what it said some time ago does not count, nor
+  what another component or vehicle says; and the engine's relay stays off until it is heard.
+- **An error in `kill_watchdog.lua` cannot end it**, not even when the message about the error fails too, and it looks again
+  after 0.1 s and not after 1 s.
+
 ## [0.0.18] - 2026-12-22
 
 Simulator

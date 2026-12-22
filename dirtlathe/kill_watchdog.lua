@@ -17,6 +17,11 @@ Install, once per autopilot:
 `dirtlathe mavlink --kill-relay N` checks that this script is running (it reads DLK_RELAY) and sets DLK_RELAY to N.
 It will not start without it.
 
+Twice a second it tells every ground station that it is alive: the message NAMED_VALUE_FLOAT "DLK_WDOG", whose value is
+this copy's VERSION times 100 plus the number of the relay it watches, or 0 while it watches none that is set up. The
+bridge will not start without hearing its own version and its own relay, and stops the machine when it has not heard
+that for 3 s.
+
 Parameters it adds:
   DLK_RELAY  the relay to watch (0 is RELAY1); -1, the default, watches none. Set by the bridge.
 
@@ -24,9 +29,11 @@ The silence is measured from the last message of the system named by MAV_GCS_SYS
 own id (254), the same clock the ground-station failsafe uses.
 ]]
 
+local VERSION = 3               -- the same number as WATCHDOG_VERSION in runtime/mavlink.py: raise both with every change
+local ALIVE_MS = 500            -- how often it says that it is alive
 local PARAM_KEY = 74            -- this script's parameter table: any number from 0 to 200 no other script uses
 local PERIOD_MS = 100           -- how often it looks: ten times a second
-local RETRY_MS = 1000           -- after an error, the next look
+local SAY_EVERY = 10            -- while looks go on failing, only every tenth is told of: once a second
 local MAX_TIMEOUT_S = 0.8       -- whatever the parameters say: the machine must have stopped within 2 s
 local MIN_TIMEOUT_S = 0.5       -- a timeout of 0 would cut the engine between two heartbeats (they come 0.2 s apart)
 local CRITICAL, WARNING, INFO = 2, 4, 6   -- MAV_SEVERITY
@@ -34,6 +41,7 @@ local CRITICAL, WARNING, INFO = 2, 4, 6   -- MAV_SEVERITY
 assert(param:add_table(PARAM_KEY, "DLK_", 1), "dirtlathe kill: could not add the DLK_ parameters")
 assert(param:add_param(PARAM_KEY, 1, "RELAY", -1), "dirtlathe kill: could not add DLK_RELAY")
 
+local alive_at = nil            -- when it last said so
 local warned = nil              -- the relay last warned about as not set up, so the warning is sent once
 
 -- The relay to watch, as an integer, or nil for none.
@@ -50,6 +58,18 @@ end
 local function timeout_ms()
   local s = (param:get("FS_GCS_TIMEOUT") or MAX_TIMEOUT_S) + (param:get("FS_TIMEOUT") or 0)
   return math.floor(math.min(math.max(s, MIN_TIMEOUT_S), MAX_TIMEOUT_S) * 1000)
+end
+
+-- Say that this script is alive, which copy it is and which relay it watches, or 0 if it watches nothing. Not from the
+-- error path: a script that fails falls silent, and the bridge stops the machine.
+local function say_alive()
+  local now = millis()
+  if alive_at ~= nil and now - alive_at < uint32_t(ALIVE_MS) then
+    return
+  end
+  alive_at = now
+  local r = watched()
+  gcs:send_named_float("DLK_WDOG", (r ~= nil and relay:enabled(r)) and VERSION * 100 + r or 0)
 end
 
 -- One look: if the watched relay is on and the bridge has been silent too long, switch it off.
@@ -90,17 +110,38 @@ local function check()
   end
 end
 
+-- Switch the watched relay off, whatever state it is in.
+local function let_go()
+  local r = watched()
+  if r ~= nil then
+    relay:off(r)
+  end
+end
+
+-- Say what went wrong.
+local function complain(err)
+  gcs:send_text(CRITICAL, "dirtlathe kill: error, relay off: " .. tostring(err))
+end
+
+local failures = 0              -- looks that have failed in a row
+
 -- The loop ArduPilot calls. An error is caught, so the script keeps watching, and it switches the relay off first:
--- a watchdog that has failed must not leave the engine running.
+-- a watchdog that has failed must not leave the engine running. ArduPilot ends a script whose loop raises an error, so
+-- nothing here may: whatever can fail (sending the message about the failure too, when memory has run out) is a function
+-- of its own that is called protected. And it looks again as soon as ever: switching the relay off may have failed.
 local function loop()
   local ok, err = pcall(check)
-  if not ok then
-    local found, r = pcall(watched)
-    if found and r ~= nil then
-      pcall(relay.off, relay, r)
+  if ok then
+    ok, err = pcall(say_alive)    -- after the look: saying so must never come before doing it
+  end
+  if ok then
+    failures = 0
+  else
+    pcall(let_go)
+    if failures % SAY_EVERY == 0 then
+      pcall(complain, err)
     end
-    gcs:send_text(CRITICAL, "dirtlathe kill: error, relay off: " .. tostring(err))
-    return loop, RETRY_MS
+    failures = failures + 1
   end
   return loop, PERIOD_MS
 end
