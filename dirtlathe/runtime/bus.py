@@ -206,19 +206,20 @@ class Bus:
         # Not ours: ignore malformed traffic. JSON nested thousands deep raises RecursionError; nothing a stranger
         # sends may end this thread, because every later stop would go unheard.
         payload: Any = None
+        data = msg.payload or b""                     # paho gives bytes, empty ones for no payload
         with contextlib.suppress(ValueError, UnicodeDecodeError, RecursionError):
             try:
-                payload = json.loads(msg.payload)
+                payload = json.loads(data)
             except ValueError:
                 if self.raw:
-                    payload = msg.payload.decode("utf-8")
+                    payload = data.decode("utf-8")
             if self.raw:
                 self.inbox.put((msg.topic, payload))
                 return
         if isinstance(payload, dict):                               # every dirtlathe message is a JSON object
             self.inbox.put((msg.topic, payload))
         elif msg.topic.endswith(NEVER_DROPPED) and not self.raw:
-            self.inbox.put((msg.topic, {"malformed": bytes(msg.payload[:40]).decode("utf-8", "replace")}))
+            self.inbox.put((msg.topic, {"malformed": bytes(data[:40]).decode("utf-8", "replace")}))
 
     def start(self, subs: list[str], timeout: float = 10.0) -> Bus:
         """Connect, start the network thread and subscribe to `subs`, and wait until the broker has confirmed every

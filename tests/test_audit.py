@@ -137,8 +137,8 @@ def say(bus: Bus, topic: str, payload: bytes) -> list:
     return got
 
 
-@pytest.mark.parametrize("payload", [b"garbage", b"", b"true", b"[1]", b"\xff\xfe", b"[" * 50_000],
-                         ids=["words", "nothing", "true", "list", "bytes", "nested"])
+@pytest.mark.parametrize("payload", [b"garbage", b"", None, b"true", b"[1]", b"\xff\xfe", b"[" * 50_000],
+                         ids=["words", "nothing", "none", "true", "list", "bytes", "nested"])
 def test_an_e_stop_that_cannot_be_read_is_an_e_stop(payload):
     """docs/SAFETY.md promised that a garbled stop is a stop. One that was no JSON object never reached the machine."""
     bus = Bus("127.0.0.1:1", "never-connected")
