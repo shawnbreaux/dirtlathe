@@ -15,7 +15,27 @@ import time
 
 import numpy as np
 
+from .. import wire
 from .bus import Bus
+
+
+def tidy(broker: str, model) -> None:
+    """Remove what an earlier run left with the broker. An e-stop left pressed is released with a message that says so:
+    an empty one would clear it too, but whoever is listening (a dashboard left open) takes an e-stop message that says
+    nothing as a press."""
+    site = model.site["name"]
+    estop = wire.topic(site, None, "estop")
+    cleaner = Bus(broker, f"dirtlathe-site-launcher-{site}").start([estop])
+    try:
+        for t in [f"dirtlathe/v0/{site}/status", f"sim/{site}/world/truth", f"sim/{site}/clock", f"sim/{site}/faults",
+                  *(f"dirtlathe/v0/{site}/{n}/connection" for n in model.machines)]:
+            cleaner.clear(t)
+        time.sleep(0.3)
+        if any(msg.get("pressed") is not False for _, msg in cleaner.drain()):
+            cleaner.pub(estop, wire.estop(site, 0, False, "a new simulated site", ts=time.time()), qos=1, retain=True,
+                        wait=5.0)
+    finally:
+        cleaner.stop()
 
 
 def launch(path: str, broker: str, speed: float, faults_path: str | None, model, until_done: bool = True,
@@ -29,15 +49,7 @@ def launch(path: str, broker: str, speed: float, faults_path: str | None, model,
     code.
     """
     site = model.site["name"]
-    cleaner = Bus(broker, f"dirtlathe-site-launcher-{site}").start([])
-    try:
-        for t in [f"dirtlathe/v0/{site}/status", f"dirtlathe/v0/{site}/estop", f"sim/{site}/world/truth",
-                  f"sim/{site}/clock", f"sim/{site}/faults",
-                  *(f"dirtlathe/v0/{site}/{n}/connection" for n in model.machines)]:
-            cleaner.clear(t)                         # nothing retained from an earlier run
-        time.sleep(0.3)
-    finally:
-        cleaner.stop()
+    tidy(broker, model)
     base = [sys.executable, "-m", "dirtlathe.cli", "_role", path, "--broker", broker]
     out = subprocess.DEVNULL if quiet else None
     procs: list[subprocess.Popen] = []

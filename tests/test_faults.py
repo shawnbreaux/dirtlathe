@@ -1085,6 +1085,30 @@ def test_after_an_e_stop_the_machine_never_says_it_is_ready(rig):
     assert all(s["safetyState"] == "stopped" and not s["driving"] for s in r.ctl.states[n:])
 
 
+def test_a_new_simulated_site_does_not_press_the_e_stop(mqtt_broker):
+    """Before it starts, a simulated site removes what an earlier run left with the broker. An empty message on the
+    e-stop's topic counts as a press, so an e-stop that was left pressed is released in words, and where there is none
+    nothing is sent."""
+    from dirtlathe.runtime.site import tidy
+    model, topic = program(), wire.topic("yard", None, "estop")
+    watch = Bus(mqtt_broker, "tidy-watch").start([topic])
+    try:
+        tidy(mqtt_broker, model)
+        assert watch.drain(0.5) == []
+        watch.pub(topic, wire.estop("yard", 1, True, "left pressed", ts=time.time()), qos=1, retain=True, wait=5.0)
+        assert [m["pressed"] for _, m in watch.drain(5.0)] == [True]
+        tidy(mqtt_broker, model)
+        assert [m.get("pressed") for _, m in watch.drain(5.0)] == [False]
+        late = Bus(mqtt_broker, "tidy-late").start([topic])                # and that is what the broker keeps
+        try:
+            assert [m.get("pressed") for _, m in late.drain(5.0)] == [False]
+        finally:
+            late.stop()
+    finally:
+        watch.clear(topic)
+        watch.stop()
+
+
 def test_another_component_of_the_vehicle_is_not_its_autopilot(monkeypatch):
     """A gimbal on the same vehicle (the same system id, a component id of its own) sends heartbeats, which are never
     "armed". Heard first, it is not taken for the vehicle. Its heartbeats used to end an e-stop's repeated disarm while
