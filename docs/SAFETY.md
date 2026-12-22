@@ -148,7 +148,9 @@ dropped.
    best (`mqtt: stats_interval: 15`). Until then its last picture stands. And a statistics message is believed until
    the next one comes: if Frigate stopped sending statistics while still answering, the old rates would stand.
 3. **A slow position drift** is not seen: an RTK fix on a wrong solution, a base station that was moved, or a wrong
-   `--origin` puts the fences in the wrong place with every check content. Check a known mark each time.
+   `--origin` puts the fences in the wrong place with every check content. Check a known mark each time:
+   `dirtlathe preflight --mark X,Y --marks FILE` reads the receiver on the mark, twice, ten minutes apart. **It is a
+   check before the start, not a watch**: a base that is moved during the work is still not seen.
 4. **With the kill relay absent** (`--kill-relay` not given) a stuck lever cannot be stopped by software.
 5. **A blade measured from the machine's body** (`--blade-travel`) works its edge out from the command, so a stuck
    actuator cannot be seen.

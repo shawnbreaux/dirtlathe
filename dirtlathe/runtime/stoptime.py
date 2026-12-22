@@ -161,7 +161,8 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
 
 # -- listening to the autopilot -----------------------------------------------------------------------------------
 class Listener:
-    """An autopilot heard on a port of its own. Nothing is asked of it but to send its messages here."""
+    """An autopilot heard on a port of its own. Nothing is asked of it but to send its messages here (`preflight.py`,
+    which shares this, also reads its parameters)."""
 
     def __init__(self, url: str, timeout: float = 30.0, relay: int = 0):
         """Connect (a pymavlink connection string) and wait for the vehicle's heartbeat. `relay` is the kill relay, as
@@ -173,6 +174,7 @@ class Listener:
         self.track: deque[Sample] = deque(maxlen=MAX_TRACK)
         self.changes: deque[Change] = deque(maxlen=MAX_CHANGES)
         self.now: dict[str, Any] = {}                    # the latest value of each thing that `changes` follows
+        self.newest: dict[str, Any] = {}                 # the vehicle's newest message of each type
         self.relay = relay
         self.origin: tuple[float, float] | None = None   # the first position: metres are counted from there
         self.m: Any = mavutil.mavlink_connection(url, source_system=LISTENER_SYSTEM)
@@ -186,10 +188,10 @@ class Listener:
                     break
                 if time.monotonic() > end:
                     raise ValueError(f"no vehicle heard on {url}")
-            self.system = hb.get_srcSystem()
+            self.system, self.component = hb.get_srcSystem(), hb.get_srcComponent()
             # HEARTBEAT, GLOBAL_POSITION_INT, GPS_RAW_INT, EKF_STATUS_REPORT, RELAY_STATUS, on this port only.
             for msg_id, hz in ((0, 10), (33, 10), (24, 5), (193, 5), (376, 10)):
-                self.m.mav.command_long_send(self.system, hb.get_srcComponent(), 511, 0, msg_id, 1e6 / hz,
+                self.m.mav.command_long_send(self.system, self.component, 511, 0, msg_id, 1e6 / hz,
                                              0, 0, 0, 0, 0)
             self.take(hb)
         except BaseException:
@@ -211,6 +213,7 @@ class Listener:
         if msg.get_srcSystem() != self.system:
             return
         t = msg.get_type()
+        self.newest[t] = msg
         if t == "HEARTBEAT" and msg.type != 6 and msg.autopilot != 8:
             self._set("mode", msg.custom_mode)
             self._set("armed", bool(msg.base_mode & 128))

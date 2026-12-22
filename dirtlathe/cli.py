@@ -12,7 +12,8 @@
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire);
-                             stoptime (time and measure a stop, from the autopilot's own reports)
+                             preflight (before the bridge: settings, position, known mark, broker), stoptime (time
+                             and measure a stop, from the autopilot's own reports)
 
 Run `dirtlathe <command> --help` for a command's options. Heavy or optional modules are imported inside the
 commands that need them, so `dirtlathe check` starts fast and works with nothing but numpy installed.
@@ -486,6 +487,23 @@ def add_field_commands(sub) -> None:
                    "GPS, whose antenna rides on the blade or its frame (default: the vehicle's own position)")
     g.add_argument("--blade-zero", type=float, metavar="Z", help="measure --blade-height: lower the blade onto a "
                    "mark of site elevation Z, print the height, and exit")
+    p = sub.add_parser("preflight", help="before `dirtlathe mavlink`: read the autopilot's settings, its position, a "
+                                         "known mark and the broker, and say what is not right; it changes nothing")
+    p.add_argument("file")
+    p.add_argument("--machine", required=True, help="the dirtlathe machine this vehicle is")
+    p.add_argument("--vehicle", required=True, metavar="URL", help="pymavlink connection, as for `dirtlathe mavlink` "
+                   "(with the bridge stopped, or another port)")
+    p.add_argument("--broker", help="also look at the broker, the site e-stop and the clocks")
+    p.add_argument("--kill-relay", type=int, metavar="N", help="the engine's kill relay, as for `dirtlathe mavlink`")
+    p.add_argument("--min-fix", type=int, default=6, choices=range(0, 7), metavar="0-6",
+                   help="the fix that is needed (default 6, RTK fixed)")
+    p.add_argument("--mark", type=_pair, metavar="X,Y", help="the GPS antenna stands on a mark at these site "
+                   "coordinates: compare")
+    p.add_argument("--marks", metavar="FILE", help="keep the readings of the mark in this JSON-lines file, so that the "
+                   "second one, ten minutes later, is compared with the first")
+    p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="as for `dirtlathe mavlink`")
+    p.add_argument("--json", action="store_true")
+    _frame_args(p)
     p = sub.add_parser("stoptime", help="time a stop of an ArduPilot vehicle and measure how far it goes, from its own "
                                         "reports on a second telemetry port; it only listens")
     p.add_argument("--vehicle", metavar="URL", help="pymavlink connection on a port the bridge does not use, e.g. "
@@ -1154,6 +1172,18 @@ def cmd_mavlink(model, a) -> None:
                 kill_relay=a.kill_relay, margin_m=a.fence_margin)
 
 
+def cmd_preflight(model, a) -> None:
+    """`dirtlathe preflight`: look at everything the bridge does not. Exits with status 1 if something is wrong."""
+    from .runtime.preflight import run_preflight, text
+    if not a.origin and not a.crs:
+        raise ValueError("--origin is needed: the same one the bridge is given")
+    checks = run_preflight(model, a.machine, a.vehicle, _frame(_grid(model, a), a), a.kill_relay, a.min_fix, a.broker,
+                           a.mark, a.marks, a.fence_margin)
+    print(json.dumps([c._asdict() for c in checks], indent=2) if a.json else text(checks))
+    if any(c.ok is False for c in checks):
+        sys.exit(1)
+
+
 def cmd_stoptime(a) -> None:
     """`dirtlathe stoptime`: time a stop from the autopilot's reports. Exits with status 1 if it was not ok."""
     from .runtime.stoptime import run_stoptime, show
@@ -1436,7 +1466,8 @@ def cmd_role(model, a) -> None:
 
 # Sub-command name to the function that runs it. Their errors (ValueError, OSError) are printed as one line, without a
 # traceback.
-FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink, "vda5050": cmd_vda5050,
+FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink": cmd_mavlink,
+                  "preflight": cmd_preflight, "vda5050": cmd_vda5050,
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
                   "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "delay": cmd_delay,
                   "obstacle": cmd_obstacle, "schedule": cmd_schedule, "sense": cmd_sense,
