@@ -12,6 +12,7 @@
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
     Simulate a site          simulate-site, soil-calibrate
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire);
+                             drive (one machine, one straight line, for its first movement);
                              preflight (before the bridge: settings, position, known mark, broker), stoptime (time
                              and measure a stop, from the autopilot's own reports)
 
@@ -81,7 +82,7 @@ def _delivered(ok: bool, what: str) -> None:
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
-                "sense", "terrain", "blade", "stoptime"}
+                "sense", "terrain", "blade", "stoptime", "drive"}
 
 
 def _stop_cleanly_on_sigterm() -> None:
@@ -568,6 +569,13 @@ def add_field_commands(sub) -> None:
     p.add_argument("--broker", default="localhost:1883")
     p.add_argument("--timeout", type=float, default=120.0, metavar="S", help="how long one pass may take")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("drive", help="drive one machine in a straight line to a point, without digging, for the first "
+                                     "movement and for trying the stops (IT DRIVES: clear the area)")
+    p.add_argument("file")
+    p.add_argument("--machine", required=True, help="the machine, as the program names it")
+    p.add_argument("--to", required=True, type=_pair, metavar="X,Y", help="where to, site coordinates")
+    p.add_argument("--mph", type=float, default=1.0, help="its speed at most (default 1; never above its max_speed)")
+    p.add_argument("--broker", default="localhost:1883")
     p = sub.add_parser("vda5050", help="drive a VDA 5050 3.0 mobile robot as a dirtlathe machine")
     p.add_argument("file")
     p.add_argument("--machine", required=True, help="the dirtlathe machine this robot is")
@@ -1172,6 +1180,17 @@ def cmd_mavlink(model, a) -> None:
                 kill_relay=a.kill_relay, margin_m=a.fence_margin)
 
 
+def cmd_drive(model, a) -> None:
+    """`dirtlathe drive`: one straight line for one machine. Exits with status 1 if it did not get there."""
+    from .drive import drive
+    try:
+        ok = drive(model, a.machine, a.broker, a.to, a.mph * 0.44704, say=lambda s: print(s, flush=True))
+    except KeyboardInterrupt:                    # the machine has been told to stop on the way out
+        ok = False
+    if not ok:
+        sys.exit(1)
+
+
 def cmd_preflight(model, a) -> None:
     """`dirtlathe preflight`: look at everything the bridge does not. Exits with status 1 if something is wrong."""
     from .runtime.preflight import run_preflight, text
@@ -1471,7 +1490,8 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
                   "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "delay": cmd_delay,
                   "obstacle": cmd_obstacle, "schedule": cmd_schedule, "sense": cmd_sense,
-                  "broker": cmd_broker, "conform": cmd_conform, "nav2": cmd_nav2, "blade": cmd_blade,
+                  "broker": cmd_broker, "conform": cmd_conform, "drive": cmd_drive, "nav2": cmd_nav2,
+                  "blade": cmd_blade,
                   "_role": cmd_role, "monitor": cmd_monitor,
                   "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea}
 

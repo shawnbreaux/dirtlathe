@@ -2,6 +2,8 @@
 
 Print it. One person reads, one does. **Any box that cannot be ticked ends the test for the day.**
 
+From parts to here: [FIELD_SETUP.md](FIELD_SETUP.md).
+
 Date ____________  Place ____________________________  Machine ____________________
 
 Holds the RC kill, and does nothing else ____________________  At the computer ____________________
@@ -69,6 +71,9 @@ engine off, the machine stands, so only "relay off" counts here.
       standing still. Fastest ______ m/s (0.10 at most), spread ______ m
 
 ## E. First movement: open ground, 1 mph, 10 m straight, no digging
+
+`dirtlathe drive site.dirt --machine dz1 --to X,Y` gives it that line to drive, and nothing to dig: it waits for
+`dirtlathe resume` and then sets off at once. [FIELD_SETUP.md](FIELD_SETUP.md) has every command in order.
 
 **Nobody walks up to it while it moves**: every stop here is given from a distance (the button was tried in C). Mark
 where the track is when the stop is given, and measure to where it ends once the engine is off.

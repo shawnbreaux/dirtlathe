@@ -15,6 +15,14 @@ before 1.0 any minor release may change the language.
   after 0.1 s and not after 1 s.
 
 For the first field test. **None of it has run on a machine.**
+- **`docs/FIELD_SETUP.md`: from parts to the first bench run**, with `examples/field/loader.param` (the autopilot's
+  settings for a two-lever machine on a Matek H743) and `examples/field/first_drive.dirt` (a 60 ft square, 1 mph). In
+  ArduPilot Rover's simulator the settings file is loaded, checked, driven and stopped, with no radio receiver on the
+  autopilot, as on the loader. It names a gap in the parts: neither that board nor a one-antenna receiver gives a
+  heading, and `preflight` looks for one.
+- **`dirtlathe drive`**: one machine, one straight line, nothing dug, for the first movement and for trying the stops.
+  It waits for a person's resume, and goes on sending the heartbeat after a stop so that it can be seen that the
+  machine stays where it is.
 - **`dirtlathe preflight`** reads, before the bridge is started, what the bridge does not look at: the kill relay's
   settings, which outputs move the levers, the arming checks, the firmware's version, the fix and how much a standing
   machine's position wanders, whether the machine is on the site at all, a known mark (good only when two readings ten

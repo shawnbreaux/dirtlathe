@@ -190,6 +190,7 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe monitor` | Live overview map of the site (aerial photo, machines and trails, finds, stoppages), Prometheus metrics, replay pages, MCAP recording |
 | `dirtlathe mavlink`, `vda5050`, `nav2`, `opera` | Drive a real vehicle as a dirtlathe machine: ArduPilot Rover (with its blade, if nobody is aboard), VDA 5050 robots, any ROS 2 vehicle on Nav2, OPERA machines |
 | `dirtlathe conform` | Check that a machine keeps its side of dirtlathe Wire, whoever built it |
+| `dirtlathe drive` | One machine, one straight line, nothing dug: a real machine's first movement |
 | `dirtlathe preflight` | Before an ArduPilot machine is started: its settings, position, a known mark, the broker |
 | `dirtlathe stoptime` | Time a stop of an ArduPilot machine and measure how far it goes, from its own reports |
 | `dirtlathe nmea` | Publish an RTK receiver's position as a machine's state (GGA, or an AgOpenGPS GPS board's `$PANDA` and `$PAOGI`) |

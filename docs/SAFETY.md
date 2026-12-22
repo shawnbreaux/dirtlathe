@@ -25,6 +25,7 @@ review)*, each with a test that fails on the code as it was.
 | The blade's actuator | `runtime/blade.py` → `implement` → servo output | Moves only while the machine may; frozen while it is stopped |
 | `--blade-zero` | Lowers the blade at once when the command is run | **Nothing: stand clear before running it** |
 | `dirtlathe conform` | Drives short passes, and sends its own resume | The person who runs it |
+| `dirtlathe drive` | One straight line, for the first movement. It stops the machine first and never sends a resume | A person's resume: **it then sets off at once** |
 | `dirtlathe blade` | Valve boards beside AgOpenGPS, a person aboard | The board's work switch |
 | `vda5050`, `nav2`, `opera` | Other vehicles through the same bridge loop | The same `go` |
 | The transmitter or a ground station | Straight to the autopilot | The person holding it; the bridge keeps its hands off |
