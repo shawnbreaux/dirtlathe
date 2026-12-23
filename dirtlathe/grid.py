@@ -110,7 +110,8 @@ class SiteGrid:
         return (self.ny, self.nx)
 
     def surface(self, spec: dict, allow_gaps: bool = False) -> Grid:
-        """A site surface (`design` or `existing`): LandXML or IFC TIN, or GeoTIFF elevation model."""
+        """A site surface (`design` or `existing`): LandXML or IFC TIN, GeoTIFF elevation model, DXF 3D faces, survey
+        points or ESRI ASCII grid (see `surfaces.surface_grid`)."""
         z = surface_grid(spec, self.base_dir, self.x0, self.y0, self.cell, self.nx, self.ny, self.u)
         if not allow_gaps and np.isnan(z).any():
             raise ValueError(f"{spec['file']}: surface does not cover the whole site grid")

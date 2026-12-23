@@ -142,7 +142,7 @@ class Frames:
             s["orders"][msg["machine"]] = o
             return "machines"
         if kind == "status":
-            # The controller sends its whole status every few seconds; events come from comparing it with the one
+            # The controller sends its whole status every second; events come from comparing it with the one
             # before (a task newly done, a rule newly active), so each is logged once, not on every status.
             prev = s["status"] or {}
             for name, tk in msg.get("tasks", {}).items():

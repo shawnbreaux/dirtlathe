@@ -14,11 +14,13 @@ says otherwise). The page lists what the program names and has not been dropped 
 is this computer and nothing answers on its port, a private Mosquitto is started for a simulated site (never for real
 machines, whose broker must be the secured one). Stopping the run, or quitting `dirtlathe ui`, ends every child.
 
-**Safety of the page itself.** It listens on this computer only (127.0.0.1). Every request that changes anything
-must carry the token written into the page when it was served, and must name this computer in its Host header: a web
-site open in another tab can neither press a button here nor reach the page through a name that points at this
-computer. Uploaded names are reduced to a plain file name, and a zip may not write outside its site's folder. The
-e-stop here is the same software stop as `dirtlathe estop`; it does not replace the hard-wired stop on each machine.
+**Safety of the page itself.** By default it listens on this computer only (127.0.0.1); with `--remote` it also
+serves paired devices on the site network over HTTPS (see `remote.py`). Every request that changes anything must
+carry the token written into the page when it was served, and must name this computer in its Host header or come
+from a paired device: a web site open in another tab can neither press a button here nor reach the page through a
+name that points at this computer. Uploaded names are reduced to a plain file name, and a zip may not write
+outside its site's folder. The e-stop here is the same software stop as `dirtlathe estop`; it does not replace the
+hard-wired stop on each machine.
 """
 from __future__ import annotations
 

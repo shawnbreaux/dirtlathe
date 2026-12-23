@@ -2,19 +2,22 @@
 
     Understand a program     check, explain, compile
     Try it on a model        sim (the reference simulator)
-    Start from a design      plan (LandXML grading model -> dirtlathe program)
+    Start from a design      plan (LandXML grading model -> dirtlathe program), inspect (what a LandXML file holds),
+                             level (design a levelled field), swale (design a drainage swale)
     Work with field data     export, terrain, score, nmea
     One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser;
                              --remote: on paired phones too)
     Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill),
                              delay (stop work for a cause), obstacle (report a find: rock, material),
                              schedule (files for project managers)
-    Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive)
+    Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive),
+                             wifi-fit (fit the Wi-Fi distance model to a walk)
     Simulate a site          simulate-site, soil-calibrate
+    Secure the site          broker (write a secured Mosquitto setup)
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire);
                              drive (one machine, one straight line, for its first movement);
                              preflight (before the bridge: settings, position, known mark, broker), stoptime (time
-                             and measure a stop, from the autopilot's own reports)
+                             and measure a stop, from the autopilot's own reports), blade (a grade box beside AgOpenGPS)
 
 Run `dirtlathe <command> --help` for a command's options. Heavy or optional modules are imported inside the
 commands that need them, so `dirtlathe check` starts fast and works with nothing but numpy installed.
@@ -232,7 +235,7 @@ def _is_survey_csv(path: str) -> bool:
 
 
 def load_ground(path: str, grid, frame, a):
-    """Measured ground on the site grid from 'existing', a survey CSV, a point cloud, a GeoTIFF DEM or an
+    """Measured ground on the site grid from 'existing', a survey (CSV or GeoJSON), a point cloud, a GeoTIFF DEM or an
     OpenDroneMap project folder."""
     import os
 
@@ -778,7 +781,7 @@ def cmd_swale(a) -> None:
 
 def cmd_export(model, a) -> None:
     """`dirtlathe export`: write the design, or the next-pass target computed from measured ground, in a format field
-    tools load (LandXML, OpenGrade3D, AgOpenGPS, GeoTIFF, GeoJSON).
+    tools load (LandXML, DXF, OpenGrade3D, AgOpenGPS, GeoTIFF, GeoJSON).
     """
     from . import export
     from .target import next_target
@@ -823,6 +826,7 @@ def cmd_export(model, a) -> None:
     _show(out, a.json)
 
 
+# The files `terrain --watch` takes for scans; anything else that appears in the folder is ignored.
 SCAN_TYPES = (".las", ".laz", ".pcd", ".xyz", ".csv", ".geojson", ".tif", ".tiff")
 
 
@@ -1262,8 +1266,8 @@ def _si(text: str, units: dict[str, float]) -> float:
 
 
 def cmd_soil_calibrate(model, a) -> None:
-    """`dirtlathe soil-calibrate`: compute a roller's settlement per pass with Project Chrono and save it for `simulate-
-    site --soil-table`. The output file holds one table per roller; an existing file is added to.
+    """`dirtlathe soil-calibrate`: compute a roller's settlement per pass with Project Chrono and save it for
+    `simulate-site --soil-table`. The output file holds one table per roller; an existing file is added to.
     """
     import json as _json
 
@@ -1287,7 +1291,7 @@ def cmd_soil_calibrate(model, a) -> None:
             tables = _json.load(f)
     except FileNotFoundError:
         pass
-    if "settlement_m" in tables:
+    if "settlement_m" in tables:             # an older file, a single table with no roller's name: start afresh
         tables = {}
     tables[a.machine] = table
     with open(a.out, "w", encoding="utf-8") as f:

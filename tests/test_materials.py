@@ -13,8 +13,8 @@ Intentional pipe-vs-material disambiguation (not bugs):
     entry wins; ``find("concrete")`` returns the slab, *not* rcp.  This is an intentional
     disambiguation: callers that need pipe-specific behaviour use ``find_pipe()`` to look up
     the rcp/pipe variant.
-  - **``"clay"`` → lean clay, not vcp**: ``"vitrified clay pipe"`` normalizes to ``"clay"``,
-    colliding with ``lean clay`` in the index.  Again, pipe queries should use
+  - **``"clay"`` → lean clay, not vcp**: vitrified clay pipe (``key="vcp"``) has the alias ``"clay"``,
+    which collides with ``lean clay`` in the index.  Again, pipe queries should use
     ``find_pipe()`` for the VCP variant.  These overlaps document where a generic
     ``find()`` lookup returns one material while another exists under the same norm;
     ``find_pipe()`` provides the disambiguation layer.
@@ -328,6 +328,7 @@ class TestNorm:
     """The internal _norm function strips noise and punctuation."""
 
     def test_norm_lowercases(self):
+        """Capital letters make no difference to a name."""
         assert materials._norm("HEAVY CLAY") == "heavy clay"
 
     def test_norm_strips_aashto(self):
@@ -411,14 +412,17 @@ class TestFindStrip:
     """find() handles leading/trailing whitespace."""
 
     def test_leading_spaces(self):
+        """Spaces before a name are ignored."""
         m = materials.find("  fat clay")
         assert m is not None and m.key == "fat clay"
 
     def test_trailing_spaces(self):
+        """Spaces after a name are ignored."""
         m = materials.find("topsoil  ")
         assert m is not None and m.key == "topsoil"
 
     def test_leading_and_trailing_spaces(self):
+        """Spaces on both sides are ignored."""
         m = materials.find("  lean clay  ")
         assert m is not None and m.key == "lean clay"
 

@@ -74,7 +74,9 @@ button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid
 const DATA = /*DIRTLATHE_DATA*/null;
 const site = DATA.site;
 const $ = (id) => document.getElementById(id);
+// The current value of a CSS colour variable.
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// Text from the site made safe to put inside HTML.
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 const U = site.unit, TOL = site.tol, [ROWS, COLS] = site.shape;
 const STALE_S = 3;                          // a position older than this is not shown as current
@@ -139,6 +141,7 @@ $("sound").onclick = () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   audio.resume(); beep(); $("sound").textContent = "Alarm sound on"; $("sound").disabled = true;
 };
+// One short 880 Hz tone that fades out over 0.6 s; silent until the person has turned the sound on.
 function beep() {
   if (!audio) return;
   const o = audio.createOscillator(), g = audio.createGain();
@@ -160,6 +163,7 @@ function colour(q) {                        // the dashboard's seven bands, simp
   if (Math.abs(q) <= 10) return css("--neutral");
   return q > 0 ? css("--high") : css("--low");
 }
+// Draw the map around machine `m`: VIEW_M metres to each side of it.
 function drawMap(m) {
   const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
   cv.width = w * dpr; cv.height = h * dpr;
@@ -239,6 +243,7 @@ function render() {
   drawMap(m && !stale ? m : null);
 }
 
+// Merge one frame from the server into what is shown. Frames only carry what changed.
 function apply(f) {
   for (const k of ["machines", "people", "estop"]) if (f[k] !== undefined) view[k] = f[k];
   if (f.now != null) skew = Date.now() / 1000 - f.now;     // this phone's clock minus the server's

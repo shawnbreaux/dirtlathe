@@ -69,7 +69,7 @@ CHILD_EXIT_S = 5.0         # how long the baseline's child process gets to end w
 
 
 def _r3(t: float | None) -> float | None:
-    """A site time in minutes rounded to the millisecond-ish precision worth sending, or None."""
+    """A site time in minutes rounded to a thousandth of a minute (0.06 s), or None."""
     return None if t is None else round(t, 3)
 
 
@@ -84,6 +84,7 @@ class Controller(Sim):
 
         conn          "online", "offline", "connectionBroken" or "unknown"
         safety        the machine's last reported safetyState
+        errors        the error codes in its last state message
         seen          wall-clock time of its last state message
         x, y          last reported position, site coordinates
         order         the order it says it is running
@@ -98,12 +99,15 @@ class Controller(Sim):
     def __init__(self, model: Model, base_dir: str, bus: Bus, clock: Clock, record: str | None = None,
                  log=print, max_minutes: float = 48 * 60, dt: float = 0.25, live: bool = False,
                  expect_sensors: tuple[str, ...] = ()):
-        """`bus` and `clock` are already connected. `record`, if given, is a file that receives every message sent,
-        one JSON object per line. `live` is for a site of real machines: a rule that clears does not restart
-        them (a person does, with `dirtlathe resume`), a rule's stop is repeated while it holds, and a rule about
-        people stops the site until some people sensor has reported. `expect_sensors` names people sensors the
-        site relies on (`dirtlathe sense`'s `--name`): until each of them has reported, it counts as seeing a person
-        everywhere. Without it only sensors that have reported once are missed when they fall silent.
+        """`bus` and `clock` are already connected. `record`, if given, is a file that receives every order and
+        every action sent to a machine (what goes out through `emit`), one JSON object per line; heartbeats, status
+        and site-wide stops are published directly and are not in it.
+
+        `live` is for a site of real machines: a rule that clears does not restart them (a person does, with
+        `dirtlathe resume`), a rule's stop is repeated while it holds, and a rule about people stops the site until
+        some people sensor has reported. `expect_sensors` names people sensors the site relies on (`dirtlathe
+        sense`'s `--name`): until each of them has reported, it counts as seeing a person everywhere. Without it
+        only sensors that have reported once are missed when they fall silent.
         """
         super().__init__(model, base_dir, events=Events.none(), log=log, max_minutes=max_minutes, dt=dt,
                          start_epoch=clock.epoch)
@@ -797,7 +801,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             ctl.t = clock.minutes()
             done = ctl.step()
             now = time.monotonic()                   # not the time of day, which can be set back
-            if now - last_hb >= HEARTBEAT_EVERY_S:   # five a second; the spec asks for two
+            if now - last_hb >= HEARTBEAT_EVERY_S:   # five a second; the spec asks for at least two
                 last_hb, hb_seq = now, hb_seq + 1
                 bus.pub(wire.topic(site, None, "safety"), wire.safety(site, hb_seq, ts=ctl.ts(), sender=me))
             if now - last_status >= 1.0 or done:

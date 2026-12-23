@@ -166,8 +166,8 @@ def offset_polygon(poly: list, d: float) -> list[tuple[float, float]]:
     """A simple polygon grown by `d` on every side (shrunk, if `d` is negative).
 
     Each edge moves `d` along its outward normal and neighbouring edges are joined where they meet (a mitre
-    join), so a rectangle stays a rectangle. At a very sharp corner the joint would run far out; it is capped
-    at four times `d`.
+    join), so a rectangle stays a rectangle. At a very sharp corner the joint would run far out; the
+    divisor below is held at 0.25 or more, so no corner moves further than about 2.8 times `d`.
     """
     p = np.asarray(poly, float)
     nxt = np.roll(p, -1, axis=0)
@@ -176,6 +176,7 @@ def offset_polygon(poly: list, d: float) -> list[tuple[float, float]]:
     e = nxt - p
     n = side * np.column_stack([e[:, 1], -e[:, 0]]) / np.hypot(e[:, 0], e[:, 1])[:, None]   # outward, per edge
     before = np.roll(n, 1, axis=0)                  # the normal of the edge that ends at each corner
+    # With unit normals a and b, the mitre corner lies at d (a + b) / (1 + a.b) from the old one.
     k = np.maximum(1.0 + np.sum(before * n, axis=1), 0.25)
     out = p + d * (before + n) / k[:, None]
     return [(float(x), float(y)) for x, y in out]

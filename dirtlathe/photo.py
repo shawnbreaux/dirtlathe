@@ -19,7 +19,7 @@ from typing import Any
 
 import numpy as np
 
-MAX_PX = 4096
+MAX_PX = 4096              # longest side, in pixels, of a GeoTIFF photo as it is served
 WORLD_EXT = (".pgw", ".pngw", ".jgw", ".jpgw", ".wld", ".tfw")
 
 
@@ -41,10 +41,13 @@ def _jpeg_size(data: bytes) -> tuple[int, int]:
             i += 1
             continue
         marker = data[i + 1]
+        # Start of image, TEM and the restart markers stand alone: no length and no body follow them.
         if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
             i += 2
             continue
         seg = struct.unpack(">H", data[i + 2:i + 4])[0]
+        # The start-of-frame markers: C0 to CF without C4 (Huffman tables), C8 (reserved) and CC (arithmetic coding).
+        # In them the height and width follow the length (2 bytes) and the sample precision (1 byte).
         if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
             h, w = struct.unpack(">HH", data[i + 5:i + 9])
             return w, h
@@ -69,12 +72,14 @@ def _world_file(path: str) -> list[float]:
 def png(rgb: np.ndarray) -> bytes:
     """An RGB (or RGBA) uint8 image as PNG bytes, with zlib alone."""
     h, w, ch = rgb.shape
+    # Each row starts with its filter type: 0, none.
     raw = b"".join(b"\x00" + rgb[r].tobytes() for r in range(h))
 
     def chunk(kind: bytes, body: bytes) -> bytes:
         """One PNG chunk: length, type, body, CRC."""
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
+    # 8 bits a channel; colour type 6 is RGBA and 2 is RGB; standard compression and filtering, not interlaced.
     head = struct.pack(">IIBBBBB", w, h, 8, 6 if ch == 4 else 2, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b"")
 

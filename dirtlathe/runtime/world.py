@@ -28,9 +28,10 @@ from ..materials import find
 from ..sim import Soil, soil_of
 from .bus import Bus, Clock, tolerant
 
-# Site minutes. Machines read their own entries; the world runs the site-level ones.
 SENSOR_REPEAT_S = 5.0        # a simulated sensor repeats an unchanged "clear" this often (wall seconds)
 
+# What goes wrong on a simulated site unless told otherwise. `from` and `to` are site minutes. Machines read their own
+# entries; the world runs the site-level ones.
 DEFAULT_FAULTS: dict[str, Any] = {
     "person": [{"from": 42, "to": 45, "near": "dz1", "distance_m": 9.0}],
     "probe_outage": [{"from": 95, "to": 118}],

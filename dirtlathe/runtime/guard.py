@@ -14,8 +14,8 @@ to the machine, and answers three questions from the order and from the position
 Every answer but the last is a reason to hold the machine. One that does not stop when told (`NOT_STOPPING`) needs the
 hardest stop there is, and the bridge gives it that.
 
-Only a position that has been reported counts, at the time it was reported. The last one is looked at again fifty times
-a second until the next comes, and that says nothing about the machine.
+Only a position that has been reported counts, at the time it was reported. The last one is looked at again up to
+fifty times a second until the next comes, and that says nothing about the machine.
 
 Nothing here keeps a history that grows: a few seconds of positions, and a few numbers.
 """

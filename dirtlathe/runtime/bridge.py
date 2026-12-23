@@ -6,8 +6,8 @@ protocol and the same as the simulated machines:
 
 * an order becomes the same path the simulated machine drives (`MachineSim.take`);
 * `stop`, site stop, no safety heartbeat for 0.8 s on a real machine (2 s on a
-  simulated site), or a bad GNSS fix pause the
-  vehicle; `resume` lets it go on; e-stop calls the adapter's hardest stop;
+  simulated site), or a bad GNSS fix pause the vehicle; `resume` lets it go on;
+  e-stop calls the adapter's hardest stop;
 * on a real machine (not `sim_world`), whatever stopped it keeps it stopped until a person's `resume`: a fault
   that has gone, a link that is back or this program starting again never moves it. After losing the controller
   it also drops its order;
@@ -25,7 +25,7 @@ protocol and the same as the simulated machines:
   controller withdraws the pass and the machine is free for the next one.
 
 An adapter supplies the protocol: `poll()`, `pose` (site x, y, heading),
-`fix_ok`, `fix_name`, `fault`, `order_error`, `start(path, order, max_speed_ms)`,
+`fix_ok`, `fix_name`, `fault`, `order_error`, `blocked`, `start(path, order, max_speed_ms)`,
 `pause(on)`, `estop()`, `fraction()`, `done()`, `close()`.
 
 A vehicle with a blade and nobody aboard can also be given the blade to hold (`blade`, see `blade.py`): the
@@ -132,7 +132,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
     arrive meanwhile and returns True when it should give up waiting; `measured_motion` (its position comes many
     times a second, so the machine's movement is judged); `plans_around` (the vehicle finds its own way round
     exclusion zones); `can_drive` (it is armed or its engine may be running); `pose_at` (when `pose` was reported, on
-    the monotonic clock); `position_known` (its position is measured, not guessed).
+    the monotonic clock); `position_known` (its position is measured, not guessed); `in_auto` (the vehicle has been
+    seen driving the mission it was given: one that does not move, and never was, is reported as refusing to start).
     """
     if name not in model.machines:
         adapter.close()

@@ -69,7 +69,7 @@ def drum_passes(mass_kg: float, width_m: float, diameter_m: float, soil: SoilPar
     s.SetCollisionSystemType(ch.ChCollisionSystem.Type_BULLET)
     r = diameter_m / 2
 
-    def light(pos):                               # a massless-ish carrier for the joints
+    def light(pos):                               # a carrier for the joints, light beside the drum
         """A light body (10 kg) at `pos`, used only to connect joints."""
         b = ch.ChBody()
         b.SetMass(10)

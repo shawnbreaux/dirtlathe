@@ -391,8 +391,8 @@ class Checker:
     def run(self) -> tuple[Model, list[Diagnostic]]:
         """Check the whole program and return (model, diagnostics sorted by position).
 
-        Declarations are checked kind by kind in a fixed order (site, probes, machines, zones, stockpiles, tasks,
-        rules, replans), so a task can refer to a zone declared later in the file.
+        Declarations are checked kind by kind in a fixed order (site, probes, machines, zones, stockpiles, pipes,
+        tasks, rules, replans), so a task can refer to a zone declared later in the file.
         """
         if self.prog.version not in SUPPORTED_VERSIONS:
             self.error(f"unsupported dirtlathe version {self.prog.version}; this checker supports "
@@ -924,7 +924,7 @@ class Checker:
         if (s := d.get("when")):
             self.model.replans[d.name] = {"name": d.name, "when": self.condition(s)}
 
-    # -- task graph ------------------------------------------------------
+    # -- materials and task graph -----------------------------------------
     def check_materials(self) -> None:
         """Check that each material goes where it may: soil fill from soil stockpiles (or what the zone's `fill_with`
         names), no topsoil, fat clay or silt under a structure, spoil never into a stone pile, a stockpile for each

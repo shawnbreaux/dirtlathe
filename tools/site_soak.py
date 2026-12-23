@@ -23,7 +23,7 @@ page elements and event listeners. A page that leaks grows in these while the jo
 `pip install playwright && playwright install chromium`).
 
 Needs Linux (it reads /proc) and the `mosquitto` broker. Slower is a harder test: messages go out at wall-clock
-rates, so `--speed 6` sends a hundred times as many per site minute as the default 600.
+rates, so `--speed 6` sends ten times as many per site minute as the default 60.
 """
 from __future__ import annotations
 

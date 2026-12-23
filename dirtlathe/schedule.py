@@ -257,7 +257,7 @@ def mspdi(sch: Schedule) -> str:
     e("DaysPerMonth", 30)
     e("StatusDate", _local(sch.data_date))
     e("CurrentDate", _local(sch.data_date))
-    e("DurationFormat", 5)
+    e("DurationFormat", 5)                 # 5: show durations in hours
     x.append("<Calendars><Calendar><UID>1</UID><Name>24 Hours</Name><IsBaseCalendar>1</IsBaseCalendar>"
              "<BaseCalendarUID>-1</BaseCalendarUID><WeekDays>" + "".join(
                  f"<WeekDay><DayType>{d}</DayType><DayWorking>1</DayWorking><WorkingTimes><WorkingTime>"
@@ -270,6 +270,7 @@ def mspdi(sch: Schedule) -> str:
         """One <Task>."""
         start, finish = r["start"], max(r["finish"], r["start"])
         x.append("<Task>")
+        # Type 1: fixed duration. DurationFormat 5: hours. ConstraintType 0: as soon as possible.
         for tag, v in (("UID", uid), ("ID", ident), ("Name", r["name"]), ("Type", 1), ("IsNull", 0),
                        ("WBS", outline), ("OutlineNumber", outline), ("OutlineLevel", level),
                        ("Start", _local(start)), ("Finish", _local(finish)), ("Duration", _hours(finish - start)),
@@ -291,6 +292,7 @@ def mspdi(sch: Schedule) -> str:
         if r["notes"]:
             e("Notes", r["notes"])
         for puid, kind in r["preds"]:
+            # Type 1 is finish to start and 3 start to start; LagFormat 7 is days (the lag is 0).
             x.append(f"<PredecessorLink><PredecessorUID>{puid}</PredecessorUID><Type>{1 if kind == 'FS' else 3}"
                      "</Type><CrossProject>0</CrossProject><LinkLag>0</LinkLag><LagFormat>7</LagFormat>"
                      "</PredecessorLink>")

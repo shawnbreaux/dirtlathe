@@ -365,7 +365,8 @@ class Vehicle:
     @property
     def fault(self) -> str | None:
         """`vehicleLinkLost` when the vehicle's own heartbeat has not been heard for 3 s; `vehicleManualMode` while
-        a person drives it; `vehicleFenceBreach` while it reports being outside its fences (it holds there until a
+        a person drives it; `killWatchdogLost` when the engine-kill script on the vehicle is no longer heard;
+        `vehicleFenceBreach` while it reports being outside its fences (it holds there until a
         person drives it back); `vehiclePositionStale` when its position has stopped coming;
         `vehiclePositionUncertain` while the autopilot itself does not trust its position (for half a minute after
         it starts, or when it finds that the receiver jumped);
@@ -438,7 +439,7 @@ class Vehicle:
             if now - self.last_hb >= VEHICLE_LINK_TIMEOUT_S:
                 self._streams()                 # back after a gap: it may have restarted and forgotten the rates
             self.last_hb = now
-            self.armed = bool(msg.base_mode & 128)
+            self.armed = bool(msg.base_mode & 128)      # 128: MAV_MODE_FLAG_SAFETY_ARMED
             self.mode = msg.custom_mode
             driving = self.armed and self.mode == MODE_AUTO
             if not self.paused:
