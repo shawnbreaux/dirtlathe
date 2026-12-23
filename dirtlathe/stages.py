@@ -11,7 +11,8 @@ riprap. Earthwork does not dig or fill to that surface but to the subgrade under
 2. **Earthwork** aims at the subgrade: the design less the thickness of every layer of the zone (the design itself
    where a zone has no layers). The program's own cut, fill, compact and finish tasks run in this stage.
 3. **Layers.** When every task touching the zone is done, a `layer_<zone>_<n>` task places each layer from the
-   stockpiles holding its material, nearest first: riprap set by a machine that can `place` (an excavator),
+   stockpiles holding its material, in the order the program states them: riprap set by a machine that can
+   `place` (an excavator),
    anything else spread by one that can `spread`. Each layer waits for the one under it, and each aims at the
    top of its own layer. Fabric is laid by hand and gets no task; it is noted on the layer above it. Paving and
    slabs on top are laid by others: the work finishes under them (`finished`).
