@@ -692,7 +692,8 @@ def add_field_commands(sub) -> None:
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--host", default="127.0.0.1",
                    help="address to listen on; 0.0.0.0 lets other machines (a Prometheus server) reach it")
-    p.add_argument("--record", help="record dashboard frames as JSON lines")
+    p.add_argument("--record", help="record dashboard frames as JSON lines (about a gigabyte a day on a busy site: "
+                                    "see that the disk has room)")
     p.add_argument("--mcap", help="record every Wire message to this MCAP file (for Lichtblick, PlotJuggler)")
     p.add_argument("--replay", help="a recording to turn into a self-contained page (with --html)")
     p.add_argument("--html", help="where to write the replay page")

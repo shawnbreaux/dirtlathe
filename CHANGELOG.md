@@ -5,6 +5,10 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **A comparison and its mirror always agree.** With two numbers exactly one rounding allowance apart, `a <= b` could be
+  false and `b >= a` true (found by the random tests, once in many runs). All six comparisons are now asked of the one
+  difference.
+
 - **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
   busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
   limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
@@ -62,6 +66,23 @@ From a review of the stop paths against ArduPilot Rover 4.7.3's source. **None o
   receiver with two antennas" whatever receiver was set up. It now reads the receiver's type (two antennas: ok; the
   one-antenna Unicore, `GPS1_TYPE` 24: `NOT OK`; another: look), and a new line, "receiver's heading", says whether a
   heading is in the receiver's reports.
+
+For long runs: what could build up or fail after hours, from a memory check on December 23. **None of it has run on a
+machine**, and no real-time run of a day or more has been made.
+- **A full disk no longer keeps a stop from being sent.** The controller wrote each order and each rule's stop to its
+  `--record` file before sending it, and a write that failed ended the controller with the stop unsent: the machines
+  then stopped only when its heartbeat ran out. It now sends first. A record that cannot be written is closed and said
+  so once; nothing reads that file back, so nothing is forgotten by it. A log line that cannot be printed (output sent
+  to a file on a full disk) and schedule files that cannot be written no longer end the controller either.
+- **The schedule files are saved by a thread of their own**, not between two heartbeats. Of the saves that wait only
+  the newest is made, and never an older one after a newer one.
+- **A frozen program's inbox no longer grows without limit.** Heartbeats were exempt from the limit with everything
+  else on the safety topic. Past the limit a plain heartbeat is now dropped, and nothing else there: every stop, hold,
+  resume, e-stop, instant action and unreadable message is kept, in order.
+- **The live map and the console take 64 connections at a time each** and answer 503 past that, and a connection
+  that sends no request or takes nothing of what is written to it is dropped (after 30 s on the map, 60 s on the
+  console). Each used to hold a thread for as long as it stayed. `dirtlathe monitor --record` that cannot be written
+  ends the recording and not the map.
 
 ## [0.0.18] - 2026-12-22
 
