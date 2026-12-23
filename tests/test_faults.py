@@ -887,6 +887,78 @@ def test_a_people_sensor_that_never_starts_is_missed_when_it_is_expected():
     assert plain.proximity("person", "machine") > 0
 
 
+def test_expect_sensor_warns_when_program_has_no_people_rule(mqtt_broker, tmp_path, capsys):
+    """`--expect-sensor NAME` acts only through a rule that calls `proximity(...)`. Without one it stops nothing, so
+    startup must warn clearly naming the sensor(s) and saying why — without changing stop/hold behavior. With a
+    people rule (simple or nested), no warning is printed."""
+    # Program with a people rule: no startup warning.
+    logs: list[str] = []
+    rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True,
+                  expect_sensors=("sense", "gate"))
+    assert not any("will not stop" in line for line in logs)
+
+    # Nested people rule (`or`, `not`): still a people rule, no warning.
+    with open(EXAMPLE, encoding="utf-8") as f:
+        src = f.read()
+    for cond in ("weather(rain) > 0.25 in/h or proximity(person, machine) < 50 ft",
+                 "not (proximity(person, machine) >= 50 ft)"):
+        m, diags = check(parse(src.replace("proximity(person, machine) < 50 ft", cond)))
+        assert not has_errors(diags)
+        nested_logs: list[str] = []
+        rc.Controller(m, EXAMPLES, Out(), rc.Clock(), log=nested_logs.append, live=True, expect_sensors=("gate",))
+        assert not any("will not stop" in line for line in nested_logs)
+
+    # Program with other rules (rain, stale probe) but no people rule: warns and names the sensor(s).
+    no_people = load(EXAMPLE)
+    no_people.rules.pop("people_near_machines")
+    logs_one: list[str] = []
+    c = rc.Controller(no_people, EXAMPLES, Out(), rc.Clock(), log=logs_one.append, live=True,
+                      expect_sensors=("gate",))
+    warns = [line for line in logs_one if "WARNING:" in line]
+    assert len(warns) == 1
+    assert "gate" in warns[0] and "will not stop" in warns[0] and "no rule about people" in warns[0]
+    plain = rc.Controller(no_people, EXAMPLES, Out(), rc.Clock(), log=lambda _: None, live=True)
+    assert c.apply_rules() == plain.apply_rules()
+    assert not c.apply_rules()["stop"]
+
+    # Multiple expected sensors, and a program with no rules at all.
+    no_rules = load(EXAMPLE)
+    no_rules.rules.clear()
+    logs_two: list[str] = []
+    rc.Controller(no_rules, EXAMPLES, Out(), rc.Clock(), log=logs_two.append, live=False,
+                  expect_sensors=("sense", "gate"))
+    warns_two = [line for line in logs_two if "WARNING:" in line]
+    assert len(warns_two) == 1
+    assert "gate" in warns_two[0] and "sense" in warns_two[0] and "will not stop" in warns_two[0]
+
+    # No --expect-sensor on a program without a people rule: no warning.
+    logs_none: list[str] = []
+    rc.Controller(no_rules, EXAMPLES, Out(), rc.Clock(), log=logs_none.append, live=True)
+    assert not any("WARNING:" in line for line in logs_none)
+
+    # End-to-end CLI `dirtlathe run --expect-sensor` prints the warning at startup for a program without a people rule,
+    # and does not for one with a people rule.
+    no_people_file = tmp_path / "no_people.dirt"
+    no_people_src = src.replace(
+        "rule people_near_machines {\n  when proximity(person, machine) < 50 ft\n  do   stop all\n}\n", ""
+    ).replace(
+        '"pad_north_design.xml"', f'"{EXAMPLES}/pad_north_design.xml"'
+    ).replace(
+        '"pad_north_existing.xml"', f'"{EXAMPLES}/pad_north_existing.xml"'
+    )
+    no_people_file.write_text(no_people_src, encoding="utf-8")
+    capsys.readouterr()
+    main(["run", str(no_people_file), "--broker", mqtt_broker, "--real-time",
+          "--expect-sensor", "gate", "--max-minutes", "0"])
+    out_no_people = capsys.readouterr().out
+    assert "WARNING:" in out_no_people and "gate" in out_no_people and "will not stop" in out_no_people
+
+    main(["run", EXAMPLE, "--broker", mqtt_broker, "--real-time",
+          "--expect-sensor", "gate", "--max-minutes", "0"])
+    out_with_people = capsys.readouterr().out
+    assert "will not stop" not in out_with_people
+
+
 # -- the commands and the broker link ----------------------------------------------------------------------------------
 def test_the_e_stop_works_when_the_program_no_longer_checks(mqtt_broker, tmp_path, capsys):
     """Someone edits the program during the run and leaves it broken: `dirtlathe estop` still presses."""

@@ -3,6 +3,13 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+- **`dirtlathe run --expect-sensor NAME` warns at startup when the program has no rule about people.** Without a
+  rule calling `proximity(...)`, `--expect-sensor` did nothing and printed no warning, so it could look as if people
+  were being watched for. Startup now logs a clear warning naming the sensor(s) and explaining why they will not stop
+  anything. When machines stop, hold, or resume has not changed.
+
 ## [0.0.18] - 2026-12-22
 
 For the first field test. **None of it has run on a machine.**

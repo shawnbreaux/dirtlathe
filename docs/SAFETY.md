@@ -87,6 +87,7 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A people sensor's messages are held up on the way and delivered together *(audit, 21 Dec)* | Each counted as hearing from the sensor **now**, so a "nobody" seconds old stood, and the 4 s limit started again | Over 1 s later than the quickest from that sensor does not count (`controller.SENSOR_LATE_S`): a late "nobody" is not believed, a late person is. **A sensor whose clock is set back looks late until a person's resume** |
 | A people sensor sends a message that cannot be read *(audit, 21 Dec)* | Counted as hearing from it, **its last "nobody" left standing** | Taken as "cannot tell": a person everywhere, until one that can be read comes |
 | One of two people sensors never starts *(audit, 21 Dec)* | **Not missed**: only sensors that had reported once were watched | Named with `dirtlathe run --expect-sensor NAME`, it counts as seeing a person everywhere until it reports. **Not named, it is still not missed** |
+| `dirtlathe run --expect-sensor NAME` on a program with no rule about people | **Did nothing and said nothing**, so it looked as if people were watched for | Warns at startup, naming the sensor(s), that they will not stop anything because the program has no rule about people (`controller._has_people_rule`). Stop, hold and resume behaviour is unchanged |
 | No people sensor at all | The rule about people was silently never true | The site is stopped, and the log says why |
 | Frigate freezes (connected, "online", answering nothing) while `dirtlathe sense` runs *(second review)* | Its last picture stood for **6 s**, "nobody here" included. `dirtlathe sense` repeated it every second meanwhile, so the controller's own 4 s limit for a silent sensor never ran | The site is "unknown" 2.5 s after Frigate's last answer (`sensors.SILENT_S`), and Frigate is asked every 0.5 s. Measured against a stand-in Frigate: 2.6 s, so within the controller's 4 s |
 | A camera whose picture rate Frigate has not reported *(second review)* | **Counted as delivering pictures**, so a camera dead since before `dirtlathe sense` started vouched for its area until Frigate's next statistics (a minute by default) | Its area is "unknown" until Frigate's statistics name it with a rate (`sensors.People._watching`). **After `dirtlathe sense` starts, every camera is therefore unknown until the first statistics: up to a minute, 15 s with `stats_interval: 15`** |
@@ -204,7 +205,8 @@ dropped.
     and still moving" above, which needs a good position. While the vehicle itself is still heard, such a machine is
     held, and its engine runs on: **the RC kill is the stop for that.**
 16. **People sensors the site relies on have to be named** (`dirtlathe run --expect-sensor`), or one that never
-    starts is not missed. The program does not say which sensors there are.
+    starts is not missed. The program does not say which sensors there are. Naming a sensor on a program with no
+    rule about people (`proximity(...)`) prints a warning at startup and stops nothing.
 17. **A vehicle not heard from for 3 s while driving loses its engine**, also when only its radio hiccuped: the
     bridge and the engine are started again. With a poor telemetry link this will be a nuisance; the alternative
     (hold, and leave the relay on) leaves a stuck lever unseen and unstopped.

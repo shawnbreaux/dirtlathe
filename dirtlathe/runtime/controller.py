@@ -33,6 +33,7 @@ from typing import Any
 
 import numpy as np
 
+from .. import ast as A
 from .. import wire
 from ..checker import Model
 from ..schedule import CAUSES, Stoppage
@@ -73,6 +74,24 @@ def _r3(t: float | None) -> float | None:
     return None if t is None else round(t, 3)
 
 
+def _uses_proximity(node: Any) -> bool:
+    """Whether a condition calls `proximity(...)` (the only way a rule reads people sensors)."""
+    if isinstance(node, A.Call):
+        return node.fn == "proximity" or any(_uses_proximity(a) for a in node.args)
+    if isinstance(node, A.Attr):
+        return _uses_proximity(node.obj)
+    if isinstance(node, A.Not):
+        return _uses_proximity(node.expr)
+    if isinstance(node, A.BinOp):
+        return _uses_proximity(node.left) or _uses_proximity(node.right)
+    return False
+
+
+def _has_people_rule(model: Model) -> bool:
+    """Whether the program has any rule whose `when` condition calls `proximity(...)`."""
+    return any(_uses_proximity(r.get("when")) for r in model.rules.values())
+
+
 class Controller(Sim):
     """The planner connected to a live site.
 
@@ -103,7 +122,9 @@ class Controller(Sim):
         them (a person does, with `dirtlathe resume`), a rule's stop is repeated while it holds, and a rule about
         people stops the site until some people sensor has reported. `expect_sensors` names people sensors the
         site relies on (`dirtlathe sense`'s `--name`): until each of them has reported, it counts as seeing a person
-        everywhere. Without it only sensors that have reported once are missed when they fall silent.
+        everywhere. Without it only sensors that have reported once are missed when they fall silent. If
+        `expect_sensors` is given and the program has no rule about people (`proximity(...)`), a warning is logged at
+        startup because the option will not stop anything.
         """
         super().__init__(model, base_dir, events=Events.none(), log=log, max_minutes=max_minutes, dt=dt,
                          start_epoch=clock.epoch)
@@ -147,6 +168,11 @@ class Controller(Sim):
         self.work_at_start: dict[str, float] = {}
         self.events = 0                                      # counts what the schedule files must show at once
         self.finds: list[dict[str, Any]] = []                # things found in the ground, and what was done
+        if self.expected and not _has_people_rule(model):
+            names = ", ".join(sorted(self.expected))
+            what = "sensor" if len(self.expected) == 1 else "sensors"
+            self.log(f"WARNING: expected people {what} {names} will not stop anything: the program has no rule "
+                     "about people (add a rule with proximity(person, machine))")
 
     # -- outgoing -------------------------------------------------------------------------
     def emit(self, topic: str, msg: dict) -> None:
