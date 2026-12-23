@@ -977,6 +977,89 @@ def test_hostile_traffic_cannot_deafen_or_fill_a_machine(mqtt_broker, monkeypatc
         b.stop()
 
 
+def test_a_heartbeat_flood_does_not_fill_the_inbox_and_stops_still_arrive(mqtt_broker, monkeypatch):
+    """Heartbeats arrive on /safety five times a second: in a frozen program they must not grow the inbox past
+    `MAX_INBOX`, while every stop, e-stop, instantAction and malformed /safety payload sent during the flood still
+    arrives, in order."""
+    from dirtlathe.runtime import bus as rbus
+    monkeypatch.setattr(rbus, "MAX_INBOX", 20)
+    a, b = Bus(mqtt_broker, "hb-a").start(["t/#"]), Bus(mqtt_broker, "hb-b").start([])
+    try:
+        for k in range(60):
+            b.pub("t/safety", wire.safety("s", k, ts=time.time()), qos=1)
+        assert until(lambda: a.lost == 40) and a.inbox.qsize() == 20
+        stop = wire.safety("s", 1000, "stop", "test")
+        estop = wire.estop("s", 1001, True, "test")
+        action = wire.instant_action("s", "dz1", 1002, "stop", "test")
+        seq = 60
+        for send in (lambda: b.pub("t/safety", stop, qos=1), lambda: b.pub("t/estop", estop, qos=1),
+                     lambda: b.pub("t/dz1/instantAction", action, qos=1),
+                     lambda: b.c.publish("t/safety", b"not json", qos=1)):
+            send()
+            for _ in range(30):
+                b.pub("t/safety", wire.safety("s", seq, ts=time.time()), qos=1)
+                seq += 1
+        assert until(lambda: a.lost == 160 and a.inbox.qsize() == 24)
+        got = a.drain(1.0)
+        assert len(got) == 24 and all(m["command"] == "heartbeat" for _, m in got[:20])
+        assert got[20:] == [("t/safety", stop), ("t/estop", estop), ("t/dz1/instantAction", action),
+                            ("t/safety", {"malformed": "not json"})]
+    finally:
+        a.stop()
+        b.stop()
+
+
+def test_full_inbox_drops_only_plain_heartbeats_including_in_raw_mode(monkeypatch):
+    """Once the inbox is full, only a JSON object on /safety whose command is exactly "heartbeat" is dropped: holds,
+    resumes, oddly shaped or unreadable /safety payloads and anything on /estop are kept in order, in raw mode too."""
+    from dirtlathe.runtime import bus as rbus
+    monkeypatch.setattr(rbus, "MAX_INBOX", 4)
+
+    def deliver(bus: Bus, topic: str, payload: bytes) -> None:
+        """Hand raw bytes to the bus as paho's network thread would."""
+        bus._on_message(None, None, types.SimpleNamespace(topic=topic, payload=payload))
+
+    bus = Bus("127.0.0.1:1", "hb-unit")
+    raw_bus = Bus("127.0.0.1:1", "hb-unit-raw", raw=True)
+    try:
+        for _ in range(10):
+            deliver(bus, "t/safety", b'{"command":"heartbeat"}')
+        assert bus.inbox.qsize() == 4 and bus.lost == 6
+        kept = [
+            ("t/safety", b'{"command":"hold"}', {"command": "hold"}),
+            ("t/safety", b'{"command":"resume"}', {"command": "resume"}),
+            ("t/safety", b"{}", {}),
+            ("t/safety", b'{"command":1}', {"command": 1}),
+            ("t/safety", b'{"command":"HEARTBEAT"}', {"command": "HEARTBEAT"}),
+            ("t/safety", b'"heartbeat"', {"malformed": '"heartbeat"'}),
+            ("t/safety", b"[1]", {"malformed": "[1]"}),
+            ("t/safety", b"", {"malformed": ""}),
+            ("t/safety", b"\xff\xfe", {"malformed": "\ufffd\ufffd"}),
+            ("t/safety", b"[" * 50_000, {"malformed": "[" * 40}),
+            ("t/estop", b'{"command":"heartbeat"}', {"command": "heartbeat"}),
+        ]
+        for topic, data, _ in kept:
+            deliver(bus, topic, data)
+        assert bus.lost == 6
+        assert bus.drain()[4:] == [(topic, expect) for topic, _, expect in kept]
+
+        for _ in range(10):
+            deliver(raw_bus, "t/safety", b'{"command":"heartbeat"}')
+        assert raw_bus.inbox.qsize() == 4 and raw_bus.lost == 6
+        raw_kept = [
+            ("t/safety", b'{"command":"stop"}', {"command": "stop"}),
+            ("t/safety", b"heartbeat", "heartbeat"),
+            ("t/estop", b'{"pressed":true}', {"pressed": True}),
+        ]
+        for topic, data, _ in raw_kept:
+            deliver(raw_bus, topic, data)
+        assert raw_bus.lost == 6
+        assert raw_bus.drain()[4:] == [(topic, expect) for topic, _, expect in raw_kept]
+    finally:
+        bus._close_wakeup()
+        raw_bus._close_wakeup()
+
+
 @pytest.mark.parametrize("line", ["max_speed -3 mph", "max_speed 0 mph", "max_speed 300 mph", "max_speed 1e999 mph",
                                   "blade -10 ft", "max_cut -1 ft per pass", "max_cut 50 ft per pass", "buffer -5 ft",
                                   "lift 8 yd", "grid 0 ft"])

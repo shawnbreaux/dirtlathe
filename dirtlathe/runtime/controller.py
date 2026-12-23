@@ -27,8 +27,10 @@ import math
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -154,10 +156,22 @@ class Controller(Sim):
 
     # -- outgoing -------------------------------------------------------------------------
     def emit(self, topic: str, msg: dict) -> None:
-        """Send one message (and write it to the record file, if there is one)."""
-        if self.record is not None:
-            self.record.write(json.dumps({"topic": topic, "payload": msg}) + "\n")
+        """Send one message, and then write it to the record file, if there is one.
+
+        Sent first: a rule's stop goes out through here, and the record is only a copy for people to read afterwards.
+        Nothing reads it back, and each run starts it anew, so a line missing from it is forgotten by nobody. It used to
+        be written first, and a write that failed (a full disk) ended the controller with the stop unsent: the machines
+        then stopped only when its heartbeat ran out. A record that cannot be written is closed and said so, once, and
+        the controller goes on."""
         self.bus.pub(topic, msg, qos=1)
+        if self.record is not None:
+            try:
+                self.record.write(json.dumps({"topic": topic, "payload": msg}) + "\n")
+            except (OSError, ValueError) as e:        # the disk is full or gone; ValueError: the file is closed
+                record, self.record = self.record, None
+                with contextlib.suppress(OSError, ValueError):
+                    record.close()                    # what it still held cannot be written either
+                self.log(f"THE RECORD FILE CANNOT BE WRITTEN ({e}): it ends here. Orders and stops are still sent")
 
     def _issue(self, m, name, op, w, parts, speed, dist, limits, deposit_msg, target=None, path=None) -> None:
         """Send an order as the simulator would, but leave its finish time open: the pass is done when the machine
@@ -656,10 +670,25 @@ class StatusFiles:
     run in the simulator: it is computed in a child process, so planning is never slowed, and kept in the folder for
     the next run of the same program. A run that restarts keeps what the files already say: the actual starts and
     finishes and the stoppages of the run before.
+
+    With `background` the files are built and written by a thread of their own. With thousands of stoppages on record
+    one save takes a tenth of a second and more, on a slow disk much more, and it used to be made in the controller's
+    loop, between two heartbeats, which the machines allow 0.8 s for. The loop now only copies what a save needs
+    (`snapshot`) and hands it over. Every save is the whole schedule, so of two that wait only the newer is made: none
+    is written out of order, and the newest is never lost. A save that fails (a full disk) is reported by `failure`
+    and ends nothing.
     """
-    def __init__(self, folder: str, program: str, model: Model, every_s: float = 60.0):
+    def __init__(self, folder: str, program: str, model: Model, every_s: float = 60.0, background: bool = False):
         """`program` is the path of the site program (for the baseline's child process and cache key)."""
         from ..schedule import program_key
+        self.background = background
+        self.failed: str | None = None                # why the last save failed, until `failure` has told of it
+        self.taken = self.saved = 0                   # snapshots numbered as they are taken; the newest one written
+        self.waiting: dict[str, Any] | None = None    # the snapshot the saving thread has still to write
+        self.wake = threading.Condition()             # guards `waiting`, `ending`, `failed` and `saver`
+        self.saving = threading.Lock()                # held while files are written: one save at a time
+        self.ending = False                           # the saving thread is to end
+        self.saver: threading.Thread | None = None
         self.folder, self.program, self.every_s = folder, program, every_s
         os.makedirs(folder, exist_ok=True)
         self.site = model.site["name"]
@@ -693,7 +722,9 @@ class StatusFiles:
             return {}
 
     def update(self, ctl: Controller, force: bool = False) -> bool:
-        """Write the files if something happened or it is time. Returns whether they were written."""
+        """Write the files if something happened or it is time, or with `background` hand them to the saving thread.
+        Returns whether they were written or handed over. A save that fails does not raise here: a schedule that
+        cannot be written must not end the program that stops the machines (see `failure`)."""
         if self.child is not None and self.child.poll() is not None:
             self.child.wait()
             self.child = None
@@ -702,42 +733,129 @@ class StatusFiles:
         now = time.time()
         if not (force or ctl.events != self.last_events or now - self.last_write >= self.every_s):
             return False
-        self.write(ctl)
         self.last_write, self.last_events = now, ctl.events
+        snap = self.snapshot(ctl)
+        if self.background:
+            self._hand(snap)
+            return True
+        try:
+            self._save(snap)
+        except (OSError, ValueError) as e:
+            with self.wake:
+                self.failed = repr(e)
         return True
 
-    def write(self, ctl: Controller) -> None:
-        """Build the schedule from the controller (merged with an earlier run's record) and write every file."""
-        from .. import schedule as sch
-        e0 = ctl.start_epoch
-        started, done = dict(ctl.started), dict(ctl.done_at)
-        stops = list(ctl.stoppages)
-        for t in self.prior.get("tasks", []):          # an earlier run of this program: keep what it recorded
-            n = t["name"]
-            if n in started and t.get("actual_start") is not None:
-                was = (t["actual_start"] - e0) / 60
-                before = started[n]                    # read once, so that its type is narrowed
-                started[n] = was if before is None else min(before, was)
-            if n in done and done[n] is None and t.get("actual_finish") is not None:
-                done[n] = (t["actual_finish"] - e0) / 60
-        known = {(s.cause, s.start) for s in stops}
-        stops = [sch.Stoppage(s["cause"], s["start"], s["end"] if s["end"] is not None else ctl.ts(), s["note"],
-                              s["source"]) for s in self.prior.get("stoppages", [])
-                 if (s["cause"], s["start"]) not in known] + stops
-        state = "finished" if all(v is not None for v in done.values()) else \
+    def _hand(self, snap: dict[str, Any]) -> None:
+        """Give the saving thread a snapshot to write, starting the thread if there is none yet."""
+        with self.wake:
+            self.waiting = snap                       # one that still waited is older, and is given up for this one
+            if self.saver is None:
+                self.saver = threading.Thread(target=self._saves, name="dirtlathe-schedule-files", daemon=True)
+                self.saver.start()
+            self.wake.notify()
+
+    def last(self, ctl: Controller, timeout: float = CHILD_EXIT_S) -> bool:
+        """The last word, as the run ends: how it ended. Returns whether it was written.
+
+        With `background` it goes through the saving thread as every other save does, and is waited for no longer
+        than `timeout`. Written from here it would wait without limit for a save that is stuck on a dead disk (and then
+        be stuck on it too), and the controller would never get as far as closing its broker connection."""
+        if not self.background:
+            try:
+                self.write(ctl)
+            except (OSError, ValueError):
+                return False
+            return True
+        snap = self.snapshot(ctl)
+        self._hand(snap)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            with self.wake:
+                if self.failed is not None:
+                    return False
+            if self.saved >= snap["number"]:
+                return True
+            time.sleep(0.01)
+        return False
+
+    def failure(self) -> str | None:
+        """Why the last save failed, once: None if none has since it was last asked. The saving thread prints nothing
+        itself, so that every line of the log comes from the controller's own thread."""
+        with self.wake:
+            failed, self.failed = self.failed, None
+        return failed
+
+    def _saves(self) -> None:
+        """The saving thread: write the snapshot that waits, then wait for the next, until told to end. Nothing here
+        may end the thread but `close`: a save that fails, for whatever reason, is kept for `failure`."""
+        while True:
+            with self.wake:
+                while self.waiting is None and not self.ending:
+                    self.wake.wait()
+                if self.ending:
+                    return                            # one that still waits is left: `write` has the last word
+                snap, self.waiting = self.waiting, None
+            try:
+                if snap is not None:
+                    self._save(snap)
+            except Exception as e:                    # anything at all: see above, the thread goes on
+                with self.wake:
+                    self.failed = repr(e)
+
+    def snapshot(self, ctl: Controller) -> dict[str, Any]:
+        """Everything a save needs from the controller, copied, so that the files can be written while the controller
+        goes on. The stoppages are copied one by one: the one that is open is changed when it ends."""
+        with self.wake:
+            self.taken += 1
+            number = self.taken
+        state = "finished" if all(v is not None for v in ctl.done_at.values()) else \
             "stopped" if ctl.open_stop and any(k in ("delay", "estop") for k in ctl.open_stop) else "working"
-        s = sch.build(ctl.m, e0, ctl.ts(), started, done, ctl.task_progress(), self.baseline, stops, state)
-        sch.write_all(s, self.folder)
-        # The JSON also carries the program key, so a restarted controller knows the record is its own.
-        path = os.path.join(self.folder, f"{self.site}.json")
-        with open(path, encoding="utf-8") as f:
-            doc = json.load(f)
-        doc["key"] = self.key
-        doc["finds"] = self.prior.get("finds", [])[-500:] + [f for f in ctl.finds
-                                                             if f not in self.prior.get("finds", [])]
-        with open(path + ".part", "w", encoding="utf-8") as f:
-            json.dump(doc, f, indent=1)
-        os.replace(path + ".part", path)
+        return {"number": number, "model": ctl.m, "epoch": ctl.start_epoch, "now": ctl.ts(),
+                "started": dict(ctl.started), "done": dict(ctl.done_at), "progress": ctl.task_progress(),
+                "stoppages": [replace(s) for s in ctl.stoppages], "state": state,
+                "finds": [dict(f) for f in ctl.finds], "baseline": self.baseline}
+
+    def write(self, ctl: Controller) -> None:
+        """Build the schedule from the controller (merged with an earlier run's record) and write every file, now and
+        on the caller's thread. Raises OSError if they cannot be written."""
+        self._save(self.snapshot(ctl))
+
+    def _save(self, snap: dict[str, Any]) -> None:
+        """Write every file from one snapshot. One save at a time, and never an older one after a newer one: the last
+        word at the end of a run (`write`) may come while the saving thread still holds the one before it."""
+        from .. import schedule as sch
+        with self.saving:
+            if snap["number"] < self.saved:
+                return
+            e0 = snap["epoch"]
+            started, done = snap["started"], snap["done"]
+            stops = snap["stoppages"]
+            for t in self.prior.get("tasks", []):          # an earlier run of this program: keep what it recorded
+                n = t["name"]
+                if n in started and t.get("actual_start") is not None:
+                    was = (t["actual_start"] - e0) / 60
+                    before = started[n]                    # read once, so that its type is narrowed
+                    started[n] = was if before is None else min(before, was)
+                if n in done and done[n] is None and t.get("actual_finish") is not None:
+                    done[n] = (t["actual_finish"] - e0) / 60
+            known = {(s.cause, s.start) for s in stops}
+            stops = [sch.Stoppage(s["cause"], s["start"], s["end"] if s["end"] is not None else snap["now"], s["note"],
+                                  s["source"]) for s in self.prior.get("stoppages", [])
+                     if (s["cause"], s["start"]) not in known] + stops
+            s = sch.build(snap["model"], e0, snap["now"], started, done, snap["progress"], snap["baseline"], stops,
+                          snap["state"])
+            sch.write_all(s, self.folder)
+            # The JSON also carries the program key, so a restarted controller knows the record is its own.
+            path = os.path.join(self.folder, f"{self.site}.json")
+            with open(path, encoding="utf-8") as f:
+                doc = json.load(f)
+            doc["key"] = self.key
+            doc["finds"] = self.prior.get("finds", [])[-500:] + [f for f in snap["finds"]
+                                                                 if f not in self.prior.get("finds", [])]
+            with open(path + ".part", "w", encoding="utf-8") as f:
+                json.dump(doc, f, indent=1)
+            os.replace(path + ".part", path)
+            self.saved = snap["number"]
 
     def close(self) -> None:
         """Stop the baseline's child process if it is still running, and do not leave before it is gone.
@@ -747,6 +865,16 @@ class StatusFiles:
         would hang the controller on its way out, with its broker connection (and so its last word to the
         machines) never closed. So after that it is killed, which nothing can ignore, and waited for again: the
         process is always reaped, never left behind as a zombie."""
+        # The saving thread first, if there is one: it is told to end and given as long. It is a daemon thread, so one
+        # stuck in a write to a dead disk does not keep the program from ending. (Looked up with `getattr`: this is
+        # also called on an object that was never set up.)
+        saver = getattr(self, "saver", None)
+        if saver is not None:
+            with self.wake:
+                self.ending = True
+                self.wake.notify()
+            saver.join(CHILD_EXIT_S)
+            self.saver = None
         child, self.child = self.child, None
         if child is None:
             return
@@ -776,7 +904,10 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
     def log(s: str) -> None:
         """Print a log line at once, and keep the latest for the report."""
         nonlocal printed
-        print(s, flush=True)
+        # Output sent to a file on a full disk, or to a pipe whose reader has gone, cannot be printed. That must not
+        # end the controller: the line is still kept for the report, and the next one is tried again.
+        with contextlib.suppress(OSError, ValueError):
+            print(s, flush=True)
         logs.append(s)
         printed += 1
     ctl: Controller | None = None
@@ -790,7 +921,8 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
             clock = wait_clock(bus, site, timeout=5.0)
         ctl = Controller(model, base_dir, bus, clock, record, log, max_minutes, live=not wait_for_clock,
                          expect_sensors=expect_sensors)
-        files = StatusFiles(status_dir, program or "", model) if status_dir and program else None
+        files = StatusFiles(status_dir, program or "", model, background=True) if status_dir and program else None
+        files_failed: str | None = None              # the failure of the schedule files last told of
         while True:
             msgs = bus.drain(0.002)
             ctl.t = clock.minutes()                  # messages are handled, and logged, at the current time
@@ -810,6 +942,10 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
                         retain=True)
                 if files is not None:
                     files.update(ctl, force=done)
+                    why = files.failure()
+                    if why is not None and why != files_failed:      # said once, not every second it goes on
+                        ctl.log(f"THE SCHEDULE FILES CANNOT BE WRITTEN ({why}): the site goes on without them")
+                    files_failed = why if why is not None else files_failed
             if done or ctl.t >= max_minutes:
                 ctl.log("all tasks done" if done else "time limit reached")
                 break
@@ -821,10 +957,10 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         return rep
     finally:
         if files is not None and ctl is not None:
-            with contextlib.suppress(OSError, ValueError):
-                files.write(ctl)                     # the last word: how the run ended
+            files.last(ctl)                          # the last word: how the run ended
             files.close()
         if ctl is not None and ctl.record is not None:
-            ctl.record.close()
+            with contextlib.suppress(OSError, ValueError):     # what it still held may not fit on a full disk
+                ctl.record.close()
         time.sleep(0.2)
         bus.stop()

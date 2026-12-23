@@ -35,6 +35,23 @@ From a review of the stop paths against ArduPilot Rover 4.7.3's source. **None o
   one-antenna Unicore, `GPS1_TYPE` 24: `NOT OK`; another: look), and a new line, "receiver's heading", says whether a
   heading is in the receiver's reports.
 
+For long runs: what could build up or fail after hours, from a memory check on December 23. **None of it has run on a
+machine**, and no real-time run of a day or more has been made.
+- **A full disk no longer keeps a stop from being sent.** The controller wrote each order and each rule's stop to its
+  `--record` file before sending it, and a write that failed ended the controller with the stop unsent: the machines
+  then stopped only when its heartbeat ran out. It now sends first. A record that cannot be written is closed and said
+  so once; nothing reads that file back, so nothing is forgotten by it. A log line that cannot be printed (output sent
+  to a file on a full disk) and schedule files that cannot be written no longer end the controller either.
+- **The schedule files are saved by a thread of their own**, not between two heartbeats. Of the saves that wait only
+  the newest is made, and never an older one after a newer one.
+- **A frozen program's inbox no longer grows without limit.** Heartbeats were exempt from the limit with everything
+  else on the safety topic. Past the limit a plain heartbeat is now dropped, and nothing else there: every stop, hold,
+  resume, e-stop, instant action and unreadable message is kept, in order.
+- **The live map and the console take 64 connections at a time each** and answer 503 past that, and a connection
+  that sends no request or takes nothing of what is written to it is dropped (after 30 s on the map, 60 s on the
+  console). Each used to hold a thread for as long as it stayed. `dirtlathe monitor --record` that cannot be written
+  ends the recording and not the map.
+
 ## [0.0.18] - 2026-12-22
 
 For the first field test. **None of it has run on a machine.**
