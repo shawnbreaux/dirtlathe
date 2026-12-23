@@ -49,6 +49,10 @@ DEFAULT_CAPS = {
 OP_CAP = {"cut": "cut", "fill": "spread", "spread": "spread", "compact": "compact",
           "trench": "trench", "haul": "haul", "finish": "finish", "load": "load", "place": "place"}
 
+# The operations a task may name for which the planner makes no passes (the simulator and the controller share the
+# planner: `sim.UNPLANNED` is the same two).
+UNPLANNED = ("haul", "load")
+
 # function name -> (argument kinds, result type)
 FUNCTIONS = {
     "residual": (["zone"], "stat"),
@@ -297,6 +301,13 @@ class Checker:
             return None
         if isinstance(node, A.Str):
             self.error("strings cannot be used in conditions", node.pos)
+            return None
+        if isinstance(node, (A.Call, A.Attr)) and "cell" in scope:
+            # `area where` is worked out for each cell from that cell's own heights (`grid.cell_eval`). A function
+            # speaks of a whole zone, a task or the site: there is no value of it for one cell. It passed the check,
+            # and the run then ended with "unsupported 'area where' expression".
+            self.error("'area where' is worked out for each cell from `residual`, `design` and `actual`: a function "
+                       "such as in_tolerance(...) or residual(...) cannot be used in it", node.pos)
             return None
         if isinstance(node, A.Call):
             spec = FUNCTIONS.get(node.fn)
@@ -708,6 +719,10 @@ class Checker:
         out: dict[str, Any] = {"name": d.name, "after": []}
         if (s := d.get("op")) and self.one(s):
             out["op"] = self.enum(s.args[0], "task.op", "task op")
+            if out["op"] in UNPLANNED:
+                self.warn(f"task '{d.name}': no passes are planned for `op {out['op']}`. The task is done when its "
+                          "`until` holds, by the work of other tasks or by hand; if nothing brings that about, the "
+                          "run waits for it to the end", s.pos)
         if (s := d.get("zone")) and self.one(s):
             out["zone"] = self.ref(s.args[0], ("zone",), "zone")
         elif out.get("op") not in ("haul", "trench"):

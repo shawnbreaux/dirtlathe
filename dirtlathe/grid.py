@@ -45,7 +45,11 @@ def cell_eval(node: Any, actual: Grid, design: Grid, u: float) -> Any:
         ops: dict[str, Callable[[], Any]] = {
             "and": lambda: a & b, "or": lambda: a | b, "<": lambda: a < b, "<=": lambda: a <= b,
             ">": lambda: a > b, ">=": lambda: a >= b, "+": lambda: a + b, "-": lambda: a - b,
-            "*": lambda: a * b, "/": lambda: a / b}
+            "*": lambda: a * b, "/": lambda: a / b,
+            # Equal to within a billionth, as `evaluate` compares two values: unit conversion leaves rounding noise.
+            # The two were missing here, so `area where residual == 0 ft` passed the check and ended the run.
+            "==": lambda: np.abs(a - b) <= 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b))),
+            "!=": lambda: np.abs(a - b) > 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b)))}
         return ops[node.op]()
     raise ValueError("unsupported 'area where' expression")
 

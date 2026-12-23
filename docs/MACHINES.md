@@ -66,3 +66,25 @@ In order of cost, for a farm field:
    test already bought. A real loader, with a bucket or blade, and no cab to remove.
 3. An old mechanical-control skid steer (Bobcat 743 or 753 era): about $5,000–10,000 for the machine. It pushes
    far more, and every part of its control is a rod you can see.
+
+## Which class to declare
+
+A program gives each machine a `class`, and the class says what tasks it may be given. The check refuses a task
+that no machine of the program can do. What each class can do, unless the program says otherwise with `caps [...]`:
+
+| Class | Can | For |
+|---|---|---|
+| `dozer` | cut, push, spread, finish | A machine with a blade that grades |
+| `ctl` | cut, push, spread, finish, load | A compact track loader or a skid steer, the stand-on minis included: what a dozer can, and it loads |
+| `loader` | load, push, haul | A wheel loader that carries and loads: **it is given no cut, fill or finish task** |
+| `grader` | finish, spread | A motor grader |
+| `excavator` | dig, load, trench, cut, place | An excavator: trenches, and sets riprap |
+| `scraper` | cut, haul, spread | A scraper |
+| `roller` | compact | A roller |
+| `truck` | haul | A dump truck |
+| `mixer` | pour, haul | A ready-mix truck, for flowable fill |
+
+A stand-on mini skid steer or a mini track loader is a `ctl`, as in
+[`examples/field/first_drive.dirt`](../examples/field/first_drive.dirt). Declared as a `loader` it can only load,
+push and haul, and a program that has it cut or finish does not pass the check. A machine that can do something its
+class does not say is given it with `caps`, for example `caps [cut, push, spread, finish, load, compact]`.
