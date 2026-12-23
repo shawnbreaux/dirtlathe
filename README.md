@@ -486,7 +486,8 @@ dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://superviso
   phone heard where nobody is seen stops the machines. Wi-Fi alone places nobody: its circle is about 170 m
   across a site. See "People on foot" in [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md).
 - **Nothing depends on one message.** A machine announces itself again after every reconnect, sensors repeat
-  what they see, and the e-stop is retained, so a dropped radio link or a restarted broker heals by itself.
+  what they see, and the e-stop is retained, so after a dropped radio link or a restarted broker everyone knows again
+  where things stand. A real machine that stopped meanwhile stays stopped until a person resumes it.
 
 dirtlathe works with the equipment through files and simple streams, with no vendor SDKs: LandXML next-pass
 surfaces for **Cat Grade with 3D** (and Trimble, Topcon, Leica), `.agd` design grids for **OpenGrade3D**,

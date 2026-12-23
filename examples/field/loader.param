@@ -41,3 +41,12 @@ FS_THR_ENABLE,0
 # 5: GPS. 24: a Unicore receiver with one antenna.
 SERIAL3_PROTOCOL,5
 GPS1_TYPE,24
+
+# -- where the heading comes from: NOT SET HERE, and `dirtlathe preflight` says NOT OK until it is ------------------
+# This board has no compass and a UM980 has one antenna, so as loaded the autopilot looks for a compass that is not
+# there. docs/FIELD_SETUP.md ("Two things to settle before buying or wiring") has the choices. For a receiver with two
+# antennas (a Unicore UM982): take out GPS1_TYPE,24 above and the # of the two lines below, and set the antennas'
+# offsets as ArduPilot's "GPS for yaw" page describes (GPS1_MB_TYPE 1 and GPS1_MB_OFS_X, _Y and _Z, measured on the
+# machine). UNTRIED, like the rest of this file.
+# GPS1_TYPE,25
+# EK3_SRC1_YAW,2
