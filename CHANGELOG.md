@@ -3,6 +3,12 @@
 All notable changes are recorded here. The project follows [Semantic Versioning](https://semver.org/);
 before 1.0 any minor release may change the language.
 
+## [Unreleased]
+
+- **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
+  leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
+  ended the pass in the wrong place. Real machines do not use this code.
+
 ## [0.0.18] - 2026-12-22
 
 For the first field test. **None of it has run on a machine.**
