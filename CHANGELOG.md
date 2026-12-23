@@ -5,6 +5,12 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
+  busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
+  limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
+  were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
+  until the autopilot holds, then about 0.9 s of braking.
+
 - **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
   leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
   ended the pass in the wrong place. Real machines do not use this code.
