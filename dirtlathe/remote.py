@@ -37,8 +37,9 @@ import socket
 import ssl
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from typing import Any
+
+from .httpcap import CappedServer
 
 PAIR_TTL_S = 600             # a pairing code works for ten minutes, once
 MAX_CODES = 5                # codes outstanding at once; asking for more drops the oldest
@@ -102,14 +103,12 @@ def tls_context(cert: str, key: str) -> ssl.SSLContext:
     return ctx
 
 
-class TLSServer(ThreadingHTTPServer):
+class TLSServer(CappedServer):
     """An HTTP server whose every connection is TLS.
 
     The handshake is done in each connection's own thread (`finish_request`), not in the thread that accepts
     connections: a phone on a weak signal, or anyone who connects and says nothing, must not hold up everyone else.
     """
-
-    daemon_threads = True                          # a stuck connection never keeps the program from quitting
 
     def __init__(self, address: tuple[str, int], handler: type, context: ssl.SSLContext):
         """Listen on `address`; wrap each accepted connection with `context`."""
@@ -123,7 +122,7 @@ class TLSServer(ThreadingHTTPServer):
             tls = self.context.wrap_socket(request, server_side=True)
         except (ssl.SSLError, OSError):            # not TLS, a refused certificate, or gone: nothing to answer
             return
-        tls.settimeout(60)                         # reads only; the live map's stream writes without reading
+        tls.settimeout(60)                         # for the request; the handler then sets its own (`ui.STALLED_S`)
         try:
             super().finish_request(tls, client_address)
         finally:

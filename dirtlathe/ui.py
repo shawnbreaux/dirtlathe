@@ -39,11 +39,12 @@ import time
 import zipfile
 from collections import deque
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .checker import Model, check, has_errors
+from .httpcap import CappedServer
 from .lexer import DirtlatheSyntaxError
 from .parser import parse_file
 
@@ -52,6 +53,10 @@ MAX_UNZIPPED = 2 * 2 ** 30        # everything one zip may hold, unpacked
 MAX_MEMBERS = 5000                # files in one zip
 LOG_LINES = 500                   # output lines kept from the children
 LINE_CHARS = 2000                 # characters kept of each line (a child's JSON report can be one very long line)
+# How long a connection to the page may send nothing when something is awaited from it, or take nothing of what is
+# written to it (the live map's stream, a schedule file), before it is dropped. A minute: a phone on a weak signal is
+# slow, not silent.
+STALLED_S = 60.0
 NAME_OK = re.compile(r"^[^/\\:\x00-\x1f]{1,128}$")
 
 
@@ -493,7 +498,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 
 
 
 def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
-                ) -> tuple[list[ThreadingHTTPServer], str]:
+                ) -> tuple[list[CappedServer], str]:
     """The page's web servers and its token.
 
     Always one on 127.0.0.1:`port` (0: any free port), for this computer. With `remote` (see `run_ui`), a second on
@@ -508,7 +513,10 @@ def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
     page = _page(token)
 
     class Handler(BaseHTTPRequestHandler):
-        """One request from the page. Each runs in its own thread; `self.server.remote` says which listener."""
+        """One request from the page. Each runs in its own thread, of which each listener has only so many
+        (`CappedServer`); `self.server.remote` says which listener."""
+        timeout = STALLED_S                        # the socket's, for reading the request and for every write
+
         def log_message(self, *a: Any) -> None:
             """Say nothing per request."""
 
@@ -718,9 +726,8 @@ def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
             except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, subprocess.TimeoutExpired) as e:
                 self._json({"error": str(e) or type(e).__name__}, 400)
 
-    local = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    local.daemon_threads = True
-    servers: list[ThreadingHTTPServer] = [local]
+    local = CappedServer(("127.0.0.1", port), Handler)
+    servers: list[CappedServer] = [local]
     if remote is not None:
         far = rm.TLSServer((remote["host"], remote["port"]), Handler, rm.tls_context(remote["cert"], remote["key"]))
         far.remote = True                                            # type: ignore[attr-defined]
