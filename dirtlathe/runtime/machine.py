@@ -186,7 +186,7 @@ class MachineSim:
             return
         d = min(f, 1.0) * total
         last = len(self.legs) - 1
-        for i, (a, b, leg) in enumerate(zip(self.path, self.path[1:], self.legs, strict=False)):
+        for i, (a, b, leg) in enumerate(zip(self.path[:-1], self.path[1:], self.legs, strict=True)):
             # The last leg takes whatever is left, which rounding can make a hair longer than the leg. It is known by
             # its place, not its length: the haul out and the way back are equally long.
             if d <= leg or i == last:
