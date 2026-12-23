@@ -199,8 +199,11 @@ class Bus:
 
         What cannot be read is dropped, except on the topics of `NEVER_DROPPED`: there it is passed on as
         {"malformed": how it began}, which every reader of those topics takes as a stop. Somebody wanted to say
-        something about stopping, and what is unclear is a stop."""
-        if self.inbox.qsize() >= MAX_INBOX and not msg.topic.endswith(NEVER_DROPPED):
+        something about stopping, and what is unclear is a stop. Past `MAX_INBOX`, plain heartbeats on `/safety` are
+        dropped too so a frozen program does not grow without limit; every stop, hold, resume and unreadable message on
+        `NEVER_DROPPED` is still kept."""
+        full = self.inbox.qsize() >= MAX_INBOX
+        if full and not msg.topic.endswith(NEVER_DROPPED):
             self.lost += 1                            # bounded memory: the program is hung, or someone floods it
             return
         # Not ours: ignore malformed traffic. JSON nested thousands deep raises RecursionError; nothing a stranger
@@ -213,6 +216,16 @@ class Bus:
             except ValueError:
                 if self.raw:
                     payload = data.decode("utf-8")
+            # The controller's heartbeat comes five times a second on /safety, and a program that has frozen reads
+            # none: the inbox grew without limit. Once it is full, what is certainly a plain heartbeat is dropped, and
+            # nothing else on these topics: every stop, hold, resume and unreadable message is kept, in its order.
+            # It is the newest that go, not the oldest. A program that wakes then finds only heartbeats from before it
+            # froze, which a real machine does not count as fresh (`guard.Beat`), so it stops for want of one. Had the
+            # newest been kept, it would have woken to a fresh one and driven on, with all it missed still unread.
+            if (full and msg.topic.endswith("/safety") and isinstance(payload, dict)
+                    and payload.get("command") == "heartbeat"):
+                self.lost += 1
+                return
             if self.raw:
                 self.inbox.put((msg.topic, payload))
                 return
