@@ -5,6 +5,12 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
+  busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
+  limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
+  were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
+  until the autopilot holds, then about 0.9 s of braking.
+
 Where the check let through what SPEC.md says it refuses. **Programs with these now fail the check, or are warned.**
 - **A bare number in a sum is an error.** `residual(A).high + 0.1 < 0.15 ft` passed, and the 0.1 was taken as 0.1 of
   the SI unit, metres, whatever the site's. Every quantity carries its unit.
