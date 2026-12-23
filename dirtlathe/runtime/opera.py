@@ -5,8 +5,10 @@ loop is the same as for MAVLink and VDA 5050 (see `bridge.py`). It drives two
 kinds of OPERA machine:
 
 * Carriers: the IC120 crawler dump, or anything else that runs Nav2. An order's
-  path becomes a `navigate_through_poses` goal on `/<ns>/navigate_through_poses`
-  in the `map` frame, with the order's speed on `/<ns>/speed_limit`. Pause
+  path becomes `navigate_through_poses` goals on `/<ns>/navigate_through_poses`
+  in the `map` frame (and, inside the order's window, work lines on
+  `/<ns>/follow_path`: see `Carrier.start`), with the order's speed on
+  `/<ns>/speed_limit`. Pause
   cancels the goal and resume sends the poses that were left. With `--dump`, the
   vessel is raised and lowered (com3_msgs `SetDumpAngle`) at the deposit. Odometry
   comes from `/<ns>/odom`.
@@ -898,7 +900,8 @@ class Excavator:
         h.get_result_async().add_done_callback(lambda f: self._result(h, f))
 
     def _result(self, h, f) -> None:
-        """The trajectory has ended: done, or failed with the controller's error."""
+        """The trajectory has ended: done, or failed. A failure is reported as `vehicleTrajectoryFailed`, whatever
+        error code the arm's controller gave."""
         with self.lock:
             if h is not self.goal or self.state != "driving":
                 return

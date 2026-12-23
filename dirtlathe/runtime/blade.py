@@ -241,6 +241,8 @@ class Blade(Surface):
         want = self.wanted(pose, order)
         goal = 1.0                                       # carried
         if want is None or altitude is None:
+            # Carried, or no height to go by: what the fault checks remembered (since when it is off grade, the last
+            # height seen) is from another stretch of grading, and would be taken for a jump or a stuck blade later.
             self.off_since = self.seen = None
         if want is not None and altitude is not None and math.isfinite(altitude):
             edge = altitude - self.height + self.travel * self.at
