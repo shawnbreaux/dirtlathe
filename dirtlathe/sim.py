@@ -111,7 +111,7 @@ class Events:
     person_distance_m: float = 30 * FT
     probe_outage: tuple[float, float] = (95.0, 118.0)
     rain: tuple[float, float] = (150.0, 175.0)
-    rain_m_per_s: float = 0.4 * 0.0254 / 3600
+    rain_m_per_s: float = 0.4 * 0.0254 / 3600        # 0.4 inches an hour
 
     @staticmethod
     def none() -> Events:
@@ -256,7 +256,7 @@ class Sim(Context):
         self.idle_note: tuple | None = None          # what the site was last reported to be waiting for
         self.replans: list[float] = []
         self.ledger = 0.0                # booked change of true ground volume, site units^3
-        self.windrow = 0.0               # bank volume cut by finishing passes, not yet reused
+        self.windrow = 0.0               # bank volume cut by finishing, or by a cut with nowhere to tip, not yet reused
         self.cut_bank = self.import_bank = self.export_bank = 0.0
         self.probe_count = self.order_seq = 0
         self.order_tag = ""                          # set by a live controller: makes its order ids its own
@@ -615,8 +615,9 @@ class Sim(Context):
         return fill.sources(t, self.stock_xy, centre, lambda s: fill.fits(self.m, t, s))
 
     def fill_short(self) -> dict[str, dict[str, float]]:
-        """For each fill task that may run now and whose stockpiles hold less than its zone still needs: the
-        bank volume `need`ed, what its stockpiles `hold` and how much is `short`, in cubic metres.
+        """For each fill task that may run now, and each task that places stone from a stockpile, whose stockpiles
+        hold less than its zone still needs: the volume `need`ed, what its stockpiles `hold` and how much is `short`,
+        in cubic metres (bank volume for soil, placed volume for stone).
 
         The need is worked out from the surface the program's conditions see and the soil factors as estimated so
         far, so it moves a little from survey to survey. Stockpiles shared by two tasks are counted for both.

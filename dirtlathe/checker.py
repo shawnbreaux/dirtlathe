@@ -927,8 +927,8 @@ class Checker:
     # -- materials and task graph -----------------------------------------
     def check_materials(self) -> None:
         """Check that each material goes where it may: soil fill from soil stockpiles (or what the zone's `fill_with`
-        names), no topsoil, fat clay or silt under a structure, spoil never into a stone pile, a stockpile for each
-        layer and a machine to place it, and lifts no thicker than the fill compacts through.
+        names), no topsoil, fat clay or elastic silt under a structure (silt gets a warning), spoil never into a stone
+        pile, a stockpile for each layer and a machine to place it, and lifts no thicker than the fill compacts through.
         """
         # The policy, for anyone adding a rule here: an *error* is a program that would build something wrong (stone
         # as earth fill, topsoil under a slab) and is refused; a *warning* is one that will run but stall or need a
