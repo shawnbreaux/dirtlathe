@@ -5,6 +5,12 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
+  busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
+  limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
+  were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
+  until the autopilot holds, then about 0.9 s of braking.
+
 Where SPEC.md and the code said different things. **Some programs plan differently now: see each line.**
 - **An alert may name a target, and `slow` takes its speed before the target or after.** SPEC.md gives every action a
   target and writes `slow <speed>`; `do alert "x" all` and `do slow 2 mph all` were errors.
