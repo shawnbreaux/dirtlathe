@@ -747,6 +747,14 @@ class Checker:
             out["depth"] = self.qty(s.args[0], "length", "depth")
         if (s := d.get("speed")) and self.one(s):
             out["speed"] = self.qty(s.args[0], "speed", "speed")
+        for k in ("priority", "depth", "speed"):
+            if (s := d.get(k)):
+                # Read and checked, and used by nothing: the planner takes tasks in the order of their `after`, cuts
+                # by `max_cut`, and drives at the machine's `max_speed`. Better said than left to be relied on.
+                self.warn(f"task '{d.name}': `{k}` is read and not yet acted on by the planner"
+                          + {"depth": " (a cut is limited by `max_cut`)",
+                             "speed": " (a machine keeps to its `max_speed`, and a rule can `slow` it)",
+                             "priority": " (tasks are ordered by `after`)"}[k], s.pos)
         if (s := d.get("passes")) and self.one(s):
             if isinstance(s.args[0], A.Num) and s.args[0].value >= 1 and s.args[0].value == int(s.args[0].value):
                 out["passes"] = int(s.args[0].value)
@@ -907,17 +915,24 @@ class Checker:
         rest = a[1:]
         out: dict[str, Any] = {"verb": verb}
         if verb == "alert":
-            if len(rest) != 1 or not isinstance(rest[0], A.Str):
+            # The message, and then, if the program says whom it is about, a target as for any other action. An alert
+            # with a target was refused, though SPEC.md gives every action one; one without is as before.
+            if not rest or not isinstance(rest[0], A.Str):
                 self.error('alert needs a message: do alert "probe offline"', s.pos)
-            else:
-                out["message"] = rest[0].value
+                return out
+            out["message"] = rest[0].value
+            if rest[1:]:
+                out["target"] = self.target(rest[1:], s)
             return out
         if verb == "slow":
-            if rest and isinstance(rest[-1], (A.Qty, A.Num)):
-                out["speed"] = self.qty(rest[-1], "speed", "slow speed")
-                rest = rest[:-1]
+            # The speed before the target, as SPEC.md writes it (`slow 3 mph all`), or after it (`slow all 3 mph`),
+            # which was the only order taken.
+            at = next((i for i in (0, len(rest) - 1) if rest and isinstance(rest[i], (A.Qty, A.Num))), None)
+            if at is not None:
+                out["speed"] = self.qty(rest[at], "speed", "slow speed")
+                rest = rest[:at] + rest[at + 1:]
             else:
-                self.error("slow needs a speed limit, e.g. do slow all 3 mph", s.pos)
+                self.error("slow needs a speed limit, e.g. do slow 3 mph all", s.pos)
         out["target"] = self.target(rest, s)
         return out
 

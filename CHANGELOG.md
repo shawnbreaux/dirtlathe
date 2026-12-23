@@ -15,6 +15,19 @@ before 1.0 any minor release may change the language.
   were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
   until the autopilot holds, then about 0.9 s of braking.
 
+Where SPEC.md and the code said different things. **Some programs plan differently now: see each line.**
+- **An alert may name a target, and `slow` takes its speed before the target or after.** SPEC.md gives every action a
+  target and writes `slow <speed>`; `do alert "x" all` and `do slow 2 mph all` were errors.
+- **A stockpile starts with what is `available`, and nothing if it states none.** One that stated only a `capacity`
+  began full of it. **Its `capacity` is kept to:** what a cut cannot tip there goes to the next place the task names, or
+  stays on the cut, and the run says once that the pile is full. No example states a capacity.
+- **Rigid pipe takes the embedment height it is given.** `embedment "No. 57" 12 in` on concrete pipe was read and the
+  pipe stayed at its springline.
+- **A machine is as wide as its `bucket_width`** when it states no blade or drum. It was taken to be 8 ft wide.
+- **`priority`, `depth` and `speed` on a task are warned of:** read, checked, and acted on by nothing.
+- `docs/SIMULATOR.md` says what a rule's target does in the planner: a `stop`, `hold` or `slow` acts on the whole
+  site there, whatever the target.
+
 Where the check let through what SPEC.md says it refuses. **Programs with these now fail the check, or are warned.**
 - **A bare number in a sum is an error.** `residual(A).high + 0.1 < 0.15 ft` passed, and the 0.1 was taken as 0.1 of
   the SI unit, metres, whatever the site's. Every quantity carries its unit.

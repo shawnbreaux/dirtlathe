@@ -79,15 +79,25 @@ def counted(model: Model, stockpile: str, value_si: float, measure: str = "bank"
 
 
 def holds(model: Model, stockpile: str, swell: float = 1.25) -> float:
-    """What a stockpile holds at the start, from its `available` (or, without one, its `capacity`), in cubic
-    metres as it is counted (see `counted`). A stone pile's volume is as it lies, loose."""
+    """What a stockpile holds at the start: its `available`, in cubic metres as it is counted (see `counted`), and
+    nothing if it states none. A stone pile's volume is as it lies, loose. (A pile that stated only a `capacity`
+    used to start full of it: a place made for spoil began as a pile of fill.)"""
     sp = model.stockpiles[stockpile]
-    q = sp.get("available") or sp.get("capacity")
+    q = sp.get("available")
     if q is None:
         return 0.0
     if q.dim == "mass":
         return counted(model, stockpile, q.si, "mass", swell)
     return counted(model, stockpile, q.si, "loose" if is_stone(model, stockpile) else "bank", swell)
+
+
+def room(model: Model, stockpile: str, swell: float = 1.25) -> float:
+    """How much a stockpile may hold at most: its `capacity`, in cubic metres as the pile is counted, or no limit
+    (infinity) if it states none. The capacity is the room the pile takes as it lies, loose."""
+    q = model.stockpiles[stockpile].get("capacity")
+    if q is None or q.dim == "mass":
+        return float("inf")
+    return counted(model, stockpile, q.si, "loose", swell)
 
 
 def fits(model: Model, task: dict[str, Any], stockpile: str) -> bool:
