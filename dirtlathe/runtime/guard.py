@@ -184,6 +184,9 @@ class Guard:
             if not _number(limits.get("passes", 1)) or not 0 < limits.get("passes", 1) <= 100:
                 raise ValueError("its number of passes is out of range")
             stamp = wire.parse_ts(order["timestamp"]) if order.get("timestamp") else 0.0
+            if stamp <= wire.UNSTAMPED:
+                # Whether an order is too old to drive is asked below, of its time: one that states none was not asked.
+                raise ValueError("it does not say when it was given")
         except (ValueError, TypeError, AttributeError) as e:
             return f"orderInvalid: {e}"
         # Before the first heartbeat there is only this computer's own clock to go by, which may be off a little more.

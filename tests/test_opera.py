@@ -185,7 +185,7 @@ def test_zx200_cuts_to_the_design_surface(site, mqtt_broker):
         time.sleep(2.0)
         after = last_joints(tmp)
         assert max(abs(after[k] - before[k]) for k in before if k != "t") < 1e-3
-        ctl.send("instantAction", wire.instant_action("yard", "ex1", 3, "resume", "test"))
+        ctl.send("instantAction", wire.instant_action("yard", "ex1", 3, "resume", "test", ts=time.time()))
         done = ctl.wait(lambda s: s["orderId"] == "cut-1" and s["progress"] == 1.0, timeout=600)
         assert done["safetyState"] == "ok"
     finally:
@@ -273,7 +273,7 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
         time.sleep(2.0)
         b = ctl.latest()
         assert math.hypot(b["pose"]["x"] - a["pose"]["x"], b["pose"]["y"] - a["pose"]["y"]) < 0.05
-        ctl.send("instantAction", wire.instant_action("yard", "dt1", 4, "resume", "test"))
+        ctl.send("instantAction", wire.instant_action("yard", "dt1", 4, "resume", "test", ts=time.time()))
         ctl.wait(lambda s: s["orderId"] == "h-2" and s["progress"] == 1.0, timeout=300)
         # 3: no odometry: the machine is reported stopped, not driven blind
         (tmp / "rig" / "odom_off").touch()

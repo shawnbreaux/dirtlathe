@@ -272,7 +272,8 @@ class FakeRover(threading.Thread):
         # MOT_SAFE_DISARM is set to 1 here (Rover's default is 0), so that the bridge has to write it.
         self.params = {"FENCE_ENABLE": 0.0, "FENCE_TYPE": 6.0, "FENCE_ACTION": 1.0, "OA_TYPE": 0.0,
                        "FS_GCS_ENABLE": 0.0, "FS_ACTION": 2.0, "FS_GCS_TIMEOUT": 5.0, "MAV_GCS_SYSID": 255.0,
-                       "MAV_GCS_SYSID_HI": 0.0, "MOT_SAFE_DISARM": 1.0}
+                       "MAV_GCS_SYSID_HI": 0.0, "MOT_SAFE_DISARM": 1.0,
+                       "RELAY1_DEFAULT": 0.0, "RELAY1_INVERTED": 0.0}      # the kill relay: off at start, not inverted
         self.fence, self.incoming, self.sets = [], {}, []
         self.gcs_beats, self.breach = [], False   # times of heartbeats from the bridge; "outside the fence"
         self.alt_mm = 0                           # the altitude it reports, millimetres
@@ -385,6 +386,9 @@ class FakeRover(threading.Thread):
                     self.params[name] = float(msg.param_value)
                     self.sets.append(name)
                 self.m.mav.param_value_send(name.encode(), self.params[name], 9, len(self.params), 0)
+        elif t == "PARAM_REQUEST_LIST":                               # all of them, as a ground station asks
+            for i, (name, value) in enumerate(list(self.params.items())):
+                self.m.mav.param_value_send(name.encode(), value, 9, len(self.params), i)
         elif t == "HEARTBEAT" and msg.type == 6:
             self.gcs_beats.append((msg.get_srcSystem(), time.time()))
         elif t == "COMMAND_LONG":
@@ -590,7 +594,8 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
             want = {names[0]: value for names, value, _ in VEHICLE_SETUP}
             already = ("FS_ACTION", "FS_EKF_ACTION")
             # No speed limit was given here, and the autopilot has no range of ground stations to take away.
-            assert rover.params == pytest.approx({**want, "WP_SPEED": 5.0, "MAV_GCS_SYSID_HI": 0.0})
+            assert rover.params == pytest.approx({**want, "WP_SPEED": 5.0, "MAV_GCS_SYSID_HI": 0.0,
+                                                  "RELAY1_DEFAULT": 0.0, "RELAY1_INVERTED": 0.0})
             assert sorted(rover.sets) == sorted(n for n in want if n not in already)
             assert [(f.command, f.param1, f.x, f.y, f.mission_type) for f in rover.fence] == \
                 [(i[2], i[3], i[7], i[8], 1) for i in fences]
@@ -698,6 +703,7 @@ def test_mavlink_kill_relay_must_be_acknowledged():
     rover = FakeRover(port, lat0, lon0)
     rover.params["DLK_RELAY"] = 2.0
     rover.params["MAV_GCS_SYSID"] = 254.0
+    rover.params.update(RELAY3_DEFAULT=0.0, RELAY3_INVERTED=0.0)         # set up, as far as its settings go
     rover.relay_result = 4                                               # MAV_RESULT_FAILED
     rover.start()
     try:
@@ -1308,3 +1314,45 @@ def test_bridge_state_position_and_ok_come_from_one_reading():
     vehicle.pose = (12.5, 7.25, 1.0)                 # arrives after the loop's last look at it
     st = bridge_state(ms, vehicle, Clock(), 0.0)
     assert st["safetyState"] == "ok" and st["pose"] == {"x": 12.5, "y": 7.25, "heading": 1.0}
+
+
+def test_mavlink_kill_relay_must_come_up_off():
+    """It is the autopilot starting again (a brown-out, a crash) that cuts the engine then, by its relay coming up off.
+    Set to come up on, or inverted, the engine would run with nothing watching. `preflight` said so; the bridge
+    started. It does not, and switches nothing on."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    for name, value in (("RELAY1_DEFAULT", 1.0), ("RELAY1_INVERTED", 1.0)):
+        port = free_port()
+        rover = FakeRover(port, lat0, lon0)
+        rover.params.update(DLK_RELAY=-1.0, MAV_GCS_SYSID=254.0, **{name: value})
+        rover.start()
+        try:
+            with pytest.raises(ValueError, match=f"{name} is 1, not 0"):
+                Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0)
+            assert rover.relays.get(0) is not True
+        finally:
+            rover.running = False
+            rover.join(5)
+
+
+def test_mavlink_bridge_falls_silent_as_it_lets_the_relay_go():
+    """On the way out the bridge switches the relay off and waits for the answer. Its heartbeat went on meanwhile, so
+    with the command lost on the way the autopilot's watchdog had no silence to act on, for up to two seconds. No
+    heartbeat is sent from the moment it lets go, and the command is repeated five times a second."""
+    pytest.importorskip("pymavlink")
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    try:
+        v.poll()
+        assert until(lambda: rover.relays == {0: True}, poll=v.poll)
+        rover.drop_relay_off = 2                                         # two are lost on the way
+        rover.gcs_beats.clear()
+        t0 = time.time()
+    finally:
+        v.close()
+    took = time.time() - t0
+    rover.running = False
+    rover.join(5)
+    assert rover.relays == {0: False} and took < 1.5, took               # the third, 0.4 s on, arrives
+    assert [t for sysid, t in rover.gcs_beats if sysid == 254 and t > t0 + 0.05] == []

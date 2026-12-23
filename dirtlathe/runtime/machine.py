@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import time
 from collections import deque
 
@@ -25,7 +26,7 @@ import numpy as np
 from .. import wire
 from ..checker import Model
 from ..units import Quantity
-from .bus import Bus, Clock, tolerant, wait_clock
+from .bus import Bus, Clock, Kept, tolerant, wait_clock
 from .guard import Beat
 
 # A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule).
@@ -36,7 +37,7 @@ HEARTBEAT_TIMEOUT_S = 2.0
 # takes about a second (measured on ArduPilot's simulator). The controller beats five times a second, so three lost
 # heartbeats do not stop it (the longest gap measured with nothing lost is 0.22 s).
 REAL_HEARTBEAT_TIMEOUT_S = 0.8
-RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for a site that has changed since
+RESUME_MAX_AGE_S = 3.0        # a person's resume older than this was given for a site that has changed since
 # On a site of real machines the controller sends a rule's stop again every second for as long as the rule holds
 # (`controller.STOP_REPEAT_S`). A rule's stop heard within this long is therefore one that still holds, and a person's
 # resume does not lift it; one not heard again for this long has cleared (the controller does not say so itself: a
@@ -111,6 +112,7 @@ class MachineSim:
         # (MQTT delivers "at least once") or a controller repeating itself must not send the machine over the
         # same ground a second time.
         self.taken: deque[str] = deque(maxlen=512)
+        self.unlike: str | None = None            # how the controller's software or program differs, once said
         self.max_tilt: float | None = None
         self.rolled = False
         self.stuck = 0
@@ -245,7 +247,11 @@ class MachineSim:
             c = msg.get("command")
             if c == "heartbeat":
                 now = time.monotonic()
+                # Whose it is comes first: a second controller stops the machine whatever it runs. Only then is the
+                # one this machine goes by asked for its version and program.
                 if self.human_restart and not self._ours(str(msg.get("sender") or "")[:64], now):
+                    return
+                if self.human_restart and not self._same_software(str(msg.get("sender") or "")[:64]):
                     return
                 stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
                 if not self.human_restart or self.beat.prompt(stamp, now):
@@ -270,6 +276,27 @@ class MachineSim:
                     late = time.time() - float(msg["wall"])
                     self.stop_latency_s = max(late, self.stop_latency_s or 0.0)
 
+    def _same_software(self, sender: str) -> bool:
+        """Whether a heartbeat's sender runs the dirtlathe this bridge runs, on the program this bridge was given.
+
+        The machine's computer and the site's are set up apart, each with its own installation and its own copy of
+        the program. A controller of another version may mean something else by an order, and one with another
+        program has other fences and another speed: its heartbeat does not count, so the machine stays stopped for
+        want of one, and the reason is printed once. A sender that names neither (from before 0.0.19) is let pass."""
+        from .. import __version__
+        version, program = wire.sender_says(sender)
+        wrong = (f"runs dirtlathe {version}, and this bridge {__version__}: install the same on both"
+                 if version is not None and version != __version__ else
+                 f"has another copy of the program (its text differs, {program} against {self.m.digest}): copy the "
+                 "same file to both" if program is not None and self.m.digest and program != self.m.digest else None)
+        if wrong is None:
+            return True
+        if wrong != self.unlike:
+            self.unlike = wrong
+            print(f"dirtlathe: {self.name}: the controller {wrong}. Its heartbeat does not count",
+                  file=sys.stderr, flush=True)
+        return False
+
     def _ours(self, sender: str, now: float) -> bool:
         """Whether a heartbeat comes from the controller this machine goes by. A second one beside it stops the machine
         (`twoControllers`) and never counts as the first: a `dirtlathe drive` left open in another window used to keep
@@ -293,8 +320,15 @@ class MachineSim:
         once cleared it, and the machine could drive toward the person the rule had seen until the controller sent
         the stop again, up to a second later. It stays stopped, and needs a resume once the rule has cleared."""
         if self.human_restart:
+            # "All clear" holds for the moment it is said. A resume the broker had kept, one that says no time, and one
+            # that took longer than `RESUME_MAX_AGE_S` to arrive are each somebody having looked at the site as it
+            # was, not as it is: refused, and to be given again. (One without a time used to pass unlooked at.)
+            if isinstance(msg, Kept):
+                raise ValueError("resume refused: the broker had kept it from earlier; give it again")
             stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
-            if stamp > wire.UNSTAMPED and abs(time.time() - stamp) > RESUME_MAX_AGE_S:
+            if stamp <= wire.UNSTAMPED:
+                raise ValueError("resume refused: it does not say when it was given")
+            if abs(time.time() - stamp) > RESUME_MAX_AGE_S:
                 raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
             self.beat.best = None                         # the controller's clock may have been set since
         self.stopped = self.held = self.latched = self.order_held = False

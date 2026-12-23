@@ -182,6 +182,19 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
 
 
 # -- listening to the autopilot -----------------------------------------------------------------------------------
+def open_link(mavutil: Any, url: str, **kw: Any) -> Any:
+    """A MAVLink connection (`mavutil.mavlink_connection`), with a plain word where a serial port cannot be opened for
+    want of pyserial: pymavlink needs it for a port such as /dev/ttyACM0 and does not ask for it when it is installed,
+    so the first command on a machine's computer ended in a traceback."""
+    try:
+        return mavutil.mavlink_connection(url, **kw)
+    except ModuleNotFoundError as e:
+        if e.name != "serial":
+            raise
+        raise ValueError(f"{url} is a serial port, and that needs pyserial: pip install pyserial (or install "
+                         "dirtlathe[mavlink] again: it brings it since 0.0.19)") from e
+
+
 class Listener:
     """An autopilot heard on a port of its own. Nothing is asked of it but to send its messages here (`preflight.py`,
     which shares this, also reads its parameters)."""
@@ -199,7 +212,7 @@ class Listener:
         self.newest: dict[str, Any] = {}                 # the vehicle's newest message of each type
         self.relay = relay
         self.origin: tuple[float, float] | None = None   # the first position: metres are counted from there
-        self.m: Any = mavutil.mavlink_connection(url, source_system=LISTENER_SYSTEM)
+        self.m: Any = open_link(mavutil, url, source_system=LISTENER_SYSTEM)
         try:
             end = time.monotonic() + timeout
             while True:

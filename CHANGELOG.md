@@ -5,6 +5,47 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+## [0.0.19] - not yet released
+
+**For a first field test.** Nothing here has run on a machine. Every computer of a site needs this version: a machine
+does not go by a controller of another.
+
+What sets a machine going, and what cuts its engine. **A real machine refuses more than it did: see each line.**
+- **A resume counts for 3 s, and has to say when it was given.** It was 10 s; one that said no time, and one the
+  broker had kept from earlier, set the machine going. All three are refused on a real machine, with the reason
+  printed. The clocks of the two computers have to agree to a second.
+- **An order that says no time is refused**, and a real machine's bridge does not take one the broker had kept.
+- **A second bridge for one machine does not start**, and does not touch the vehicle. Two each sent the autopilot the
+  heartbeat its watchdog waits for: one that crashed left the engine running on the other's. For this a machine may
+  now hear its own state on the secured broker: **run `dirtlathe broker` again** to write the new access rules.
+- **The engine's relay has to come up off.** The bridge reads `RELAYn_DEFAULT` and `RELAYn_INVERTED` itself and does
+  not start otherwise; only `preflight` looked.
+- **Told to stop, not seen to stand, and no position for 2 s: the engine is cut.** Such a machine was held with its
+  engine running for as long as the position stayed away. A receiver that dies while the machine drives now cuts the
+  engine too; one that stood keeps it.
+- **The bridge falls silent as it lets the relay go.** On its way out it went on sending its heartbeat while it
+  waited for the relay's answer, so with the command lost the watchdog had nothing to act on for up to 2 s.
+- **No open broker across a network.** `dirtlathe mavlink` does not start on a broker on another computer that is
+  not the secured one, unless `--allow-open-broker` is given.
+- **A controller of another version, or with another copy of the program, does not count.** The heartbeat's sender
+  names both; a real machine says once whose it does not go by.
+
+What the first day needs.
+- **`dirtlathe fieldkit DIR`** writes `first_drive.dirt`, `loader.param`, the new `loader_um982.param` (a receiver
+  with two antennas; its antenna offsets are placeholders, and it has not been tried on a receiver) and this
+  version's `kill_watchdog.lua`. Installed with pip, a person had none of them.
+- **`pip install dirtlathe[mavlink]` brings pyserial.** Without it the first command on a serial port ended in
+  "No module named 'serial'"; a missing one is now said in a line.
+- **`dirtlathe --version`.**
+- **The bridge and `drive` print the time of day before every line.**
+- **`dirtlathe record FILE -o wire.jsonl`** writes every message of the site as it arrives. `monitor --record`
+  needs ground surfaces, and a first drive's program has none.
+- **`dirtlathe fieldlog DIR files... --vehicle PORT`** gathers the day into one dated folder, with the versions and
+  every setting of the autopilot as it stood.
+- The checklist and the setup guide say what the above changes, and correct five rows: which transmitter is switched
+  off, what "driven by hand" means, that "corrections switched off" is as slow as the receiver's own timeout, that
+  the MANUAL row needs a receiver on the autopilot, and clocks within 1 s.
+
 - **A comparison and its mirror always agree.** With two numbers exactly one rounding allowance apart, `a <= b` could be
   false and `b >= a` true (found by the random tests, once in many runs). All six comparisons are now asked of the one
   difference.

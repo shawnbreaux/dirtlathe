@@ -230,7 +230,9 @@ class Bus:
                 self.inbox.put((msg.topic, payload))
                 return
         if isinstance(payload, dict):                               # every dirtlathe message is a JSON object
-            self.inbox.put((msg.topic, payload))
+            # One the broker had kept (retained) is marked as such: it says what was so when it was sent, which may be
+            # hours ago. An e-stop or a stop that was kept still holds; a "go on" that was kept is nobody saying so now.
+            self.inbox.put((msg.topic, Kept(payload) if getattr(msg, "retain", False) else payload))
         elif msg.topic.endswith(NEVER_DROPPED) and not self.raw:
             self.inbox.put((msg.topic, {"malformed": bytes(data[:40]).decode("utf-8", "replace")}))
 
@@ -348,6 +350,11 @@ def tolerant(topic: str) -> Iterator[None]:
         # reads any more, the print itself fails, and that ended the program that had just survived the message.
         with contextlib.suppress(OSError, ValueError):
             print(f"dirtlathe: ignored a malformed message on {topic}: {e!r}", file=sys.stderr, flush=True)
+
+
+class Kept(dict):
+    """A message the broker had kept and handed over when this program subscribed, and not one sent just now. It is
+    the message, and can be told from a fresh one with `isinstance`."""
 
 
 class Clock:
