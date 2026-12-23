@@ -314,3 +314,10 @@ def test_nothing_is_kept_about_a_device_that_is_gone(tmp_path):
     secret = d.redeem(d.new_code(), "phone")
     assert d.who(f"{rm.COOKIE}={secret}") is not None and len(d.written) == 1
     assert d.remove(d.listing()[0]["id"]) and d.written == {}
+    # And a list on disk with a device in it that has not been used for over a year is read, not tripped over.
+    d.redeem(d.new_code(), "old phone")
+    doc = json.loads((tmp_path / "devices.json").read_text())
+    for dev in doc["devices"].values():
+        dev["seen"] = dev["paired"] = time.time() - rm.SESSION_S - 60
+    (tmp_path / "devices.json").write_text(json.dumps(doc))
+    assert rm.Devices(str(tmp_path / "devices.json")).listing() == []

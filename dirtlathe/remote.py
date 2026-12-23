@@ -186,8 +186,8 @@ class Devices:
         with contextlib.suppress(OSError, ValueError, AttributeError), open(path, encoding="utf-8") as f:
             self.devices = dict(json.load(f).get("devices") or {})
         self.by_hash = {d["hash"]: i for i, d in self.devices.items()}
-        self._expire(time.time())
         self.written: dict[str, float] = {}         # device id: when its "seen" was last written
+        self._expire(time.time())
 
     def _save(self) -> None:
         """Write the device list atomically (a crash mid-write leaves the old file), readable by this user only."""

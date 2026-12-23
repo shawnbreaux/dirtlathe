@@ -31,7 +31,7 @@ from .grid import SiteGrid
 
 MAX_PX = 160          # longest side of the map sent to browsers
 TRAIL = 400           # points kept of where each machine has been
-MAX_PEOPLE = 64       # people sensors shown at a time: each is kept until it says "clear", and one may never say it
+MAX_PEOPLE = 1024     # people sensors shown at a time: each is kept until it says "clear", and one may never say it
 PAGE = os.path.join(os.path.dirname(__file__), "monitor.html")
 GUIDE = os.path.join(os.path.dirname(__file__), "guide.html")   # the operator's phone page, served at /guide
 
@@ -189,9 +189,9 @@ class Frames:
                     self.event(ts, "person left the work area")
             else:
                 if msg["sensor"] not in s["people"]:
+                    if len(s["people"]) >= MAX_PEOPLE:
+                        return None                       # no room for a dot, and no event with each repeat of it
                     self.event(ts, f"{msg['kind']} detected by {msg['sensor']}", "critical")
-                    if len(s["people"]) >= MAX_PEOPLE:    # the event is told; the dot on the map is not kept
-                        return "machines"
                 s["people"][msg["sensor"]] = [msg["x"], msg["y"]]
             return "machines"
         if kind == "instantAction" and msg["action"] in ("stop", "hold"):

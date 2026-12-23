@@ -1211,6 +1211,9 @@ def test_people_sensors_are_kept_track_of_only_up_to_a_number():
     for k in range(rc.MAX_SENSORS):
         c.handle("dirtlathe/v0/s/detection", wire.detection("s", f"cam{k}", k, "clear", 0, 0))
     assert len(c.sensor_seen) == rc.MAX_SENSORS and rc.MORE_SENSORS not in c.people
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", rc.MORE_SENSORS, 1, "clear", 0, 0))
+    assert c.people.pop(rc.MORE_SENSORS)[2] == float("inf")                    # that name is nobody's to clear
+    logs.clear()
     for k in range(5000):
         c.handle("dirtlathe/v0/s/detection", wire.detection("s", f"new{k}", k, "clear", 0, 0))
     kept = c.sensor_seen.keys() | c.people.keys() | c.sensor_beat.keys() | c.garbled | c.silent
@@ -1226,11 +1229,13 @@ def test_people_sensors_are_kept_track_of_only_up_to_a_number():
 
 
 def test_rule_stops_are_kept_by_name_only_up_to_a_number():
-    """A machine keeps the name of every rule that stops or holds it, as the message gives it. Past the limit a new
-    name still stops the machine, under one name for all such, and nothing more is kept. A rule's resume also drops
-    what was kept to hear its stop again."""
+    """A machine keeps the name of every rule that stops or holds it, as the message gives it. Past the limit a name
+    that is not one of the program's rules still stops the machine, under one name for all such, and nothing more is
+    kept; one of the program's own is kept by name whatever the count. A rule's resume also drops what was kept to
+    hear its stop again."""
     ms = machine()
     ms.human_restart = True
+    own = next(iter(ms.m.rules))
     for k in range(5000):
         ms.control("instantAction", act("stop", f"rule{k}"))
     assert len(ms.rule_stops) == rm.MAX_RULES + 1 and rm.OTHER_RULES in ms.rule_stops
@@ -1239,6 +1244,10 @@ def test_rule_stops_are_kept_by_name_only_up_to_a_number():
     assert "rule3" not in ms.rule_stops and "rule3" not in ms.rule_heard
     ms.control("instantAction", act("hold", "yet another"))                    # past the limit a hold holds, too
     assert ms.rule_holds == {rm.OTHER_RULES}
+    ms.control("instantAction", act("stop", own))                              # the program's own rule: by its name
+    assert own in ms.rule_stops
+    ms.control("instantAction", act("resume", own))
+    assert own not in ms.rule_stops and rm.OTHER_RULES in ms.rule_stops        # and its end lifts only its own stop
 
 
 def test_replans_are_counted_and_only_the_latest_kept(monkeypatch):
