@@ -84,6 +84,14 @@ Findings of a last review before the first field test (22 December), each with a
   resumes; it used to keep the machine driving after the first had died. `dirtlathe run --real-time` does not start
   while another controller is on the broker. **Use the same version on every computer.**
 - **A creeping machine is found out also when its RTK fix flickers.** Each drop to float forgot where it had stood.
+- **A machine that moves is not said to stand.** Told to stop, one that reversed at once on a lever thrown the other
+  way passed through "no distance covered in half a second" and counted as standing while it drove (for 1.0 to 2.6 s in
+  the cases tried); one that had stood and set off by itself counted as standing until it had gone half a metre (1.1 s
+  at 1 mph, 2.5 s at 0.2 m/s). A vehicle not heard from any more in that time kept its engine. Now a machine with an
+  RTK fix does not stand while its last two positions lie more than 15 cm from where it was within 1.2 s
+  (`guard._stirs`): never in those reversals (0.6 s at worst in 57 random ones with noise and lost reports), and 0.5 s
+  (1 mph) to 0.9 s (0.2 m/s) after it sets off at ten reports a second, 0.6 to 1.1 s at five. When the engine is cut for moving has not changed. Not better than before: a set-off
+  slower than about 0.15 m/s, and any on a fix that is not RTK fixed. See "Still open" in `docs/SAFETY.md`.
 
 Simulator
 - **A second site built from the same loaded program runs.** `Sim(model)` adds tasks to the model (strips, a
