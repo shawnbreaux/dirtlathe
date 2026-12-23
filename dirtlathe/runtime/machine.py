@@ -153,7 +153,8 @@ class MachineSim:
 
         The work pass follows the order's `path` if it has one. Otherwise it runs down the middle of the order's
         window along its longer side (back and forth for a roller). A cut then hauls to where the spoil goes and
-        returns; a fill runs from the source stockpile to the placement and back.
+        returns. A fill or a spread drives neither: it runs from the source stockpile to the placement and back, and
+        that takes the place of any path or window line.
         """
         self.taken.append(order["orderId"])
         self.order_held = self.held or bool(self.rule_holds)
@@ -342,9 +343,11 @@ class MachineSim:
     def safety_state(self) -> tuple[str, list]:
         """The machine's safety state and the reasons for it: ("ok" | "degraded" | "stopped", errors).
 
-        Stopped beats degraded. It has tipped over; or something stops it now (see `stop_reason`). Degraded means
-        the GNSS position is not good enough to grade by. With none of these, a real machine that was stopped is
-        still `restartNeeded`, with what stopped it, until a person resumes it.
+        In this order: it has tipped over, or something stops it now (see `stop_reason`): stopped. The GNSS position
+        is not good enough to grade by: degraded. With none of these, a real machine that was stopped is still
+        stopped, as `restartNeeded` with what stopped it, until a person resumes it. So what stops it now beats
+        degraded, and degraded is told before a stop that is only remembered. It drives in none of the three: only
+        "ok" lets it go.
         """
         if self.rolled:
             return "stopped", [wire.error("rollover", f"tilt {math.degrees(self.max_tilt or 0):.0f} deg")]

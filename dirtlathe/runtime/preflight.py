@@ -36,7 +36,7 @@ from ..geo import Frame
 from ..grid import points_in_polygon
 from .bus import Bus, parse_broker
 from .guard import site_limits
-from .mavlink import FIX_NAMES, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM
+from .mavlink import FIX_NAMES, GCS_RANGE, GCS_SYSTEM, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM
 from .stoptime import Listener, standing
 
 FIRST_SPEED_M_S = 0.45                  # 1 mph, and a hair: the checklist's speed for the first movement
@@ -47,6 +47,14 @@ TESTED = (4, 7, 3)                      # the ArduPilot Rover that docs/SAFETY.m
 MAV_TYPE_ROVER = 10
 LEFT, RIGHT = 73, 74                    # SERVOn_FUNCTION: throttle left and throttle right, the two drive levers
 OUTPUTS = range(1, 17)                  # SERVO1 to SERVO16
+# GPSn_TYPE (GPS_TYPE and GPS_TYPE2 before Rover 4.6). A heading comes from one receiver with two antennas (Unicore,
+# Septentrio), or from two receivers with one antenna each that are set up as a pair, base and rover (u-blox, DroneCAN):
+# half a pair gives none. The Unicore with one antenna is the one on the buy list, and gives none.
+RECEIVERS = ("GPS1_TYPE", "GPS2_TYPE", "GPS_TYPE", "GPS_TYPE2")
+TWO_ANTENNAS = frozenset({25, 26})
+PAIRS = (frozenset({17, 18}), frozenset({22, 23}))
+ONE_ANTENNA_UNICORE = 24
+YAW_FROM_GPS = (2, 3)                   # EK3_SRC1_YAW: the receiver's heading; the same, with a compass to fall back on
 
 
 class Check(NamedTuple):
@@ -75,8 +83,8 @@ def program_checks(model: Model, machine: str) -> list[Check]:
 def wanted_params(relay: int | None) -> list[str]:
     """The parameters `param_checks` looks at, besides those the bridge sets (`VEHICLE_SETUP`)."""
     n = None if relay is None else relay + 1
-    names = ["ARMING_SKIPCHK", "ARMING_CHECK", "EK3_SRC1_YAW", "COMPASS_ENABLE", "COMPASS_DEV_ID",
-             *(f"SERVO{i}_FUNCTION" for i in OUTPUTS)]
+    names = ["ARMING_SKIPCHK", "ARMING_CHECK", "EK3_SRC1_YAW", "COMPASS_ENABLE", "COMPASS_DEV_ID", *RECEIVERS,
+             GCS_RANGE, *(f"SERVO{i}_FUNCTION" for i in OUTPUTS)]
     if n is not None:
         names += ["SCR_ENABLE", WATCHDOG_PARAM, *(f"RELAY{n}_{w}" for w in ("FUNCTION", "PIN", "DEFAULT", "INVERTED"))]
     return names
@@ -118,6 +126,12 @@ def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
                      "some of the autopilot's own checks before arming are switched off" if skips else "all are on"))
     differ = [names[0] for names, want, _ in VEHICLE_SETUP
               if (have := next((p[k] for k in names if k in p), None)) is None or abs(have - want) > 1e-6]
+    if p.get(GCS_RANGE, 0) > GCS_SYSTEM:
+        # A range of ground stations that takes in an operator's laptop: its heartbeat would keep the engine's watchdog
+        # content after the bridge has crashed. The bridge sets it to 0, or with --no-vehicle-setup will not start.
+        differ.append(GCS_RANGE)
+    elif "MAV_GCS_SYSID" in p and GCS_RANGE not in p:
+        differ.append(f"{GCS_RANGE} (it could not be read)")     # firmware with the one name has the other
     out.append(Check("bridge's settings", None if differ else True,
                      f"the bridge will set {', '.join(differ)}" + (
                          ". Start it once, then RESTART the autopilot: OA_TYPE counts only from its start"
@@ -127,10 +141,33 @@ def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
 
 def _heading(p: dict[str, float]) -> Check:
     """Where the autopilot takes its heading from. A machine on tracks turns on the spot, so its position does not tell
-    which way it faces, and some boards (the Matek H743) have no compass of their own."""
+    which way it faces, and some boards (the Matek H743) have no compass of their own.
+
+    Set to the receiver's heading, the receiver has to be one that gives it: the setting alone says nothing about what
+    is plugged in. A Unicore set up as one with one antenna (a UM980, or a UM982 still set as one) gives none, and is
+    wrong. Any other kind that is not known for its two antennas is for a person to look at."""
     source = p.get("EK3_SRC1_YAW")
-    if source in (2, 3):
-        return Check("heading", True, "from a receiver with two antennas")
+    if source in YAW_FROM_GPS:
+        kinds = {name: p[name] for name in RECEIVERS if p.get(name)}       # 0 is "no receiver here"
+        two = [f"{name} {kind:g}" for name, kind in kinds.items() if kind in TWO_ANTENNAS]
+        if two:
+            return Check("heading", True, f"from a receiver with two antennas ({', '.join(two)})")
+        said = ", ".join(f"{name} is {kind:g}" for name, kind in kinds.items())
+        have = set(kinds.values())
+        if any(pair <= have for pair in PAIRS):
+            return Check("heading", True, f"from two receivers set up as a pair ({said})")
+        if any(pair & have for pair in PAIRS):
+            # Base or rover alone. With no other receiver set up at all there is certainly no heading; with one of
+            # another kind (1 is "find out which") it may yet be the other half.
+            alone = len(kinds) == 1
+            return Check("heading", False if alone else None, f"set to the receivers' (EK3_SRC1_YAW {source:g}), but "
+                         f"{said}: half a pair of two" + ("" if alone else ". See that the other is its other half"))
+        if ONE_ANTENNA_UNICORE in kinds.values():
+            return Check("heading", False, f"set to the receiver's (EK3_SRC1_YAW {source:g}), but {said}: a Unicore "
+                                           "with one antenna, which gives none. With two antennas (a UM982) it is "
+                                           "GPS1_TYPE 25")
+        return Check("heading", None, f"set to the receiver's (EK3_SRC1_YAW {source:g}), and " + (
+            f"{said}: see that it gives one" if kinds else "which receiver it is could not be read"))
     if source == 8:
         return Check("heading", None, "worked out from movement: it has none until it has been driven, and at 1 mph "
                                       "there is little to go by")
@@ -139,6 +176,26 @@ def _heading(p: dict[str, float]) -> Check:
         return Check("heading", there, "from a compass" if there else
                      "set to a compass, and there is none: connect one, or use a receiver with two antennas")
     return Check("heading", None, "could not be read" if source is None else f"EK3_SRC1_YAW is {source:g}")
+
+
+def yaw_check(gps: Any, gps2: Any = None, second: bool = False) -> Check:
+    """Whether a heading is coming from the receiver now, for an autopilot set to take it from there. In GPS_RAW_INT
+    and GPS2_RAW the field `yaw` is 0 for a receiver that is not set up to give one, 65535 for one that is and cannot
+    just now (an antenna unplugged or under cover, the two not yet fixed to each other), and otherwise the heading in
+    hundredths of a degree, 36000 for north. With a `second` receiver set up, the heading may be in its report alone:
+    if that did not come (not every port sends it), nothing can be said from the first one's 0."""
+    yaws = [y for y in (getattr(m, "yaw", None) for m in (gps, gps2)) if y is not None]
+    good = [y for y in yaws if 0 < y <= 36000]
+    if good:
+        return Check("receiver's heading", True, f"{good[0] % 36000 / 100:.1f} degrees from north")
+    if 65535 in yaws:
+        return Check("receiver's heading", False, "none now: both antennas need the sky, and their cables the receiver")
+    if second and getattr(gps2, "yaw", None) is None:
+        return Check("receiver's heading", None, "the second receiver did not report (GPS2_RAW): look at it in a "
+                                                 "ground station")
+    return Check("receiver's heading", False if yaws else None,
+                 "the receiver is not set up to give one (GPS1_TYPE, and GPS1_MB_TYPE with the antennas' offsets)"
+                 if yaws else "the receiver did not report")
 
 
 def position_checks(gps: Any, ekf: bool | None, wander: dict | None, at: tuple[float, float] | None,
@@ -294,11 +351,18 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
     try:
         out.append(version_check(v.version(), v.kind))
         names = [n for group, _, _ in VEHICLE_SETUP for n in group]
-        out += param_checks(v.read_params([*wanted_params(relay), *names]), relay)
+        params = v.read_params([*wanted_params(relay), *names])
+        out += param_checks(params, relay)
+        from_gps = params.get("EK3_SRC1_YAW") in YAW_FROM_GPS
+        second = bool(params.get("GPS2_TYPE") or params.get("GPS_TYPE2"))
+        if from_gps and second:
+            # "Send me this message": the second receiver's report (GPS2_RAW, 124), twice a second. A port sends it
+            # only if asked, and of two receivers that make a pair it is the second that has the heading.
+            v.m.mav.command_long_send(v.system, v.component, 511, 0, 124, 1e6 / 2, 0, 0, 0, 0, 0)
         # The position is judged by what comes from here on: one that has stopped coming must not pass on its last word.
         v.track.clear()
         v.antenna.clear()
-        for old in ("GPS_RAW_INT", "GLOBAL_POSITION_INT"):
+        for old in ("GPS_RAW_INT", "GPS2_RAW", "GLOBAL_POSITION_INT"):
             v.newest.pop(old, None)
         v.now.pop("ekf", None)
         v.listen(seconds)
@@ -313,6 +377,8 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
             x, y = frame.wgs84_to_local(where.lat / 1e7, where.lon / 1e7)
             at = (float(x), float(y))
         out += position_checks(gps, v.now.get("ekf"), wander, at, site_limits(model, margin_m)[0], min_fix)
+        if from_gps:
+            out.append(yaw_check(gps, v.newest.get("GPS2_RAW"), second))
     finally:
         v.close()
     if mark is not None:

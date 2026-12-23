@@ -5,6 +5,12 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
+  busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
+  limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
+  were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
+  until the autopilot holds, then about 0.9 s of braking.
+
 What a run of days must not let grow, from a review of the code for it (read by Antigravity and by Claude, the first
 two measured). **None of it has run on a machine.**
 - **People sensors are kept track of by name only up to 1,024.** Something was kept for every name a detection gave,
@@ -34,6 +40,17 @@ two measured). **None of it has run on a machine.**
   again; the relay also drops when the watchdog script fails and when the autopilot is not heard for 3 s while the
   machine drives; the bridge refuses any other version of the script, not only an older one; `RELAYn_INVERTED` 0 is
   named. The README no longer says a lost link "heals by itself": a real machine waits for a person.
+
+From a review of the stop paths against ArduPilot Rover 4.7.3's source. **None of it has run on a machine.**
+- **The bridge takes away a range of ground stations.** ArduPilot 4.7 takes every system id from `MAV_GCS_SYSID` to
+  `MAV_GCS_SYSID_HI` for its ground station. With the second at 255 an operator's laptop counted beside the bridge
+  (254), and its heartbeat would have kept the failsafe from holding and the watchdog script from cutting the engine
+  after the bridge had crashed. The bridge now sets it to 0 and says so, and with `--no-vehicle-setup` and a kill
+  relay it will not start. Firmware from before 4.7 has no such parameter and is not asked.
+- **`dirtlathe preflight` no longer takes one setting's word for the heading.** `EK3_SRC1_YAW` 2 or 3 passed as "from a
+  receiver with two antennas" whatever receiver was set up. It now reads the receiver's type (two antennas: ok; the
+  one-antenna Unicore, `GPS1_TYPE` 24: `NOT OK`; another: look), and a new line, "receiver's heading", says whether a
+  heading is in the receiver's reports.
 
 ## [0.0.18] - 2026-12-22
 

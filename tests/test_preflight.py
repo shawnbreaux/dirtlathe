@@ -23,12 +23,14 @@ from dirtlathe.runtime.preflight import (
     program_checks,
     run_preflight,
     version_check,
+    yaw_check,
 )
 
 # Settings with nothing wrong: relay 0 on output 11 of the autopilot on the buy list, levers on outputs 1 and 3.
 RIGHT = {"SCR_ENABLE": 1, "DLK_RELAY": -1, "RELAY1_FUNCTION": 1, "RELAY1_PIN": 60, "RELAY1_DEFAULT": 0,
          "RELAY1_INVERTED": 0, "SERVO1_FUNCTION": 73, "SERVO3_FUNCTION": 74, "SERVO11_FUNCTION": -1,
          "ARMING_SKIPCHK": 0, "EK3_SRC1_YAW": 1, "COMPASS_ENABLE": 1, "COMPASS_DEV_ID": 97539,
+         "MAV_GCS_SYSID_HI": 0,
          **{names[0]: want for names, want, _ in VEHICLE_SETUP}}
 SITE = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; boundary rect (0, 0) (200, 100); grid 2 ft }
@@ -76,6 +78,15 @@ def test_what_the_bridge_sets_is_no_mistake():
     c = next(c for c in param_checks({**RIGHT, "OA_TYPE": 0, "FS_GCS_TIMEOUT": 5}, 0) if c.name == "bridge's settings")
     assert c.ok is None and "OA_TYPE" in c.detail and "RESTART" in c.detail
     assert of(param_checks(RIGHT, None))["engine kill"] is False
+    # A range of ground stations that takes in an operator's laptop: the bridge takes it away. One that does not is
+    # nothing to say.
+    c = next(c for c in param_checks({**RIGHT, "MAV_GCS_SYSID_HI": 255}, 0) if c.name == "bridge's settings")
+    assert c.ok is None and "MAV_GCS_SYSID_HI" in c.detail
+    assert of(param_checks({**RIGHT, "MAV_GCS_SYSID_HI": 254}, 0))["bridge's settings"] is True
+    unread = {k: v for k, v in RIGHT.items() if k != "MAV_GCS_SYSID_HI"}                 # not read is not "no range"
+    assert of(param_checks(unread, 0))["bridge's settings"] is None
+    older = {("SYSID_MYGCS" if k == "MAV_GCS_SYSID" else k): v for k, v in unread.items()}   # Rover 4.6: neither name
+    assert of(param_checks(older, 0))["bridge's settings"] is True
     old = {k: v for k, v in RIGHT.items() if k != "ARMING_SKIPCHK"}
     assert of(param_checks({**old, "ARMING_CHECK": 1}, 0))["arming checks"] is True      # Rover 4.6 and older
     assert of(param_checks({**old, "ARMING_CHECK": 0}, 0))["arming checks"] is False
@@ -83,9 +94,45 @@ def test_what_the_bridge_sets_is_no_mistake():
 
 
 def test_where_the_heading_comes_from():
-    """Two antennas are good. A heading worked out from movement is for a person to judge."""
-    for source, ok in ((2, True), (3, True), (8, None), (6, None)):
-        assert of(param_checks({**RIGHT, "EK3_SRC1_YAW": source, "COMPASS_DEV_ID": 0}, 0))["heading"] is ok
+    """A heading worked out from movement is for a person to judge. Set to the receiver's, it is good only with a
+    receiver that has two antennas: the setting alone used to pass, also with the one-antenna Unicore of the buy list
+    (GPS1_TYPE 24), which gives none. A receiver of another kind, or one that could not be read, is to be looked at."""
+    def heading(**p):
+        return next(c for c in param_checks({**RIGHT, "COMPASS_DEV_ID": 0, **p}, 0) if c.name == "heading")
+    for source, ok in ((8, None), (6, None)):
+        assert heading(EK3_SRC1_YAW=source).ok is ok
+    for source in (2, 3):
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=25).ok is True                  # a UM982 set up as one
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=17, GPS2_TYPE=18).ok is True    # two u-blox receivers
+        assert heading(EK3_SRC1_YAW=source, GPS_TYPE=17, GPS_TYPE2=18).ok is True     # Rover 4.5's names
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=22, GPS2_TYPE=23).ok is True    # a pair on DroneCAN
+        # Half a pair gives no heading: alone it is wrong, beside a receiver of another kind it is to be looked at.
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=17, GPS2_TYPE=0).ok is False
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=22).ok is False
+        assert heading(EK3_SRC1_YAW=source, GPS_TYPE=1, GPS_TYPE2=18).ok is None
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=17, GPS2_TYPE=23).ok is None    # halves of different pairs
+        wrong = heading(EK3_SRC1_YAW=source, GPS1_TYPE=24, GPS2_TYPE=0)
+        assert wrong.ok is False and "GPS1_TYPE is 24" in wrong.detail and "GPS2" not in wrong.detail
+        assert heading(EK3_SRC1_YAW=source, GPS1_TYPE=1).ok is None                   # "find out": which is it?
+        unread = heading(EK3_SRC1_YAW=source)
+        assert unread.ok is None and "could not be read" in unread.detail
+
+
+def test_a_heading_has_to_be_coming():
+    """With the autopilot set to the receiver's heading: one is there, the receiver cannot give one just now, it is not
+    set up to, or it did not report at all. North is 36000, never 0."""
+    def gps(yaw):
+        return SimpleNamespace(yaw=yaw)
+    assert yaw_check(gps(9050)).ok is True and "90.5 degrees" in yaw_check(gps(9050)).detail
+    assert yaw_check(gps(36000)).ok is True and "0.0 degrees" in yaw_check(gps(36000)).detail
+    assert yaw_check(gps(65535)).ok is False and "both antennas" in yaw_check(gps(65535)).detail
+    assert yaw_check(gps(0)).ok is False and "not set up" in yaw_check(gps(0)).detail
+    assert yaw_check(gps(0), gps(18000)).ok is True                                   # it comes from the second one
+    # Two receivers, and the second one's report did not come: the first one's 0 settles nothing.
+    assert yaw_check(gps(0), None, second=True).ok is None
+    assert yaw_check(gps(0), gps(0), second=True).ok is False
+    assert yaw_check(None).ok is None
+    assert yaw_check(SimpleNamespace()).ok is None                                    # MAVLink 1: no such field
 
 
 def test_the_program():
@@ -188,6 +235,14 @@ def test_against_the_stand_in_vehicle(tmp_path, capsys):
         gone = of(run_preflight(model, "dz1", url, frame, 0, mark=(50.0, 50.0), seconds=1.5))
         assert gone["fix"] is False and gone["known mark"] is False and "on the site" not in gone
         rover.pos_on = rover.gps_on = True
+        # Set to the receiver's heading, with a receiver that has two antennas: one of them has no sky, then both have.
+        assert "receiver's heading" not in got
+        rover.params.update(EK3_SRC1_YAW=2.0, GPS1_TYPE=25.0)
+        rover.yaw = 65535
+        blind = of(run_preflight(model, "dz1", url, frame, 0, seconds=1.5))
+        assert blind["heading"] is True and blind["receiver's heading"] is False
+        rover.yaw = 9000
+        assert of(run_preflight(model, "dz1", url, frame, 0, seconds=1.5))["receiver's heading"] is True
         rover.params["SERVO1_FUNCTION"] = 0.0
         with pytest.raises(SystemExit) as e:
             main(["preflight", str(tmp_path / "yard.dirt"), "--machine", "dz1", "--vehicle", url, "--origin",
