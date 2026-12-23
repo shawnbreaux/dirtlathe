@@ -160,7 +160,7 @@ class SiteGrid:
             return np.zeros(self.shape, bool)
         # A condition of numbers alone (`area where 1 < 2`) is one answer and not a grid of them: every cell gets it.
         where = np.asarray(cell_eval(self.m.zones[name]["area"]["where"], actual, design, self.u), bool)
-        return np.broadcast_to(where, np.shape(actual)).copy()
+        return np.full(np.shape(actual), bool(where)) if where.ndim == 0 else where
 
     def valid_shift(self, dj: int, di: int) -> Mask:
         """Which cells hold real data after shifting the grid by (dj, di) cells with `np.roll`, which wraps around:
