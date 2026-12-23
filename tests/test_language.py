@@ -718,4 +718,6 @@ def test_a_task_no_passes_are_planned_for_is_warned_of():
     _, diags = check(parse(haul))
     assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
     assert [d.msg for d in diags if "no passes are planned" in d.msg and "'carry'" in d.msg]
+    _, diags = check(parse(haul.replace("op haul", "op load").replace("caps [cut, haul]", "caps [cut, load]")))
+    assert [d.msg for d in diags if "no passes are planned for `op load`" in d.msg]
     assert not [d for d in check(parse(MINI))[1] if "no passes are planned" in d.msg]

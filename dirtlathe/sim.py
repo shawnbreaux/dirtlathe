@@ -937,9 +937,9 @@ class Sim(Context):
             limits["maxCut"] = round(max_cut * self.u, 4)
         elif op in ("fill", "spread"):
             lift = (t.get("lift") or Quantity(self._zone_lift(zone), self.unit)).to(self.unit)
-            # Nothing worth a pass left: less than a twentieth of a load. A load is half a foot deep over the width
-            # and length of one push. (The half and the twentieth stood here as bare numbers of the site's unit: on a
-            # site in metres a load was 3.28 times what it is on one in feet.)
+            # Nothing worth a pass left: less than a tenth of a load. A load is half a foot deep over the width and
+            # length of one push. (Both stood here as bare numbers of the site's unit, 0.5 and 0.05: on a site in
+            # metres a load was 3.28 times what it is on one in feet.)
             deep = 0.5 * FT / self.u
             if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.1 * deep * m.width * seg:
                 return False

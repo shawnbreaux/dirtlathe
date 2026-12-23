@@ -16,7 +16,7 @@ review of the documents against the code. **None of it has run on a machine.**
 - **`op haul` and `op load` are warned of.** The planner makes no passes for them, and a run waited on such a task
   without a word. The check warns, and the run says so once at the start.
 - **A load of fill is half a foot deep on every site.** It was half a unit: on a site in metres, 3.28 times as much.
-  Sites in feet plan as before.
+  Sites in feet plan as before (in US survey feet a load is two parts in a million smaller).
 - `docs/MATERIALS.md` gave four riprap classes a thinnest layer the check refuses (VDOT Class AI 16 in for 16.2, VDOT
   Type I, ALDOT Class 4 and 5): rounded up. `docs/MACHINES.md` says which class to declare, and that a mini skid
   steer is a `ctl`, not a `loader`. `docs/SIMULATOR.md` no longer says the model is never changed: the tasks a site

@@ -406,6 +406,18 @@ def test_area_where_compares_for_equal_and_unequal(example_src):
     assert cell_eval(where, actual, design, 0.3048).tolist() == [[True, False, True]]
     unequal = A.BinOp("!=", where.left, where.right, where.pos)
     assert cell_eval(unequal, actual, design, 0.3048).tolist() == [[False, True, False]]
+    # Rounding noise is not a difference, a tenth of a millimetre is, and a cell with no height is neither.
+    noisy = np.array([[1.0 + 1e-13, 2.5 + 1e-4 / 0.3048, np.nan]])
+    assert cell_eval(where, noisy, design, 0.3048).tolist() == [[True, False, False]]
+    assert cell_eval(unequal, noisy, design, 0.3048).tolist() == [[False, True, False]]
+    # Two conditions compared, and a condition of numbers alone: each ended the run in its own way.
+    def cond(text):
+        tree = parse(f"dirtlathe 0.0.1\nzone z {{ role cut; area where {text} }}\n")
+        return next(s for d in tree.decls for s in d.stmts if s.key == "area").args[1]
+    both = cell_eval(cond("(residual > -1 ft) == (design > 2.2 ft)"), actual, design, 1.0)
+    assert both.tolist() == [[True, False, True]]             # (0, -0.5, 0 over -0.3 m) against (1, 2.5, 3 over 0.67 m)
+    assert bool(cell_eval(cond("1 / 0 > 0"), actual, design, 1.0)) is True
+    assert bool(cell_eval(cond("not (1 < 2)"), actual, design, 1.0)) is False
 
 
 def test_a_task_no_passes_are_planned_for_is_said_at_the_start(example_src):

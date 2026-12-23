@@ -32,10 +32,12 @@ def cell_eval(node: Any, actual: Grid, design: Grid, u: float) -> Any:
     """
     if isinstance(node, ast_.Ident):
         return {"residual": actual - design, "design": design, "actual": actual}[node.name] * u
+    # A number is given as numpy's own kind of number, so that a condition made of numbers alone behaves as one made
+    # of grids does: `1 / 0` is infinity and no ZeroDivisionError, and `not (1 < 2)` is False (Python's `~True` is -2).
     if isinstance(node, ast_.Num):
-        return node.value
+        return np.float64(node.value)
     if isinstance(node, ast_.Qty):
-        return node.q.si
+        return np.float64(node.q.si)
     if isinstance(node, ast_.Not):
         return ~cell_eval(node.expr, actual, design, u)       # `~` is "not" for a boolean array (`not` is not)
     if isinstance(node, ast_.BinOp):
@@ -46,12 +48,27 @@ def cell_eval(node: Any, actual: Grid, design: Grid, u: float) -> Any:
             "and": lambda: a & b, "or": lambda: a | b, "<": lambda: a < b, "<=": lambda: a <= b,
             ">": lambda: a > b, ">=": lambda: a >= b, "+": lambda: a + b, "-": lambda: a - b,
             "*": lambda: a * b, "/": lambda: a / b,
-            # Equal to within a billionth, as `evaluate` compares two values: unit conversion leaves rounding noise.
-            # The two were missing here, so `area where residual == 0 ft` passed the check and ended the run.
-            "==": lambda: np.abs(a - b) <= 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b))),
-            "!=": lambda: np.abs(a - b) > 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b)))}
-        return ops[node.op]()
+            "==": lambda: _same(a, b), "!=": lambda: _differ(a, b)}
+        with np.errstate(divide="ignore", invalid="ignore"):      # a division by zero is an answer here, not a warning
+            return ops[node.op]()
     raise ValueError("unsupported 'area where' expression")
+
+
+def _same(a: Any, b: Any) -> Any:
+    """`==` cell by cell. Two conditions are the same or they are not; two values are the same to within a billionth,
+    as `evaluate` compares them, because a change of units leaves rounding noise. A cell with no height is the same
+    as nothing, as it is neither under nor over anything. (`==` and `!=` were missing from `cell_eval`, so `area where
+    residual == 0 ft` passed the check and ended the run.)"""
+    if np.asarray(a).dtype == bool or np.asarray(b).dtype == bool:
+        return np.equal(a, b)
+    return np.abs(a - b) <= 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b)))
+
+
+def _differ(a: Any, b: Any) -> Any:
+    """`!=` cell by cell: see `_same`. For a cell with no height neither holds."""
+    if np.asarray(a).dtype == bool or np.asarray(b).dtype == bool:
+        return np.not_equal(a, b)
+    return np.abs(a - b) > 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b)))
 
 
 def polygon_mask(poly: list, xs: Grid, ys: Grid) -> Mask:
@@ -141,7 +158,9 @@ class SiteGrid:
             return mk
         if name in self.m.stockpiles:          # spoil sent to a stockpile lands outside the grid: no cells here
             return np.zeros(self.shape, bool)
-        return np.asarray(cell_eval(self.m.zones[name]["area"]["where"], actual, design, self.u), bool)
+        # A condition of numbers alone (`area where 1 < 2`) is one answer and not a grid of them: every cell gets it.
+        where = np.asarray(cell_eval(self.m.zones[name]["area"]["where"], actual, design, self.u), bool)
+        return np.broadcast_to(where, np.shape(actual)).copy()
 
     def valid_shift(self, dj: int, di: int) -> Mask:
         """Which cells hold real data after shifting the grid by (dj, di) cells with `np.roll`, which wraps around:
