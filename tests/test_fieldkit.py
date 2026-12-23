@@ -87,3 +87,15 @@ def test_a_heartbeat_names_its_version_and_its_program():
     assert wire.sender_says(wire.new_sender()) == (__version__, None)
     assert wire.sender_says("1a2b3c4d") == (None, None) and wire.sender_says("") == (None, None)
     assert wire.new_sender("x") != wire.new_sender("x")                # and each run has a name of its own
+
+
+def test_a_bridge_does_not_start_on_an_open_broker_across_a_network(tmp_path, capsys):
+    """An open broker lets anybody on its network say "resume". On this computer alone that is the bench; on another
+    computer the bridge is not started unless that is asked for outright. Nothing is connected to before that."""
+    fieldkit.write(str(tmp_path))
+    argv = ["mavlink", str(tmp_path / "first_drive.dirt"), "--machine", "loader", "--vehicle", "udpin:127.0.0.1:1",
+            "--origin", "34.0,-85.0", "--kill-relay", "0"]
+    with pytest.raises(SystemExit) as e:
+        main([*argv, "--broker", "mqtt://10.11.12.13"])
+    assert e.value.code == 1
+    assert "the broker at 10.11.12.13 is open" in capsys.readouterr().err

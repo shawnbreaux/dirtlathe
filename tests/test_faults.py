@@ -1383,3 +1383,136 @@ def test_a_machine_does_not_go_by_a_controller_of_another_version_or_program(cap
     assert err.count("runs dirtlathe 0.0.1") == 1 and "install the same on both" in err       # said once, not thrice
     assert not beats(f"aaaaaaaa@{__version__}+22222222")
     assert "another copy of the program" in capsys.readouterr().err
+
+
+# -- for a first drive: what sets a machine going, and what cuts its engine -------------------------------------------
+def test_all_clear_holds_only_for_the_moment_it_is_given():
+    """A person's resume sets a real machine going. One the broker had kept from earlier, one that says no time, and one
+    more than 3 s old (it was 10) are each somebody having looked at the site as it was: refused, and the machine
+    stays stopped. One given now is taken. A simulated machine takes them all, as before."""
+    from dirtlathe.runtime.bus import Kept
+
+    def real() -> rm.MachineSim:
+        """A real machine that a person has stopped."""
+        ms = machine()
+        ms.human_restart = True
+        ms.control("instantAction", act("stop"))
+        return ms
+    fresh = wire.safety("yard", 1, "resume", ts=time.time())
+    for what, msg in (("kept", Kept(fresh)), ("does not say when", wire.safety("yard", 1, "resume")),
+                      ("stamped", wire.safety("yard", 1, "resume", ts=time.time() - rm.RESUME_MAX_AGE_S - 1))):
+        ms = real()
+        with pytest.raises(ValueError, match=f"resume refused.*{what}"):
+            ms.control("safety", msg)
+        with pytest.raises(ValueError, match="resume refused"):
+            ms.control("instantAction", Kept(act("resume")) if what == "kept" else {**act("resume"),
+                                                                                   "timestamp": msg["timestamp"]})
+        assert ms.stopped, what
+    ms = real()
+    ms.control("safety", fresh)
+    assert not ms.stopped and rm.RESUME_MAX_AGE_S == 3.0
+    sim = machine()
+    sim.control("instantAction", act("stop"))
+    sim.control("safety", wire.safety("yard", 1, "resume"))
+    assert not sim.stopped
+
+
+def test_what_the_broker_had_kept_is_told_from_what_is_sent_now():
+    """The bus marks a message the broker had kept: it is the same message, and can be told from one sent now."""
+    from dirtlathe.runtime.bus import Kept
+    bus = Bus("127.0.0.1:1", "never-connected")
+    try:
+        for retain in (True, False):
+            bus._on_message(None, None, types.SimpleNamespace(topic="t/estop", payload=b'{"pressed":true}',
+                                                              retain=retain))
+        (_, kept), (_, now) = bus.drain()
+        assert kept == now == {"pressed": True} and isinstance(kept, Kept) and not isinstance(now, Kept)
+    finally:
+        bus._close_wakeup()
+
+
+def test_an_order_that_states_no_time_is_refused():
+    """Whether an order is too old to drive is asked of its time. One that stated none was not asked."""
+    g = Guard(program(), "dz1", 10.0, strict=True)
+    window = [[40, 45], [100, 45], [100, 55], [40, 55]]
+    assert "does not say when" in (g.check_order(wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", window, {}, {}),
+                                                 None) or "")
+    assert g.check_order(wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", window, {}, {}, ts=time.time()),
+                         None) is None
+
+
+def test_a_second_bridge_for_one_machine_does_not_start(monkeypatch):
+    """Two bridges on one autopilot each send it the heartbeat its engine's watchdog waits for: when one crashes, the
+    other keeps the engine running. A bridge that hears its own machine's state at the start is not the first, and
+    ends there. An order the broker had kept is not taken by the one that does run."""
+    from dirtlathe.runtime.bus import Kept
+    bus = Bus("127.0.0.1:1", "never-connected")
+    monkeypatch.setattr(rm.MachineSim, "connect", lambda self, also=(): bus)
+
+    class Parked:
+        """A vehicle that stands there, and notes what it is given."""
+        pose, fix_ok, fix_name, fault, order_error, blocked = (50.0, 50.0, 0.0), True, "rtk", None, None, None
+        started, closed = 0, False
+
+        def poll(self):
+            """Nothing comes."""
+
+        def estop(self):
+            """The hardest stop."""
+
+        def pause(self, on):
+            """It stands anyway."""
+
+        def start(self, path, order, speed):
+            """An order to drive."""
+            self.started += 1
+
+        def fraction(self):
+            """Nothing done."""
+            return 0.0
+
+        def done(self):
+            """Not yet."""
+            return False
+
+        def close(self):
+            """Let go of the vehicle."""
+            self.closed = True
+    v = Parked()
+    bus.inbox.put((wire.topic("yard", "dz1", "state"),
+                   wire.state("yard", "dz1", 7, None, 50.0, 50.0, 0.0, False, 0.0, ts=time.time())))
+    with pytest.raises(ValueError, match="another bridge already reports for machine 'dz1'"):
+        rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.3)
+    assert v.closed
+    v = Parked()
+    window = [[40, 45], [100, 45], [100, 55], [40, 55]]
+    bus.inbox.put((wire.topic("yard", "dz1", "order"),
+                   Kept(wire.order("yard", "dz1", 1, "old", 0, "cut", "cut", window, {}, {}, ts=time.time()))))
+    rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.3)
+    assert v.started == 0 and v.closed
+
+
+def test_a_machine_told_to_stop_that_cannot_be_seen_has_its_engine_cut(rig):
+    """A lever is jammed, the machine is told to stop, and its position stops coming (the receiver's cable): the
+    autopilot is still heard, so the machine was held, and the engine ran on for as long as the position stayed away.
+    Two seconds without a position, and not seen to stand: the hardest stop."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    r.rover.stuck = True
+    r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+    r.rover.pos_on = r.rover.gps_on = False                  # its heartbeat goes on
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=8)
+    assert 1.5 < time.time() - t0 < 5.0 and (400, 0.0, 21196.0) in r.rover.commands
+
+
+def test_a_standing_machine_that_cannot_be_seen_keeps_its_engine(rig):
+    """The other side: a machine that stood, nothing asked of it, when its position stopped coming owes nothing. It is
+    held, and its engine is left running."""
+    standing = rig()
+    standing.ctl.ready()
+    assert until(lambda: standing.rover.relays == {0: True}, timeout=5)
+    standing.rover.pos_on = standing.rover.gps_on = False
+    time.sleep(rb.BLIND_S + 2.0)
+    assert standing.rover.relays == {0: True} and (400, 0.0, 21196.0) not in standing.rover.commands

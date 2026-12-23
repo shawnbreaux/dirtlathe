@@ -41,7 +41,7 @@ from typing import Any, Protocol
 from .. import wire
 from ..checker import Model
 from .blade import Blade, Grader
-from .bus import Bus, Clock, tolerant, wait_clock
+from .bus import Bus, Clock, Kept, tolerant, wait_clock
 from .guard import EMERGENCY_STOPPED, NOT_STOPPING, Guard
 from .machine import STATE_EVERY_S, MachineSim
 
@@ -53,6 +53,13 @@ MAX_LATER = 1000
 # How long a real machine's bridge listens, once its subscriptions are confirmed, to what the broker has kept (a pressed
 # e-stop above all) before it touches the vehicle.
 RETAINED_S = 0.3
+# A bridge reports its machine's state four times a second. A real machine's bridge listens this long, as it starts, for
+# one that is already doing so: two bridges on one autopilot both send it the heartbeat its engine's watchdog waits
+# for, so that when one of them crashes the other keeps the engine running, and each undoes the other's commands.
+OTHER_BRIDGE_S = 1.0
+# Told to stop and not seen to stand, with no position to see it by, for this long: the engine is cut. Two seconds is
+# what a stop is given altogether (docs/SAFETY.md). A machine that cannot be seen is not known to have stopped.
+BLIND_S = 2.0
 
 
 class Adapter(Protocol):
@@ -147,7 +154,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                          "machine on the site: give the site a boundary")
     bus: Bus | None = None
     try:                                     # the vehicle is held and closed on every way out
-        bus = ms.connect((wire.topic(ms.site, None, "terrain"),) if blade else ())
+        mine = ms.topic("state")                 # a real machine's bridge listens for another on its own topic
+        bus = ms.connect(((wire.topic(ms.site, None, "terrain"),) if blade else ()) + ((mine,) if real else ()))
         clock = wait_clock(bus, ms.site) if sim_world else Clock(time.time())
         started, last_state = time.monotonic(), -1.0e9
         # Messages that arrived while the adapter was busy with its vehicle, oldest first. Bounded: a deque of at
@@ -181,6 +189,17 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 escalated = True
                 print(f"dirtlathe: {name}: NOT HEARD FROM, and not seen to stand: emergency stop", file=sys.stderr,
                       flush=True)
+                adapter.estop()
+            if guard.strict and not escalated and not guard.standing and guard.blind_at is not None \
+                    and getattr(adapter, "can_drive", True) and time.monotonic() - guard.blind_at > BLIND_S:
+                # It was told to stop (or lost its position while it drove, which stops it), and for `BLIND_S` there
+                # has been no position to see it stand by. The vehicle is still heard from, so the case above does
+                # not arise; but a lever that is stuck would go unseen for as long as the position stayed away, with
+                # the engine running. The cost is known: a receiver that drops out while the machine drives cuts the
+                # engine, and bridge and engine are started again.
+                escalated = True
+                print(f"dirtlathe: {name}: NO POSITION for {BLIND_S:g} s, and not seen to stand: emergency stop",
+                      file=sys.stderr, flush=True)
                 adapter.estop()
             ms.gnss_bad = not adapter.fix_ok
             if fault == EMERGENCY_STOPPED and (ms.trip is not None or ms.stop_reason() is not None):
@@ -217,11 +236,18 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
             # (it is retained) must be in force before the first `poll`, which switches the engine's relay on. `connect`
             # has waited until the broker confirmed the subscriptions, so what it kept is on its way. The whole time is
             # listened out: `drain` returns with the first message, and the e-stop need not be the first.
-            end = time.monotonic() + RETAINED_S
+            end = time.monotonic() + max(RETAINED_S, OTHER_BRIDGE_S)
             while (left := end - time.monotonic()) > 0:
                 for m in bus.drain(left):
+                    if m[0] == mine:
+                        # Nothing of this bridge's own has been sent yet: it is another one's. The vehicle was put in
+                        # HOLD and its relay switched off when it was connected to, and stays so: this one ends here.
+                        raise ValueError(f"another bridge already reports for machine {name!r} on this broker: two "
+                                         "on one vehicle would each keep its engine running when the other crashed. "
+                                         "Stop it first")
                     if not command(*m):
                         later.append(m)
+            started = time.monotonic()               # `max_wall_s` is the time it runs, not the time it listened first
         while max_wall_s is None or time.monotonic() - started < max_wall_s:
             adapter.poll()
             ms.gnss_bad = not adapter.fix_ok
@@ -241,7 +267,12 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                     kind = topic.rsplit("/", 1)[-1]
                     if topic == f"sim/{ms.site}/end":
                         return ms
-                    if kind == "order" and ms.is_new(msg):
+                    if kind == "order" and real and isinstance(msg, Kept):
+                        # No program of dirtlathe has the broker keep an order. One that was kept comes from an
+                        # earlier day or from somewhere else, and would wait here for the next resume.
+                        print(f"dirtlathe: {name}: an order the broker had kept is not taken "
+                              f"({str(msg.get('orderId'))[:60]})", file=sys.stderr, flush=True)
+                    elif kind == "order" and ms.is_new(msg):
                         go = False                   # nothing has been told to drive on this order yet
                         if adapter.pose is not None:
                             # Its path starts from here. Until the first state message the machine was taken to be at

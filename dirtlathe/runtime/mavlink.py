@@ -635,7 +635,11 @@ class Vehicle:
             self._see_it_hold()
             if self.kill_relay is not None:
                 try:
-                    self.relay(False, timeout=2.0)
+                    # Without this bridge's heartbeat from here on, and asked five times a second: the autopilot's
+                    # watchdog then cuts the engine 0.8 s from now whatever becomes of these commands. With the
+                    # heartbeat going on while an answer was waited for, a command lost on the way put the cut off
+                    # by up to two seconds.
+                    self.relay(False, timeout=2.0, beat=False, again=0.2)
                 except ValueError as e:
                     print(f"dirtlathe: {e}; the autopilot's watchdog drops it once this bridge is silent",
                           file=sys.stderr, flush=True)
@@ -793,6 +797,22 @@ class Vehicle:
                 raise ValueError(f"the vehicle did not accept {name} = {relay} (it reports {now:g})")
             print(f"dirtlathe: vehicle parameter {name}: {have:g} -> {relay} (the engine kill watchdog watches this "
                   "relay)", file=sys.stderr, flush=True)
+        # The relay has to come up off when the autopilot starts, and on has to mean on: it is the autopilot starting
+        # again (a brown-out, a crash) that cuts the engine then, with nothing of this bridge's left to do it.
+        # `dirtlathe preflight` looks at the two as well; a bridge started without it did not.
+        n = f"RELAY{relay + 1}"
+        for what, must in (("DEFAULT", True), ("INVERTED", False)):
+            try:
+                value = self.param((f"{n}_{what}",))[1]
+            except ValueError:
+                if must:
+                    raise ValueError(f"the vehicle does not answer for {n}_{what}: is {n} set up "
+                                     f"({n}_FUNCTION 1, {n}_PIN)?") from None
+                continue                                  # firmware from before it could be inverted
+            if abs(value) > 1e-6:
+                raise ValueError(f"the autopilot's {n}_{what} is {value:g}, not 0: " + (
+                    "the engine's relay would come up ON when the autopilot starts again, and the engine run with "
+                    "nothing watching" if what == "DEFAULT" else "off would be on") + f". Set {n}_{what} to 0")
         # It now has to say that it is this version's copy and watches this relay. What it said before does not count,
         # and may still be on its way or lie in a buffer: so it has to say it twice, as far apart here as by its own
         # clock (half a second). Old messages come all at once.
@@ -875,8 +895,9 @@ class Vehicle:
         print(f"dirtlathe: vehicle parameter {GCS_RANGE}: {have:g} -> 0 (the failsafe and the engine kill watchdog "
               "watch this bridge alone, not an operator's laptop as well)", file=sys.stderr, flush=True)
 
-    def relay(self, on: bool, timeout: float = 3.0) -> None:
-        """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again each second).
+    def relay(self, on: bool, timeout: float = 3.0, beat: bool = True, again: float = 1.0) -> None:
+        """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again every `again`
+        seconds; with `beat`, this bridge's heartbeat goes on meanwhile).
 
         Before each "on" is sent, and while its answer is awaited, stops that have arrived are acted on (`urgent`).
         After an e-stop no "on" is sent and this returns at once: the e-stop has switched the relay off itself.
@@ -887,12 +908,13 @@ class Vehicle:
         m = self.m
         end, sent = time.monotonic() + timeout, 0.0
         while time.monotonic() < end:
-            self._beat()
+            if beat:
+                self._beat()
             if on:
                 self.urgent()                             # first: an e-stop may be waiting to be read
                 if self.stopped_hard:
                     return
-            if time.monotonic() - sent >= 1.0:
+            if time.monotonic() - sent >= again:
                 sent = time.monotonic()
                 self.ons += on
                 self.relay_on = on

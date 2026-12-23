@@ -26,7 +26,7 @@ import numpy as np
 from .. import wire
 from ..checker import Model
 from ..units import Quantity
-from .bus import Bus, Clock, tolerant, wait_clock
+from .bus import Bus, Clock, Kept, tolerant, wait_clock
 from .guard import Beat
 
 # A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule).
@@ -37,7 +37,7 @@ HEARTBEAT_TIMEOUT_S = 2.0
 # takes about a second (measured on ArduPilot's simulator). The controller beats five times a second, so three lost
 # heartbeats do not stop it (the longest gap measured with nothing lost is 0.22 s).
 REAL_HEARTBEAT_TIMEOUT_S = 0.8
-RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for a site that has changed since
+RESUME_MAX_AGE_S = 3.0        # a person's resume older than this was given for a site that has changed since
 # On a site of real machines the controller sends a rule's stop again every second for as long as the rule holds
 # (`controller.STOP_REPEAT_S`). A rule's stop heard within this long is therefore one that still holds, and a person's
 # resume does not lift it; one not heard again for this long has cleared (the controller does not say so itself: a
@@ -318,8 +318,15 @@ class MachineSim:
         once cleared it, and the machine could drive toward the person the rule had seen until the controller sent
         the stop again, up to a second later. It stays stopped, and needs a resume once the rule has cleared."""
         if self.human_restart:
+            # "All clear" holds for the moment it is said. A resume the broker had kept, one that says no time, and one
+            # that took longer than `RESUME_MAX_AGE_S` to arrive are each somebody having looked at the site as it
+            # was, not as it is: refused, and to be given again. (One without a time used to pass unlooked at.)
+            if isinstance(msg, Kept):
+                raise ValueError("resume refused: the broker had kept it from earlier; give it again")
             stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
-            if stamp > wire.UNSTAMPED and abs(time.time() - stamp) > RESUME_MAX_AGE_S:
+            if stamp <= wire.UNSTAMPED:
+                raise ValueError("resume refused: it does not say when it was given")
+            if abs(time.time() - stamp) > RESUME_MAX_AGE_S:
                 raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
             self.beat.best = None                         # the controller's clock may have been set since
         self.stopped = self.held = self.latched = self.order_held = False

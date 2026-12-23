@@ -482,6 +482,8 @@ def add_field_commands(sub) -> None:
                    "the autopilot's kill_watchdog.lua when the bridge falls silent (see docs/FIELD.md)")
     p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="turning room around the work area, "
                    "metres (default 10). Make it as small as the machine can turn in")
+    p.add_argument("--allow-open-broker", action="store_true", help="start on a broker on another computer that is not "
+                   "the secured one (mqtts:// with a name): anybody on that network could then resume the machine")
     g = p.add_argument_group("a blade held by the bridge (for a machine with nobody aboard)")
     g.add_argument("--blade-servo", type=int, metavar="N", help="the autopilot servo output that moves the blade; "
                    "switches blade control on")
@@ -1199,6 +1201,14 @@ def cmd_mavlink(model, a) -> None:
         edge = model.machines[a.machine].get("blade")
         blade = Blade(grid, a.blade_height, pwm, a.blade_travel, a.blade_reach,
                       width=edge.to(grid.unit) if edge else 0.0)
+    from .runtime.bus import parse_broker
+    b = parse_broker(a.broker)
+    secured = b.tls and bool(b.user or os.environ.get("DIRTLATHE_BROKER_USER"))
+    here = b.host in ("localhost", "127.0.0.1", "::1")
+    if not (secured or here or a.sim_world or a.allow_open_broker):
+        # On this computer alone an open broker is the bench. Across a network it lets anybody on it say "resume".
+        raise ValueError(f"the broker at {b.host} is open: anybody on that network could resume the machine. Use the "
+                         "secured one (`dirtlathe broker`, then mqtts://NAME@HOST), or give --allow-open-broker")
     run_mavlink(model, a.machine, a.broker, a.vehicle, frame, a.min_fix, a.sim_world,
                 setup=not a.no_vehicle_setup, blade=blade, blade_servo=a.blade_servo, blade_gps2=a.blade_gps2,
                 kill_relay=a.kill_relay, margin_m=a.fence_margin)
