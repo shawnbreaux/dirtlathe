@@ -417,3 +417,32 @@ def test_a_silent_or_stalled_viewer_of_the_live_map_is_dropped(mqtt_broker, monk
         t.join(10)
         bus.stop()
     assert not t.is_alive()
+
+
+def test_a_recording_that_cannot_be_written_does_not_end_the_live_map(capsys):
+    """`dirtlathe monitor --record` on a full disk: the write failed and the live map ended with it. The recording
+    ends, that is said once, and the viewers go on getting frames."""
+    import queue
+    import types
+
+    from dirtlathe import monitor
+
+    class Full:
+        """A file with no room left."""
+        def write(self, s):
+            """No room."""
+            raise OSError(28, "No space left on device")
+
+    fr = Frames(load(EXAMPLE), EXAMPLES)
+    state = wire.state("pad_north", "dz1", 1, None, 10.0, 10.0, 0.0, False, 0.0, ts=time.time())
+    batches = [[(wire.topic("pad_north", "dz1", "state"), {**state, "x": 10.0 + k})] for k in range(3)]
+    batches.append([("sim/pad_north/end", {})])
+
+    def drain(timeout=0.0):
+        """One message at a time, a quarter second apart, so that each makes a frame of its own."""
+        time.sleep(0.25)
+        return batches.pop(0)
+    viewer: queue.Queue = queue.Queue()
+    monitor._relay(fr, types.SimpleNamespace(drain=drain), "pad_north", Full(), [viewer], threading.Lock())
+    assert viewer.qsize() == 3
+    assert capsys.readouterr().err.count("the recording cannot be written") == 1

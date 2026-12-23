@@ -18,6 +18,7 @@ import contextlib
 import json
 import os
 import queue
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler
@@ -393,7 +394,8 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
                 with contextlib.suppress(queue.Full):
                     q.put_nowait(None)
         if rec is not None:
-            rec.close()
+            with contextlib.suppress(OSError, ValueError):     # what it still held may not fit on a full disk
+                rec.close()
         if log is not None:
             log.close()
         bus.stop()
@@ -422,7 +424,14 @@ def _relay(fr: Frames, bus, site: str, rec, clients: list, lock: threading.Lock,
             last_push = now
             f = fr.frame(full=dirty_map)
             if rec is not None:
-                rec.write(json.dumps(f, separators=(",", ":")) + "\n")
+                try:
+                    rec.write(json.dumps(f, separators=(",", ":")) + "\n")
+                except (OSError, ValueError) as e:
+                    # The disk is full (a recording grows by about a gigabyte a day) or gone. The map is for the
+                    # people watching it now: it goes on, without a recording, and says so once.
+                    rec = None
+                    print(f"dirtlathe monitor: the recording cannot be written ({e}): it ends here, the live map goes "
+                          "on", file=sys.stderr, flush=True)
             with lock:
                 for q in clients:
                     if not q.full():
