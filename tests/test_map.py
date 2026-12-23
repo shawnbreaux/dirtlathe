@@ -10,6 +10,7 @@ import shutil
 import struct
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -296,3 +297,123 @@ def test_the_operators_guide(tmp_path, mqtt_broker):
         pub.pub("sim/pad_north/end", {}, qos=1, wait=3.0)
         pub.stop()
         t.join(15)
+
+
+def _live_map(mqtt_broker, monkeypatch, limit=None, stalled=None, keepalive=None):
+    """A running `dirtlathe monitor` for the example site, with its limits made small. Returns its port, its thread and
+    a bus to end it with (publish `sim/pad_north/end`)."""
+    import socket
+
+    from dirtlathe import httpcap, monitor
+    from dirtlathe.runtime.bus import Bus
+    if limit is not None:
+        monkeypatch.setattr(httpcap.CappedServer, "limit", limit)
+    if stalled is not None:
+        monkeypatch.setattr(monitor, "STALLED_S", stalled)
+    if keepalive is not None:
+        monkeypatch.setattr(monitor, "KEEPALIVE_S", keepalive)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    t = threading.Thread(target=monitor.serve, args=(load(EXAMPLE), EXAMPLES, mqtt_broker, port, None, "127.0.0.1"),
+                         daemon=True)
+    t.start()
+    end = time.time() + 10
+    while time.time() < end:
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=2).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    return port, t, Bus(mqtt_broker, f"map-end-{port}").start([])
+
+
+def _threads() -> int:
+    """How many threads are answering connections."""
+    return sum(t.name.startswith("Thread-") and "process_request_thread" in t.name for t in threading.enumerate())
+
+
+def test_the_live_map_takes_only_so_many_connections(mqtt_broker, monkeypatch):
+    """Connections that are opened and say nothing each held a thread for as long as they stayed, without limit: 200
+    of them, 200 threads. Past the limit a connection is now told 503 at once and closed, the threads do not grow, and
+    when a place is free again the map is served as before."""
+    import socket
+    port, t, bus = _live_map(mqtt_broker, monkeypatch, limit=4, stalled=30.0)
+    held: list[socket.socket] = []
+    try:
+        for _ in range(4):
+            held.append(socket.create_connection(("127.0.0.1", port), timeout=5))
+        time.sleep(0.3)
+        before = _threads()
+        assert before >= 4
+        for _ in range(20):                                    # twenty more: each is refused, and holds nothing
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+                assert s.recv(200).startswith(b"HTTP/1.1 503 ")
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=5)
+        assert e.value.code == 503
+        assert _threads() == before
+        for s in held[:2]:
+            s.close()
+        held = held[2:]
+        end = time.time() + 5
+        while time.time() < end:                               # a place is free once the server has seen it close
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=5) as r:
+                    assert b"dirtlathe_messages_total" in r.read()
+                break
+            except urllib.error.HTTPError:
+                time.sleep(0.05)
+        else:
+            raise AssertionError("no place came free")
+    finally:
+        for s in held:
+            s.close()
+        bus.pub("sim/pad_north/end", {}, qos=1)
+        t.join(10)
+        bus.stop()
+    assert not t.is_alive()
+
+
+def test_a_silent_or_stalled_viewer_of_the_live_map_is_dropped(mqtt_broker, monkeypatch):
+    """A connection that sends no request, and a viewer of the live stream that stops reading, are each dropped after
+    the time allowed, and their threads end: they used to stay for as long as the other side kept the connection open.
+    A viewer that reads is not dropped: it goes on getting the keep-alive."""
+    import socket
+
+    from dirtlathe import monitor
+    frame = monitor.Frames.frame
+    # Every frame made heavy, as with a large site's map in it, so that a viewer who reads nothing is soon owed more
+    # than the sockets will hold for it.
+    monkeypatch.setattr(monitor.Frames, "frame",
+                        lambda self, full=False: {**frame(self, full), "ballast": "x" * 300_000})
+    port, t, bus = _live_map(mqtt_broker, monkeypatch, stalled=1.0, keepalive=0.2)
+    silent = socket.create_connection(("127.0.0.1", port), timeout=10)
+    stalled = socket.create_connection(("127.0.0.1", port), timeout=10)
+    stalled.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)      # little room, so that it soon takes no more
+    honest = urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=10)
+    try:
+        assert honest.readline().startswith(b"data: ")
+        stalled.sendall(b"GET /events HTTP/1.0\r\n\r\n")       # and then it reads nothing
+        time.sleep(0.5)
+        during = _threads()
+        assert during >= 3
+        # Something for the stream to carry: a machine that moves, so five frames a second.
+        feed = wire.state("pad_north", "dz1", 1, None, 10.0, 10.0, 0.0, False, 0.0, ts=time.time())
+        end, keepalives = time.time() + 15, 0
+        while _threads() > during - 2 and time.time() < end:
+            bus.pub(wire.topic("pad_north", "dz1", "state"), {**feed, "x": time.time() % 50}, qos=0)
+            line = honest.readline()
+            keepalives += line.startswith(b": keep-alive")
+            assert line                                        # the viewer that reads is still being served
+        assert _threads() == during - 2, "the silent and the stalled connection still hold their threads"
+        assert silent.recv(100) == b""                         # closed by the server, with nothing said
+        assert honest.readline()
+    finally:
+        for s in (silent, stalled):
+            s.close()
+        honest.close()
+        bus.pub("sim/pad_north/end", {}, qos=1)
+        t.join(10)
+        bus.stop()
+    assert not t.is_alive()
