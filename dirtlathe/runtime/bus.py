@@ -344,7 +344,10 @@ def tolerant(topic: str) -> Iterator[None]:
     try:
         yield
     except (KeyError, TypeError, ValueError, AttributeError, IndexError, ArithmeticError, RecursionError) as e:
-        print(f"dirtlathe: ignored a malformed message on {topic}: {e!r}", file=sys.stderr, flush=True)
+        # Saying so must not do what the message could not: with the output going to a full disk, or to a pipe nobody
+        # reads any more, the print itself fails, and that ended the program that had just survived the message.
+        with contextlib.suppress(OSError, ValueError):
+            print(f"dirtlathe: ignored a malformed message on {topic}: {e!r}", file=sys.stderr, flush=True)
 
 
 class Clock:

@@ -508,8 +508,30 @@ def test_schedule_files_are_saved_in_the_background_in_order(site, monkeypatch):
             why = files.failure()
             time.sleep(0.01)
         assert why is not None and "No space left" in why and files.saver.is_alive()
+        # The last word of a run goes the same way and is waited for, but not for ever: with a save stuck on a dead
+        # disk it gives up, where it used to wait without limit and keep the controller from closing its connection.
+        monkeypatch.setattr(sch, "write_all", real)
+        c.t = 6.0
+        assert files.last(c) is True
+        assert json.loads((out / "pad_north.json").read_text())["data_date"] == pytest.approx(c.ts())
+        go.clear()
+        monkeypatch.setattr(sch, "write_all", slow)
+        c.t = 7.0
+        t0 = time.monotonic()
+        assert files.last(c, timeout=0.5) is False and time.monotonic() - t0 < 3
     finally:
         go.set()
         saver = files.saver
         files.close()
     assert saver is not None and not saver.is_alive() and files.saver is None
+
+
+def test_a_malformed_message_is_survived_when_saying_so_cannot_be_printed(monkeypatch):
+    """A malformed message is reported and skipped. With the output on a full disk the report itself failed, and
+    ended the program after all."""
+    import sys
+
+    from dirtlathe.runtime.bus import tolerant
+    monkeypatch.setattr(sys, "stderr", _FullDisk())
+    with tolerant("t/x"):
+        raise KeyError("missing")

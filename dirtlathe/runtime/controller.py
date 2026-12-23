@@ -736,12 +736,7 @@ class StatusFiles:
         self.last_write, self.last_events = now, ctl.events
         snap = self.snapshot(ctl)
         if self.background:
-            with self.wake:
-                self.waiting = snap                   # one that still waited is older, and is given up for this one
-                if self.saver is None:
-                    self.saver = threading.Thread(target=self._saves, name="dirtlathe-schedule-files", daemon=True)
-                    self.saver.start()
-                self.wake.notify()
+            self._hand(snap)
             return True
         try:
             self._save(snap)
@@ -749,6 +744,39 @@ class StatusFiles:
             with self.wake:
                 self.failed = repr(e)
         return True
+
+    def _hand(self, snap: dict[str, Any]) -> None:
+        """Give the saving thread a snapshot to write, starting the thread if there is none yet."""
+        with self.wake:
+            self.waiting = snap                       # one that still waited is older, and is given up for this one
+            if self.saver is None:
+                self.saver = threading.Thread(target=self._saves, name="dirtlathe-schedule-files", daemon=True)
+                self.saver.start()
+            self.wake.notify()
+
+    def last(self, ctl: Controller, timeout: float = CHILD_EXIT_S) -> bool:
+        """The last word, as the run ends: how it ended. Returns whether it was written.
+
+        With `background` it goes through the saving thread as every other save does, and is waited for no longer
+        than `timeout`. Written from here it would wait without limit for a save that is stuck on a dead disk (and then
+        be stuck on it too), and the controller would never get as far as closing its broker connection."""
+        if not self.background:
+            try:
+                self.write(ctl)
+            except (OSError, ValueError):
+                return False
+            return True
+        snap = self.snapshot(ctl)
+        self._hand(snap)
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            with self.wake:
+                if self.failed is not None:
+                    return False
+            if self.saved >= snap["number"]:
+                return True
+            time.sleep(0.01)
+        return False
 
     def failure(self) -> str | None:
         """Why the last save failed, once: None if none has since it was last asked. The saving thread prints nothing
@@ -929,8 +957,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
         return rep
     finally:
         if files is not None and ctl is not None:
-            with contextlib.suppress(OSError, ValueError):
-                files.write(ctl)                     # the last word: how the run ended
+            files.last(ctl)                          # the last word: how the run ended
             files.close()
         if ctl is not None and ctl.record is not None:
             with contextlib.suppress(OSError, ValueError):     # what it still held may not fit on a full disk
