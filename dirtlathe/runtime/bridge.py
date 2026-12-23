@@ -239,6 +239,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
             end = time.monotonic() + max(RETAINED_S, OTHER_BRIDGE_S)
             while (left := end - time.monotonic()) > 0:
                 for m in bus.drain(left):
+                    if m[0] == mine and isinstance(m[1], Kept):
+                        continue                     # an old report a broker was made to keep: nobody is sending it now
                     if m[0] == mine:
                         # Nothing of this bridge's own has been sent yet: it is another one's. The vehicle was put in
                         # HOLD and its relay switched off when it was connected to, and stays so: this one ends here.
