@@ -84,7 +84,7 @@ class SimClock:
         if self.lead is None or self.boot is None:
             return now
         sent = self.boot + self.lead              # when the newest timed message was sent
-        return min(now, max(sent, min(now, sent + self.SLACK_S)))
+        return min(now, sent + self.SLACK_S)
 
 
 class Rover(threading.Thread):
