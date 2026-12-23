@@ -5,6 +5,10 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
+  leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
+  ended the pass in the wrong place. Real machines do not use this code.
+
 For long runs: what could build up or fail after hours, from a memory check on December 23. **None of it has run on a
 machine**, and no real-time run of a day or more has been made.
 - **A full disk no longer keeps a stop from being sent.** The controller wrote each order and each rule's stop to its
