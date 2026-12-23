@@ -5,6 +5,17 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+Where the check let through what SPEC.md says it refuses. **Programs with these now fail the check, or are warned.**
+- **A bare number in a sum is an error.** `residual(A).high + 0.1 < 0.15 ft` passed, and the 0.1 was taken as 0.1 of
+  the SI unit, metres, whatever the site's. Every quantity carries its unit.
+- **Soil a task brings under a structure from a stockpile is looked at.** A structural zone's own soil was; fat clay
+  or elastic silt from a stockpile the fill task names went in without a word. An error.
+- **A `place` task cannot be written by hand.** The tasks that place a zone's layers are added by the site, with their
+  material and thickness; one written out passed the check and ended the run with a KeyError.
+- **A class that cannot do the task is warned of**, as a machine named outright already was: `by class roller` on a
+  cut passed in silence. A warning and not an error, because the planner gives the task to any machine of the class;
+  SPEC.md's sentence on what a checked program is sure of says so now. The README's ditch is cut by a dozer.
+
 Programs that passed the check and then failed in the run, and pages that said what the code does not. From a
 review of the documents against the code. **None of it has run on a machine.**
 - **`in_tolerance` of a stockpile no longer ends the run.** The conditions take a stockpile where they take a zone;

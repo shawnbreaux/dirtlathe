@@ -119,7 +119,7 @@ Comparisons convert both sides to SI and use a relative epsilon of 1e-9, so `com
 
 **Actions** (rules only): `stop`, `hold`, `pause`, `resume`, `slow <speed>`, `alert "message"`. Each takes a target: `all`, a machine name, `task <name>`, `class <class>` or a list.
 
-**Checker guarantees.** A program that passes `dirtlathe check` has: exactly one site; no duplicate names; every reference resolved to the right kind; every quantity in the right dimension; true/false conditions in every `when` and `until`; no `after ... done` cycles; and at least one declared machine able to do each task.
+**Checker guarantees.** A program that passes `dirtlathe check` has: exactly one site; no duplicate names; every reference resolved to the right kind; every quantity in the right dimension; true/false conditions in every `when` and `until`; no `after ... done` cycles; and at least one declared machine of the class, or with the capability, each task names. A machine or a class that lacks the capability its task's operation needs is a warning, not an error: the planner gives the task to it all the same.
 
 ## Closed-loop execution
 

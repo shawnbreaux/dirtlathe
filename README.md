@@ -382,7 +382,7 @@ is done.
 task ditch {
   op      cut
   zone    strip
-  by      class grader
+  by      class dozer
   max_cut 0.4 ft per pass
   along   [(20, 20), (60, 50), (100, 100)]
   spoil   -> sp1
