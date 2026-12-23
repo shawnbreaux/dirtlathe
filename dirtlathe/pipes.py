@@ -107,7 +107,9 @@ def resolve(model: Model, name: str) -> Pipe:
     embedment = find(emb.get("material") or (bedding.key if bedding else BEDDING[0]))
     backfill = find((p.get("backfill") or {}).get("material") or "site soil")     # the trench's own spoil
     assert bedding is not None and embedment is not None and backfill is not None
-    to = emb.get("to") or ("springline" if m.rigid else None)
+    # Rigid pipe is haunched to its springline unless the program says otherwise: with the word `crown`, or with a
+    # height over the crown, which used to be read and passed over for rigid pipe.
+    to = emb.get("to") or ("springline" if m.rigid and not emb.get("thickness") else None)
     height = od / 2 if to == "springline" else od if to == "crown" else od + (
         emb["thickness"].si if emb.get("thickness") else FLEX_COVER)
     return Pipe(name, p["along"], (p["invert"][0].si, p["invert"][1].si), d, od,

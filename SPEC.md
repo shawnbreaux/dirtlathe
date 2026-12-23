@@ -39,9 +39,9 @@ A dirtlathe program is a set of declarations. Order in the file doesn't matter; 
 | `probe` | A source of measured ground surface | `kind`, `sensor`, `rate`, `accuracy`, `coverage`, `stale_after`, `endpoint` |
 | `machine` | One physical machine and what it can do | `class`, `caps`, tool size (`blade`, `bucket`, `drum`, `capacity`, `width`), specification (`weight`, `blade_height`, `bucket_width`, `lift`; or `max_object`, `max_object_mass`): what it can move out of the way, `max_speed`, `endpoint` |
 | `zone` | An area of the site with a role | `role` (cut, fill, finish, exclusion), `area`, `tolerance`, `lift`, `compaction`, `buffer`, `structural` (it carries a building, slab or pavement), `fill_with` (the material its fill must be), `layer <material> [<thickness>]` (repeatable, bottom to top) |
-| `stockpile` | A place where spoil is put, fill or stone is tipped and loaded; a site may have several | `area`, `capacity`, `available` (a volume, or a weight), `material` (default site soil), `density` |
+| `stockpile` | A place where spoil is put, fill or stone is tipped and loaded; a site may have several | `area`, `capacity` (the most it may hold, as it lies: what does not fit goes to the next place a task names), `available` (what it holds at the start, a volume or a weight; nothing if not stated), `material` (default site soil), `density` |
 | `pipe` | A pipe to lay in a trench | `along` (its line), `invert` (at the first and last point), `diameter`, `material` (RCP, VCP, DIP, PVC, HDPE, PP, CMP, steel pipe), `bedding <material> [<thickness>]`, `embedment <material> [<height over the crown> \| springline \| crown]`, `backfill <material>`, `width`, `outside`, `spoil` |
-| `task` | Work to be done, ending on a measured condition | `op`, `zone`, `by`, `max_cut`, `lift`, `passes`, `depth`, `along`, `spoil`, `source`, `after`, `until`, `priority` |
+| `task` | Work to be done, ending on a measured condition | `op`, `zone`, `by`, `max_cut`, `lift`, `passes`, `along`, `spoil`, `source`, `after`, `until`; and `depth`, `speed` and `priority`, which the checker reads and the reference planner does not yet act on (it warns) |
 | `rule` | A site-level safety or quality condition and its response | `when`, `do` |
 | `replan` | When the planner must recompute passes | `when` |
 
@@ -117,7 +117,7 @@ postfix    = primary { "(" args ")" | "." IDENT } ;
 
 Comparisons convert both sides to SI and use a relative epsilon of 1e-9, so `compaction(C) >= 95 %` behaves as written.
 
-**Actions** (rules only): `stop`, `hold`, `pause`, `resume`, `slow <speed>`, `alert "message"`. Each takes a target: `all`, a machine name, `task <name>`, `class <class>` or a list.
+**Actions** (rules only): `stop`, `hold`, `pause`, `resume`, `slow <speed>`, `alert "message"`. Each takes a target: `all`, a machine name, `task <name>`, `class <class>` or a list. An alert may leave it out; a `slow` may give its speed before the target or after it (`slow 3 mph all`, `slow all 3 mph`).
 
 **Checker guarantees.** A program that passes `dirtlathe check` has: exactly one site; no duplicate names; every reference resolved to the right kind; every quantity in the right dimension; true/false conditions in every `when` and `until`; no `after ... done` cycles; and at least one declared machine of the class, or with the capability, each task names. A machine or a class that lacks the capability its task's operation needs is a warning, not an error: the planner gives the task to it all the same.
 
