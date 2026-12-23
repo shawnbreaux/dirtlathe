@@ -119,6 +119,7 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | The broker refuses a subscription, or never confirms it *(second review)* | The program ran on, **deaf to that topic**, and said nothing | It does not start, and names the topic. After a reconnect it leaves the broker, so a machine hears no heartbeat and stops |
 | A phone, tracker or scanner stamps its message with a time that is no time (NaN, Infinity, `true`) *(second review)* | Infinity counted as **this very moment**; the others gave a fix whose age was no number | Refused; the last good fix goes on growing (`tags.Tags._when`) |
 | Memory in long runs | The inbox had no limit | 10,000 messages, stops never dropped. A whole bridge at work for 6 minutes, 180 orders and 60 GPS faults: 69.0 MB throughout, threads and open files constant. A run of hours has not been made |
+| People sensors report under more names than a site has sensors (one that restarts under a new name each time, or anybody who may publish detections) *(review for long runs, 23 Dec)* | Something was kept for every name, for good: 20,000 names, 4.8 MB, measured | 64 are kept track of by name (`controller.MAX_SENSORS`). One more is not kept and is not ignored: it counts as a sensor that cannot tell, a person everywhere, so **the site stops until a person's resume**. One named with `--expect-sensor` is never one too many. A machine keeps rule stops by name up to 64 in the same way, and one more still stops it (`machine.MAX_RULES`) |
 
 ## How long a stop takes
 

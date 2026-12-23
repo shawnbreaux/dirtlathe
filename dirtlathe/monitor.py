@@ -31,6 +31,7 @@ from .grid import SiteGrid
 
 MAX_PX = 160          # longest side of the map sent to browsers
 TRAIL = 400           # points kept of where each machine has been
+MAX_PEOPLE = 64       # people sensors shown at a time: each is kept until it says "clear", and one may never say it
 PAGE = os.path.join(os.path.dirname(__file__), "monitor.html")
 GUIDE = os.path.join(os.path.dirname(__file__), "guide.html")   # the operator's phone page, served at /guide
 
@@ -117,6 +118,11 @@ class Frames:
             s["map"] = base64.b64encode(q.tobytes()).decode("ascii")
             s["map_t"] = ts
             return "map"
+        if kind in ("state", "order") and msg["machine"] not in self.m.machines:
+            # Not a machine of this program. The map keeps a place, a trail and an order for every machine it has
+            # heard of, for good: under names nobody declared (a typing mistake in a bridge's --machine, or anybody
+            # who may publish) that is memory without limit, sent to every browser with each full frame.
+            return None
         if kind == "state":
             s["machines"][msg["machine"]] = {"x": msg["pose"]["x"], "y": msg["pose"]["y"],
                                              "h": msg["pose"]["heading"], "safety": msg["safetyState"],
@@ -184,6 +190,8 @@ class Frames:
             else:
                 if msg["sensor"] not in s["people"]:
                     self.event(ts, f"{msg['kind']} detected by {msg['sensor']}", "critical")
+                    if len(s["people"]) >= MAX_PEOPLE:    # the event is told; the dot on the map is not kept
+                        return "machines"
                 s["people"][msg["sensor"]] = [msg["x"], msg["y"]]
             return "machines"
         if kind == "instantAction" and msg["action"] in ("stop", "hold"):

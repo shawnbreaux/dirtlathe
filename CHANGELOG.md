@@ -5,6 +5,23 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+What a run of days must not let grow, from a review of the code for it (read by Antigravity and by Claude, the first
+two measured). **None of it has run on a machine.**
+- **People sensors are kept track of by name only up to 64.** Something was kept for every name a detection gave,
+  for good: 20,000 names, 4.8 MB. A name past the limit is not kept, and counts as a sensor that cannot tell (a
+  person everywhere), so the site stops until a person's resume. A sensor the program was told to expect
+  (`--expect-sensor`) is never one too many.
+- **The live map draws only the program's machines**, and at most 64 people sensors. It kept a place, a trail and an
+  order for any machine name it heard: 20,000 names, 13 MB, sent to every browser.
+- **A machine keeps rule stops by name only up to 64**; one more still stops it. A rule's resume drops what was kept
+  to hear its stop again.
+- **Replans are counted**, and only the times of the latest 2,000 kept. This was the one list that grew in an
+  ordinary run: one entry for each replan.
+- **The console plans one schedule at a time.** Each press started a process and a thread, and the one before ran on
+  unseen. Smaller: what was kept about a paired device goes with the device; the simulated world keeps a place only
+  for the program's machines; the grade box remembers 8 senders at most; an MCAP log has 500 channels at most, and
+  one for all the rest.
+
 - **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
   leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
   ended the pass in the wrong place. Real machines do not use this code.

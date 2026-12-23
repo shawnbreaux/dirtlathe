@@ -296,3 +296,24 @@ def test_the_operators_guide(tmp_path, mqtt_broker):
         pub.pub("sim/pad_north/end", {}, qos=1, wait=3.0)
         pub.stop()
         t.join(15)
+
+
+def test_the_live_map_keeps_only_the_programs_machines_and_so_many_people():
+    """The map kept a place, a trail and an order for every machine name it heard, and a dot for every people sensor
+    that never said "clear": under names nobody declared, memory without limit, sent to every browser. A machine the
+    program does not have is not drawn; of people sensors only so many are."""
+    from dirtlathe import monitor
+    fr = Frames(load(EXAMPLE), EXAMPLES)
+    state = wire.state("pad_north", "dz1", 1, None, 10.0, 10.0, 0.0, False, 0.0, ts=time.time())
+    assert fr.feed(wire.topic("pad_north", "dz1", "state"), state) == "machines"
+    for k in range(2000):
+        ghost = {**state, "machine": f"ghost{k}"}
+        assert fr.feed(wire.topic("pad_north", f"ghost{k}", "state"), ghost) is None
+        fr.feed(wire.topic("pad_north", f"ghost{k}", "order"),
+                {"machine": f"ghost{k}", "task": "t", "op": "cut", "orderId": f"o{k}"})
+        fr.feed(wire.topic("pad_north", None, "detection"),
+                wire.detection("pad_north", f"cam{k}", k, "person", 1.0, 1.0))
+    assert set(fr.state["machines"]) == {"dz1"} and set(fr.trails) == {"dz1"} and not fr.state["orders"]
+    assert len(fr.state["people"]) == monitor.MAX_PEOPLE
+    fr.feed(wire.topic("pad_north", None, "detection"), wire.detection("pad_north", "cam0", 1, "clear", 0, 0))
+    assert len(fr.state["people"]) == monitor.MAX_PEOPLE - 1               # and a place comes free again

@@ -65,6 +65,7 @@ CARRY_FT = 0.5               # how far above the ground the edge is carried wher
 MAX_SLOPE = 0.35             # the steepest cross slope asked of the tilt (rise over run; about 19 degrees)
 MOVE_M = 0.2                 # with one antenna, the heading is the direction of the last move this long
 PERIOD_S = 0.1               # how often the boards are written to; the Nano stops its valve after 0.28 s of silence
+MAX_SENDERS = 8              # addresses remembered as having sent sentences: two is already one too many (see `run`)
 AOG_FRESH_S = 2.0            # AgOpenGPS is taken to be steering only if it said so this recently
 SIDE_BY_SIDE = 0.7           # two antennas count as side by side if the line between them is within 45 degrees
                              # of square to the direction of travel (the sine of the angle between the two)
@@ -452,7 +453,7 @@ class Link:
                 return [chunk] if chunk else []
             while self.sock is not None and self.datagrams:
                 chunk, sender = self.sock.recvfrom(4096)
-                if chunk.startswith(b"$"):
+                if chunk.startswith(b"$") and len(self.senders) < MAX_SENDERS:
                     self.senders.add(sender[0])
                 if self.only is None or sender[0] == self.only:
                     out.append(chunk)

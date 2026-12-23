@@ -436,6 +436,10 @@ class Workspace:
         prog = self.program(site)
         if prog is None or not self.inspect(site)["ok"]:
             raise ValueError("the program must check, with every file it names present, first")
+        if "schedule" in self.kids.running():
+            # One at a time. Each start is a process and a thread, and a second one took the first one's place in the
+            # list of children: the first then ran on unseen, and was not stopped with the others.
+            raise ValueError("the schedule is still being planned: wait until it is done")
         self.kids.start("schedule", [sys.executable, "-m", "dirtlathe.cli", "schedule", prog, "-o",
                                      os.path.join(self.folder(site), "plan")], self.folder(site))
 

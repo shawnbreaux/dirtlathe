@@ -292,6 +292,9 @@ def test_schedule_files_and_stopping_work_from_the_page(page, mqtt_broker):
     ws.broker = mqtt_broker
     p.upload("job.zip", zipped({f: read(f) for f in FILES}))
     assert p.post("/api/schedule")[0] == 200
+    # Pressed again while the first is still being planned: refused. It used to start a second process, which took the
+    # first one's place among the children, so the first ran on unseen and was not stopped with the rest.
+    assert p.post("/api/schedule")[0] == 400
     t_end = time.time() + 120
     while not p.state()["site"]["schedule"] and time.time() < t_end:
         time.sleep(0.5)

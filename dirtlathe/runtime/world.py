@@ -348,7 +348,8 @@ def run_world(model: Model, base_dir: str, broker: str, speed: float, faults: di
                     if topic == f"sim/{site}/end":
                         return
                     if topic.endswith("/state"):
-                        poses[msg["machine"]] = (msg["pose"]["x"], msg["pose"]["y"])
+                        if msg["machine"] in model.machines:       # one place per machine of the program, no more
+                            poses[msg["machine"]] = (msg["pose"]["x"], msg["pose"]["y"])
                     elif topic == f"sim/{site}/world/apply":
                         res = w.apply(msg["order"])
                         res["t"] = t
