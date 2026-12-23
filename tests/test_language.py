@@ -626,6 +626,21 @@ def test_comparisons_are_exact_opposites(a, b):
     assert says("<") is says(">", b, a) and says("<=") is says(">=", b, a)
 
 
+def test_a_comparison_and_its_mirror_agree_at_the_edge_of_the_allowance():
+    """The case the test above found once in many runs: two numbers one allowance apart, where `a <= b` was false
+    and `b >= a` true, because each took a sum of its own and a sum is rounded."""
+    from dirtlathe.evaluate import Context, evaluate
+
+    def says(op: str, x: float, y: float) -> bool:
+        """`x op y`."""
+        return evaluate(A.BinOp(op, A.Num(x, _POS), A.Num(y, _POS), _POS), Context())
+    for a, b in ((7.679816833058235e-136, -1e-09), (-1e-09, 7.679816833058235e-136), (1.0, 1.0 + 1e-9),
+                 (5e-324, -1e-9), (1e9, 1e9 + 1.0)):
+        assert says("<", a, b) is says(">", b, a) and says("<=", a, b) is says(">=", b, a), (a, b)
+        assert says("<", a, b) is not says(">=", a, b) and says("<=", a, b) is not says(">", a, b), (a, b)
+        assert says("==", a, b) is not says("!=", a, b), (a, b)
+
+
 @settings(max_examples=300, deadline=None)
 @given(finite, st.one_of(st.just(0.0), st.just(-0.0)))
 def test_dividing_by_zero_is_not_a_crash(a, zero):

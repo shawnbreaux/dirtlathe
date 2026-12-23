@@ -376,3 +376,162 @@ def test_dirtlathe_delay_stops_the_site_and_resume_clears_it(site, mqtt_broker, 
         late.stop()
     users = ACL.split("\nuser ")
     assert [u.split("\n", 1)[0] for u in users if "topic write dirtlathe/v0/+/delay" in u] == ["supervisor"]
+
+
+class _FullDisk:
+    """A file on a full disk: nothing can be written to it."""
+    closed = False
+
+    def write(self, s):
+        """No room."""
+        raise OSError(28, "No space left on device")
+
+    def flush(self):
+        """Nothing was kept, so nothing is flushed."""
+
+    def close(self):
+        """What it still held does not fit either."""
+        self.closed = True
+        raise OSError(28, "No space left on device")
+
+
+def test_a_record_that_cannot_be_written_does_not_keep_a_stop_from_being_sent(site):
+    """The controller's record file is on a full disk. A rule's stop goes out all the same, and so does the next
+    message; the record is closed and that is said once. It used to be written first: the write failed, the stop was
+    never sent and the controller ended, so the machines stopped only when its heartbeat ran out."""
+    from dirtlathe.runtime.bus import Clock
+    from dirtlathe.runtime.controller import Controller
+    said: list[str] = []
+    bus = _Bus()
+    c = Controller(load(str(site / "pad_north.dirt")), str(site), bus, Clock(0, 60, T0), log=said.append)
+    full = c.record = _FullDisk()
+    stop = wire.instant_action("pad_north", "dz1", 1, "stop", "a person is near", ts=T0)
+    c.emit(wire.topic("pad_north", "dz1", "instantAction"), stop)
+    assert bus.out == [(wire.topic("pad_north", "dz1", "instantAction"), stop)]
+    assert c.record is None and full.closed
+    assert len(said) == 1 and "RECORD FILE CANNOT BE WRITTEN" in said[0] and "still sent" in said[0]
+    c.emit(wire.topic("pad_north", "dz1", "instantAction"), stop)                 # and it goes on, without a record
+    assert len(bus.out) == 2 and len(said) == 1
+
+
+def test_a_log_that_cannot_be_printed_does_not_end_the_controller(monkeypatch):
+    """The controller's output goes to a file on a full disk, or to a pipe nobody reads any more. Every line it logs
+    used to raise there and end it. It runs to its end, and the report still has the lines."""
+    import sys
+    import types
+
+    from dirtlathe.runtime import controller as rc
+    example = os.path.join(EXAMPLES, "pad_north.dirt")
+    wire_ = types.SimpleNamespace(stop=lambda: None, pub=lambda *a, **k: None, drain=lambda *a: [], pushback=[])
+    wire_.start = lambda *a: wire_
+    monkeypatch.setattr(rc, "Bus", lambda *a, **k: wire_)
+    monkeypatch.setattr(sys, "stdout", _FullDisk())
+    rep = rc.run_controller(load(example), EXAMPLES, "x", wait_for_clock=False, max_minutes=0.0)
+    assert rep["log_lines"] >= 1 and any("time limit reached" in ln for ln in rep["log"])
+
+
+def test_schedule_files_that_cannot_be_written_end_nothing(site, monkeypatch):
+    """A save of the schedule files fails (the disk is full). `update` does not raise, as it used to, into the loop
+    that sends the heartbeat: the failure is kept, told of once, and the next save is tried again."""
+    from dirtlathe.runtime.controller import StatusFiles
+    out = site / "status"
+    main(["schedule", str(site / "pad_north.dirt"), "-o", str(out), "--baseline-only"])    # cached: no child
+    c, _, _ = run_site(site, {}, max_min=2.0)
+    files = StatusFiles(str(out), str(site / "pad_north.dirt"), load(str(site / "pad_north.dirt")))
+    try:
+        real = sch.write_all
+        monkeypatch.setattr(sch, "write_all", lambda *a, **k: (_ for _ in ()).throw(OSError(28, "No space left")))
+        assert files.update(c, force=True)
+        assert "No space left" in (files.failure() or "") and files.failure() is None
+        with pytest.raises(OSError):
+            files.write(c)                                   # asked for outright, it still says so
+        monkeypatch.setattr(sch, "write_all", real)
+        assert files.update(c, force=True) and files.failure() is None
+        assert json.loads((out / "pad_north.json").read_text())["key"] == files.key
+    finally:
+        files.close()
+
+
+def test_schedule_files_are_saved_in_the_background_in_order(site, monkeypatch):
+    """With `background` a save is made by a thread of its own: `update` returns at once while a save takes its time
+    (it used to hold the heartbeat loop for as long). Of the saves asked for meanwhile only the newest is made, after
+    the one under way, and the last word at the end of the run is never followed by an older one. A save that fails
+    there is told of and the thread goes on. `close` ends the thread."""
+    import threading
+
+    from dirtlathe.runtime.controller import StatusFiles
+    out = site / "status"
+    main(["schedule", str(site / "pad_north.dirt"), "-o", str(out), "--baseline-only"])
+    c, _, _ = run_site(site, {}, max_min=2.0)
+    files = StatusFiles(str(out), str(site / "pad_north.dirt"), load(str(site / "pad_north.dirt")), background=True)
+    real, under_way, go, written = sch.write_all, threading.Event(), threading.Event(), []
+
+    def slow(s, folder, *a, **k):
+        """A save that waits to be let go, and notes the data date of what it writes."""
+        under_way.set()
+        assert go.wait(20)
+        written.append(s.data_date)
+        return real(s, folder, *a, **k)
+    monkeypatch.setattr(sch, "write_all", slow)
+    try:
+        nows = []
+        for k in range(4):                                   # four saves asked for, a second of site time apart
+            c.t = 2.0 + k / 60
+            nows.append(c.ts())
+            t0 = time.monotonic()
+            assert files.update(c, force=True)
+            assert time.monotonic() - t0 < 0.5               # none of them waits for the disk
+            if k == 0:
+                assert under_way.wait(20)                    # the first is being written while the others come
+        go.set()
+        end = time.monotonic() + 20
+        while len(written) < 2 and time.monotonic() < end:
+            time.sleep(0.01)
+        time.sleep(0.2)
+        assert written == [nows[0], nows[3]]                 # the one under way, then only the newest
+        assert json.loads((out / "pad_north.json").read_text())["data_date"] == pytest.approx(nows[3])
+        # The last word, on the caller's thread, while the thread has an older one in hand: the older one is dropped.
+        go.clear()
+        under_way.clear()
+        c.t = 3.0
+        older = files.snapshot(c)
+        c.t = 4.0
+        monkeypatch.setattr(sch, "write_all", real)
+        files.write(c)
+        files._save(older)
+        assert json.loads((out / "pad_north.json").read_text())["data_date"] == pytest.approx(c.ts())
+        monkeypatch.setattr(sch, "write_all", lambda *a, **k: (_ for _ in ()).throw(OSError(28, "No space left")))
+        c.t = 5.0
+        assert files.update(c, force=True)
+        end, why = time.monotonic() + 20, None
+        while why is None and time.monotonic() < end:
+            why = files.failure()
+            time.sleep(0.01)
+        assert why is not None and "No space left" in why and files.saver.is_alive()
+        # The last word of a run goes the same way and is waited for, but not for ever: with a save stuck on a dead
+        # disk it gives up, where it used to wait without limit and keep the controller from closing its connection.
+        monkeypatch.setattr(sch, "write_all", real)
+        c.t = 6.0
+        assert files.last(c) is True
+        assert json.loads((out / "pad_north.json").read_text())["data_date"] == pytest.approx(c.ts())
+        go.clear()
+        monkeypatch.setattr(sch, "write_all", slow)
+        c.t = 7.0
+        t0 = time.monotonic()
+        assert files.last(c, timeout=0.5) is False and time.monotonic() - t0 < 3
+    finally:
+        go.set()
+        saver = files.saver
+        files.close()
+    assert saver is not None and not saver.is_alive() and files.saver is None
+
+
+def test_a_malformed_message_is_survived_when_saying_so_cannot_be_printed(monkeypatch):
+    """A malformed message is reported and skipped. With the output on a full disk the report itself failed, and
+    ended the program after all."""
+    import sys
+
+    from dirtlathe.runtime.bus import tolerant
+    monkeypatch.setattr(sys, "stderr", _FullDisk())
+    with tolerant("t/x"):
+        raise KeyError("missing")
