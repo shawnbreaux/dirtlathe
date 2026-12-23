@@ -429,9 +429,14 @@ def _relay(fr: Frames, bus, site: str, rec, clients: list, lock: threading.Lock,
                 except (OSError, ValueError) as e:
                     # The disk is full (a recording grows by about a gigabyte a day) or gone. The map is for the
                     # people watching it now: it goes on, without a recording, and says so once.
-                    rec = None
-                    print(f"dirtlathe monitor: the recording cannot be written ({e}): it ends here, the live map goes "
-                          "on", file=sys.stderr, flush=True)
+                    # The file is closed here and now, and saying so must not fail either: the warning may be going
+                    # to a file on the same full disk.
+                    full, rec = rec, None
+                    with contextlib.suppress(OSError, ValueError):
+                        full.close()
+                    with contextlib.suppress(OSError, ValueError):
+                        print(f"dirtlathe monitor: the recording cannot be written ({e}): it ends here, the live map "
+                              "goes on", file=sys.stderr, flush=True)
             with lock:
                 for q in clients:
                     if not q.full():
