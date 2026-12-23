@@ -438,3 +438,14 @@ def test_a_task_no_passes_are_planned_for_is_said_at_the_start(example_src):
     lines: list[str] = []
     Sim(model, base_dir=EXAMPLES, log=lines.append, events=Events.none())
     assert sum("NOT PLANNED: task finish_pad" in ln for ln in lines) == 1
+
+
+def test_a_bucket_is_as_wide_as_the_program_says(example_src):
+    """A machine works as wide as its blade, drum or bucket. A loader's `bucket_width` was passed over, and it was
+    taken to be 8 ft wide."""
+    src = example_src.replace("machine dz1 {",
+                              "machine ld1 { class ctl; bucket_width 3.5 ft; lift 500 lb }\nmachine dz1 {")
+    model, diags = check(parse(src))
+    assert not has_errors(diags), [d.msg for d in diags if d.level == "error"]
+    s = quiet(model, events=Events.none())
+    assert s.machines["ld1"].width == pytest.approx(3.5) and s.machines["dz1"].width == pytest.approx(12.0)

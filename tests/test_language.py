@@ -736,3 +736,53 @@ def test_a_task_no_passes_are_planned_for_is_warned_of():
     _, diags = check(parse(haul.replace("op haul", "op load").replace("caps [cut, haul]", "caps [cut, load]")))
     assert [d.msg for d in diags if "no passes are planned for `op load`" in d.msg]
     assert not [d for d in check(parse(MINI))[1] if "no passes are planned" in d.msg]
+
+
+def test_a_bare_number_in_a_sum_is_an_error():
+    """Every quantity carries its unit. `residual(A).high + 0.1 < 0.15 ft` passed: the 0.1 was taken for 0.1 of the SI
+    unit, metres, on a site in feet. A sum of two quantities, and a quantity times a number, are as before."""
+    def until(cond):
+        return errors(MINI.replace("until residual(A) < 0.2 ft", f"until {cond}"))
+    assert any("adding a bare number and a length: add a unit" in e for e in until("residual(A).high + 0.1 < 0.15 ft"))
+    assert any("subtracting a bare number and a length" in e for e in until("0.5 - residual(A).high < 0.15 ft"))
+    assert until("residual(A).high + 0.1 ft < 0.15 ft") == []
+    assert until("residual(A).high * 2 < 0.15 ft") == []
+    assert until("progress(t) + progress(t) < 150 %") == []
+
+
+def test_a_class_that_cannot_do_the_task_is_warned_of():
+    """`by class roller` on a cut passed without a word, where a machine named outright that cannot cut is warned
+    of. No machine of the class has the capability: a warning. One that was given it with `caps` is enough."""
+    from dirtlathe.checker import check
+    src = MINI.replace("machine d1 { class dozer; blade 10 ft }",
+                       "machine d1 { class dozer; blade 10 ft }\nmachine r1 { class roller; drum 7 ft }")
+    _, diags = check(parse(src.replace("by class dozer", "by class roller")))
+    assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
+    assert [d.msg for d in diags if "no roller declared has the 'cut' capability for a cut task" in d.msg]
+    for ok in (src, src.replace("by class dozer", "by class roller").replace("drum 7 ft", "drum 7 ft; caps [cut]")):
+        assert not [d.msg for d in check(parse(ok))[1] if "capability for a" in d.msg]
+
+
+@pytest.mark.parametrize("act", ['alert "look" all', 'alert "look" class dozer', 'alert "look" [t, d1]', 'alert "look"',
+                                 "slow 2 mph all", "slow all 2 mph", "slow 2 mph class dozer", "slow d1 2 mph"])
+def test_every_action_takes_a_target_as_the_spec_writes_it(act):
+    """SPEC.md: each action takes a target, and `slow <speed>`. An alert with a target was refused, and a `slow` with
+    its speed before the target, as the spec writes it."""
+    assert errors(MINI + f"rule r {{ when age(p) > 1 min; do {act} }}\n") == []
+
+
+def test_an_action_that_cannot_be_read_is_still_an_error():
+    """What was refused for good reason still is: an alert with no message, a slow with no speed or no target."""
+    for act, msg in (("alert all", "alert needs a message"), ("slow all", "slow needs a speed"),
+                     ("slow 2 mph", "action needs a target")):
+        assert any(msg in e for e in errors(MINI + f"rule r {{ when age(p) > 1 min; do {act} }}\n")), act
+
+
+@pytest.mark.parametrize("field", ["priority 2", "depth 1 ft", "speed 2 mph"])
+def test_a_task_field_nothing_acts_on_is_warned_of(field):
+    """`priority`, `depth` and `speed` on a task are read, checked and used by nothing. The check says so."""
+    from dirtlathe.checker import check
+    _, diags = check(parse(MINI.replace("by class dozer;", f"by class dozer; {field};")))
+    name = field.split()[0]
+    assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
+    assert [d.msg for d in diags if f"`{name}` is read and not yet acted on" in d.msg]

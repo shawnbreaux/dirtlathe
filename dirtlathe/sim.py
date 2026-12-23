@@ -202,14 +202,19 @@ class Sim(Context):
         self.masks: dict[str, Mask | None] = g.masks
         self.stock: dict[str, float] = {}
         self.stock_xy: dict[str, tuple[float, float]] = {}
+        self.stock_room: dict[str, float] = {}       # the most each may hold (its `capacity`), counted as `stock` is
+        self.full: set[str] = set()                  # those already said to be full
         for name, sp in model.stockpiles.items():
             self.stock[name] = fill.holds(model, name, self.bel.swell) / self.u ** 3
+            self.stock_room[name] = fill.room(model, name, self.bel.swell) / self.u ** 3
             poly = np.array(sp["area"]["polygon"]) if "polygon" in sp.get("area", {}) else np.array([[x1, y1]])
             cx, cy = poly.mean(0)
             self.stock_xy[name] = (float(cx), float(cy))
         self.machines: dict[str, Machine] = {}
         for name, md in model.machines.items():
-            w = md.get("blade") or md.get("drum") or md.get("width") or Quantity(8, "ft")
+            # The width it works: its blade, drum or bucket. (A loader's `bucket_width` was passed over, and a machine
+            # that stated nothing else was taken to be 8 ft wide.)
+            w = md.get("blade") or md.get("drum") or md.get("bucket_width") or md.get("width") or Quantity(8, "ft")
             sp = md.get("max_speed") or Quantity(3, "mph")
             self.machines[name] = Machine(name, md["class"], md["caps"], w.to(self.unit), sp.si * 60 / self.u)
         self.inflight: dict[str, Pass] = {}
@@ -923,15 +928,24 @@ class Sim(Context):
                         placed.append((idx, amt))
                         deposit_msg = deposit_msg or {"zone": dest, "lift": round(self._zone_lift(dest) * self.u, 4)}
                 elif dest in self.stock:
+                    # No more than the pile has room for (its `capacity`, which used to be read and never kept to).
+                    # What does not fit goes on to the next place the task names, or stays on the cut.
                     back = loose_pred * scale / self.soil.swell
-                    self.stock[dest] += back
-                    self.export_bank += back
+                    fits = min(back, max(self.stock_room[dest] - self.stock[dest], 0.0))
+                    if fits < back - 1e-9 and dest not in self.full:
+                        self.full.add(dest)
+                        self.log(f"stockpile {dest} is full (its capacity): what does not fit goes to the next place "
+                                 f"task {name} names, or stays where it was cut")
+                    if fits <= 1e-12:
+                        continue
+                    self.stock[dest] += fits
+                    self.export_bank += fits
                     centre = centre or self.stock_xy[dest]
                     if deposit_msg is None:
                         deposit_msg = {"stockpile": dest}
                     else:
                         deposit_msg["overflow"] = dest
-                    loose_pred = 0.0
+                    loose_pred *= 1 - fits / back
             if loose_pred > 1e-12:   # nowhere left to put it: leave it on the cut as a windrow
                 self.windrow += loose_pred * scale / self.soil.swell
             if placed and deposit_msg is not None:

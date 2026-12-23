@@ -57,6 +57,10 @@ applied when it lands (`busy_until`). Consequences:
 
 * A survey never sees work in progress.
 * A `stop` rule extends `busy_until`, so ground is frozen while stopped (tested).
+* **A rule's target is narrower on the wire than in the plan.** The machines a `stop` or `hold` names are the ones
+  sent the instant action; but in the planner a `stop` stops the whole site and a `hold` (or `pause all`) holds it,
+  whatever the target, and a `slow` lowers the speed of every new order. Only `pause` of a task or a list pauses
+  just those. `resume` and `alert` are logged and change nothing in the plan.
 * The planner plans against `plan_view = pred + plan_dz − (p_loose + plan_dloose)(1 − est_keep)`,
   so concurrent machines do not plan the same fill twice.
 * Work windows of in-flight passes are reserved; two passes never overlap (tested).
