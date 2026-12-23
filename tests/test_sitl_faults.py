@@ -56,6 +56,37 @@ rule people { when proximity(person, machine) < 30 ft; do stop all }
 LONG = [[60, 95], [350, 95], [350, 105], [60, 105]]             # 290 ft along y = 100: over a minute at 3 mph
 
 
+class SimClock:
+    """When the simulator sent a message, on this computer's clock, whenever this program got round to reading it.
+
+    The times of the stops below used to be the moments the messages were read. On a runner with two cores and five
+    programs at work, the observer is sometimes read late, and a rover that stood after 1.7 s was written down at
+    2.0 s: about one run in twenty failed the 2 s limit by a few hundredths. Some of the simulator's messages carry its
+    own time (`time_boot_ms`). The quickest one seen says how the two clocks stand to each other, and from then on
+    a message is taken to have been sent when the simulator's clock says, and read no later than `SLACK_S` after.
+    A message read on time keeps the time it was read at; one read late gets the time it was sent. A message can only
+    come out earlier by this, never later, and by no more than it was held up."""
+
+    SLACK_S = 0.06                                # messages without a time of their own come within one 20 Hz period
+
+    def __init__(self) -> None:
+        """Nothing heard yet: until then a message was sent when it was read."""
+        self.lead: float | None = None            # this clock minus the simulator's, by the quickest message so far
+        self.boot: float | None = None            # the simulator's time on the newest message that carried one
+
+    def heard(self, boot_s: float, now: float) -> None:
+        """A message that carries the simulator's time, read at `now`."""
+        self.lead = now - boot_s if self.lead is None else min(self.lead, now - boot_s)
+        self.boot = boot_s if self.boot is None else max(self.boot, boot_s)
+
+    def when(self, now: float) -> float:
+        """When a message read at `now` was sent: `now`, unless the simulator's clock shows it was read late."""
+        if self.lead is None or self.boot is None:
+            return now
+        sent = self.boot + self.lead              # when the newest timed message was sent
+        return min(now, sent + self.SLACK_S)
+
+
 class Rover(threading.Thread):
     """ArduPilot Rover in its simulator, and an observer on a telemetry port of its own that sees what it really does.
 
@@ -90,10 +121,12 @@ class Rover(threading.Thread):
         self.track: list[tuple[float, float, float]] = []       # the simulator's own truth, not the GPS
         self.said: list[str] = []
         self.values: dict[str, float] = {}
+        self.clock = SimClock()                                 # the times below are the simulator's, not the reader's
         time.sleep(1.0)
         self.m = mavutil.mavlink_connection(f"tcp:127.0.0.1:{5760 + 10 * instance}", source_system=200)
         self.m.wait_heartbeat(timeout=60)
-        for msg, hz in ((0, 5), (376, 20), (164, 20)):             # HEARTBEAT, RELAY_STATUS, SIMSTATE
+        # HEARTBEAT, SYSTEM_TIME, RELAY_STATUS, SIMSTATE. The second and third carry the simulator's own time.
+        for msg, hz in ((0, 5), (2, 20), (376, 20), (164, 20)):
             self.m.mav.command_long_send(self.m.target_system, 1, 511, 0, msg, 1e6 / hz, 0, 0, 0, 0, 0)
         self.start()
 
@@ -104,6 +137,9 @@ class Rover(threading.Thread):
             if msg is None or msg.get_srcSystem() != self.m.target_system:
                 continue
             now, t = time.time(), msg.get_type()
+            if t in ("SYSTEM_TIME", "RELAY_STATUS"):
+                self.clock.heard(msg.time_boot_ms / 1000.0, now)
+            now = self.clock.when(now)                             # when it was sent, if it was read late
             if t == "HEARTBEAT" and msg.get_srcComponent() == 1:
                 if msg.custom_mode != self.mode:
                     self.modes.append((now, msg.custom_mode))

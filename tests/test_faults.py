@@ -1280,3 +1280,21 @@ def test_a_blade_is_not_measured_on_a_poor_fix():
     finally:
         rover.running = False
         rover.join(5)
+
+
+def test_the_firmware_tests_time_a_stop_by_the_simulators_clock():
+    """The real-firmware tests time each stop. They used to take the moment a message was read, so a reader that was
+    held up (a busy runner) wrote a stop down later than it was. A message read on time keeps its time; one read late
+    gets the time the simulator sent it; and none is ever moved later, or earlier than it was sent."""
+    from test_sitl_faults import SimClock
+    c = SimClock()
+    assert c.when(100.0) == 100.0                                              # nothing heard yet
+    c.heard(50.00, 1050.02)                                                    # 20 ms on the way: the quickest so far
+    c.heard(50.05, 1050.30)                                                    # this one was read a quarter second late
+    assert c.lead == pytest.approx(1000.02)
+    assert c.when(1050.30) == pytest.approx(1050.07 + SimClock.SLACK_S)        # held up: when sent, and the slack
+    c.heard(50.10, 1050.125)
+    assert c.when(1050.13) == pytest.approx(1050.13)                           # on time: as it was read
+    assert c.when(1050.11) == pytest.approx(1050.11)                           # never later than it was read
+    c.heard(50.20, 1050.21)                                                    # a quicker one: the clocks stand closer
+    assert c.lead == pytest.approx(1000.01) and c.when(1052.0) == pytest.approx(1050.21 + SimClock.SLACK_S)
