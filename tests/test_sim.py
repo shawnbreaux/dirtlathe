@@ -417,6 +417,13 @@ def test_area_where_compares_for_equal_and_unequal(example_src):
     both = cell_eval(cond("(residual > -1 ft) == (design > 2.2 ft)"), actual, design, 1.0)
     assert both.tolist() == [[True, False, True]]             # (0, -0.5, 0 over -0.3 m) against (1, 2.5, 3 over 0.67 m)
     assert bool(cell_eval(cond("1 / 0 > 0"), actual, design, 1.0)) is True
+    # An infinity is the same as itself and as nothing else; and what is no number is neither the same nor different.
+    assert bool(cell_eval(cond("1 / 0 == 1 / 0"), actual, design, 1.0)) is True
+    assert bool(cell_eval(cond("1 / 0 != 1 / 0"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("1 / 0 == 5"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("1 / 0 != 5"), actual, design, 1.0)) is True
+    assert bool(cell_eval(cond("0 / 0 == 0 / 0"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("0 / 0 != 5"), actual, design, 1.0)) is False
     assert bool(cell_eval(cond("not (1 < 2)"), actual, design, 1.0)) is False
 
 
