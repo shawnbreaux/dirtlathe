@@ -66,6 +66,13 @@ STOP_REPEAT_S = 1.0        # a rule's stop is sent again this often while the ru
 # that stalls, then delivers everything at once): it says what the sensor saw then, and does not count as hearing
 # from it now.
 SENSOR_LATE_S = 1.0
+# The most people sensors kept track of by name. `dirtlathe sense` reports under one name for each camera zone, each
+# person who carries a tag and each sighting, so a busy site has a few hundred. Something is kept for every name heard,
+# for good, and a name is whatever a message says it is: a sensor that restarts under a new name each time, or anybody
+# who may publish, could fill the memory with them. What comes under one name too many is not listened to as a sensor
+# of its own, and is not ignored either: see `Controller.detection`.
+MAX_SENSORS = 1024
+MORE_SENSORS = "(more sensors)"
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 CHILD_EXIT_S = 5.0         # how long the baseline's child process gets to end when asked, before it is killed
 
@@ -257,6 +264,7 @@ class Controller(Sim):
             self.obstacle(msg)
         elif kind == "safety" and msg.get("command") == "resume":
             self.sensor_beat.clear()                      # a sensor's clock may have been set since: measured afresh
+            self.people.pop(MORE_SENSORS, None)           # one sensor too many: a person has looked, and says go on
             if "delay" in self.open_stop:
                 self.log("work resumed")
             self._close("delay")
@@ -290,7 +298,21 @@ class Controller(Sim):
         sensor saw then: a person in it is still believed, a "nobody" is not, and neither makes the sensor heard
         from now. Its silence is then noticed as any other (`proximity`).
         """
-        sensor = str(msg["sensor"])
+        sensor = str(msg["sensor"])[:100]
+        if sensor == MORE_SENSORS or (
+                sensor not in self.sensor_seen and sensor not in self.people and sensor not in self.expected
+                and len(self.sensor_seen.keys() | self.people.keys()) >= MAX_SENSORS):
+            # One name too many (`MAX_SENSORS`). Nothing is kept for it, so the memory stays as it is; and since what
+            # it says cannot be kept either, it is taken as "cannot tell": a person everywhere, under one name for all
+            # such sensors, until a person's resume. Too many sensors stop the site; they never go unheard. While
+            # such a sensor goes on reporting, the site is stopped again after each resume: the sensors have to be
+            # put right, or the controller started again, before work goes on. (A sensor that gives that one name as
+            # its own is treated the same: its "clear" must not lift what the others said.)
+            if MORE_SENSORS not in self.people:
+                self.log(f"people sensor {sensor}: more than {MAX_SENSORS} sensors have reported, so this one is not "
+                         "kept track of and is treated as seeing a person everywhere, until a resume")
+            self.people[MORE_SENSORS] = (0.0, 0.0, math.inf)
+            return
         try:
             what = msg["kind"]
             if what not in ("clear", "person", "unknown"):    # unknown: a sensor that cannot tell, or has failed
@@ -628,7 +650,7 @@ class Controller(Sim):
                          for n, s in self.mstate.items()},
             "rules": [n for n, on in self.active_rules.items() if on]
             + (["stale-data hold"] if self.builtin_stale else []),
-            "estop": self.estop, "replans": len(self.replans), "surveys": self.probe_count,
+            "estop": self.estop, "replans": self.replan_count, "surveys": self.probe_count,
             "probe_age_min": round(self.t - self.last_probe, 2) if self.has_survey else None,
             "abandoned": self.abandoned,
             "soil": {"swell": round(self.est_swell, 3), "keep": round(self.est_keep, 3)},

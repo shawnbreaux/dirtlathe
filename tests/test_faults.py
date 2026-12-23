@@ -1298,3 +1298,64 @@ def test_the_firmware_tests_time_a_stop_by_the_simulators_clock():
     assert c.when(1050.11) == pytest.approx(1050.11)                           # never later than it was read
     c.heard(50.20, 1050.21)                                                    # a quicker one: the clocks stand closer
     assert c.lead == pytest.approx(1000.01) and c.when(1052.0) == pytest.approx(1050.21 + SimClock.SLACK_S)
+
+# -- what must not grow in a run of days -------------------------------------------------------------------------
+def test_people_sensors_are_kept_track_of_only_up_to_a_number():
+    """Something is kept for every people sensor heard from, by the name its message gives, for good. Under a new name
+    every time that was memory without limit. Past the limit a new name is not kept: it counts as a sensor that cannot
+    tell, a person everywhere, so the site stops, and a person's resume lifts that. The sensors known before go on
+    being listened to, and one the program was told to expect is never one too many."""
+    logs: list[str] = []
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True,
+                      expect_sensors=("gate",))
+    for k in range(rc.MAX_SENSORS):
+        c.handle("dirtlathe/v0/s/detection", wire.detection("s", f"cam{k}", k, "clear", 0, 0))
+    assert len(c.sensor_seen) == rc.MAX_SENSORS and rc.MORE_SENSORS not in c.people
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", rc.MORE_SENSORS, 1, "clear", 0, 0))
+    assert c.people.pop(rc.MORE_SENSORS)[2] == float("inf")                    # that name is nobody's to clear
+    logs.clear()
+    for k in range(5000):
+        c.handle("dirtlathe/v0/s/detection", wire.detection("s", f"new{k}", k, "clear", 0, 0))
+    kept = c.sensor_seen.keys() | c.people.keys() | c.sensor_beat.keys() | c.garbled | c.silent
+    assert len(kept) == rc.MAX_SENSORS + 1 and c.people[rc.MORE_SENSORS][2] == float("inf")
+    assert c.proximity("person", "machine") == 0.0                             # a person everywhere: the site stops
+    assert sum("more than" in line for line in logs) == 1                      # said once, not five thousand times
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "gate", 1, "clear", 0, 0))   # expected: always kept
+    assert "gate" in c.sensor_seen
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam3", 2, "person", 40.0, 40.0))
+    assert c.people["cam3"][:2] == (40.0, 40.0)                                # the known ones are still heard
+    c.handle("dirtlathe/v0/s/safety", wire.safety("s", 1, "resume", "looked"))
+    assert rc.MORE_SENSORS not in c.people
+
+
+def test_rule_stops_are_kept_by_name_only_up_to_a_number():
+    """A machine keeps the name of every rule that stops or holds it, as the message gives it. Past the limit a name
+    that is not one of the program's rules still stops the machine, under one name for all such, and nothing more is
+    kept; one of the program's own is kept by name whatever the count. A rule's resume also drops what was kept to
+    hear its stop again."""
+    ms = machine()
+    ms.human_restart = True
+    own = next(iter(ms.m.rules))
+    for k in range(5000):
+        ms.control("instantAction", act("stop", f"rule{k}"))
+    assert len(ms.rule_stops) == rm.MAX_RULES + 1 and rm.OTHER_RULES in ms.rule_stops
+    assert len(ms.rule_heard) == rm.MAX_RULES + 1 and ms.stop_reason() == "stop"
+    ms.control("instantAction", act("resume", "rule3"))
+    assert "rule3" not in ms.rule_stops and "rule3" not in ms.rule_heard
+    ms.control("instantAction", act("hold", "yet another"))                    # past the limit a hold holds, too
+    assert ms.rule_holds == {rm.OTHER_RULES}
+    ms.control("instantAction", act("stop", own))                              # the program's own rule: by its name
+    assert own in ms.rule_stops
+    ms.control("instantAction", act("resume", own))
+    assert own not in ms.rule_stops and rm.OTHER_RULES in ms.rule_stops        # and its end lifts only its own stop
+
+
+def test_replans_are_counted_and_only_the_latest_kept(monkeypatch):
+    """A time was kept for every replan, for ever, and only their number was ever used. The number is counted; the
+    times kept are the latest."""
+    from dirtlathe import sim as dsim
+    monkeypatch.setattr(dsim, "REPLANS_MAX", 5)
+    s = dsim.Sim(load(EXAMPLE), EXAMPLES, events=dsim.Events.none(), log=lambda x: None)
+    for _ in range(12):
+        s.replan(reason="test")
+    assert s.replan_count == 12 and len(s.replans) == 5 and s.report()["replans"] == 12

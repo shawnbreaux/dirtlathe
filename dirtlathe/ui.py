@@ -220,6 +220,7 @@ class Workspace:
         self.broker, self.monitor_port = broker, monitor_port
         self.site: str | None = None
         self.kids = Children()
+        self.planning = threading.Lock()              # held while a schedule is started (see `plan_schedule`)
         self.mode: str | None = None                 # "simulated" or "real" while a run is going
         self.sim: dict[str, Any] = {"state": "idle"}
         self.lock = threading.Lock()
@@ -441,8 +442,13 @@ class Workspace:
         prog = self.program(site)
         if prog is None or not self.inspect(site)["ok"]:
             raise ValueError("the program must check, with every file it names present, first")
-        self.kids.start("schedule", [sys.executable, "-m", "dirtlathe.cli", "schedule", prog, "-o",
-                                     os.path.join(self.folder(site), "plan")], self.folder(site))
+        with self.planning:                       # looked at and started as one step: two presses are two threads
+            if "schedule" in self.kids.running():
+                # One at a time. Each start is a process and a thread, and a second one took the first one's place in
+                # the list of children: the first then ran on unseen, and was not stopped with the others.
+                raise ValueError("the schedule is still being planned: wait until it is done")
+            self.kids.start("schedule", [sys.executable, "-m", "dirtlathe.cli", "schedule", prog, "-o",
+                                         os.path.join(self.folder(site), "plan")], self.folder(site))
 
     def command(self, site: str, argv: list[str]) -> str:
         """Run a short `dirtlathe` command on the site's program (e-stop, resume, deliver) and return what it

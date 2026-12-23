@@ -461,6 +461,7 @@ def test_monitor_prometheus_metrics():
     z = design + np.where(np.arange(design.shape[1]) % 4 == 0, 0.5, 0.01)      # a quarter of columns out
     fr.feed("dirtlathe/v0/pad_north/terrain", wire.terrain("pad_north", "p", 1, (0, 0), 1, z.shape,
                                                       data=wire.encode_heights(z), ts=1796108400))
+    fr.m.machines['dz"1'] = {}                       # the map shows only the program's machines: say it has this one
     st = wire.state("pad_north", 'dz"1', 2, "a-1", 5, 5, 0, True, 0.25, "stopped", ts=1796108460)
     st["stopLatencyS"] = 0.004
     fr.feed('dirtlathe/v0/pad_north/dz"1/state', st)

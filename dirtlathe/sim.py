@@ -93,6 +93,7 @@ RULE_LOG_MAX = 2000          # rule changes kept for the report
 # The operations the planner makes no passes for (see `Sim.plan_pass`): the language has them, for a task that
 # people or another system carry out, and the check says so (`checker.UNPLANNED`).
 UNPLANNED = ("haul", "load")
+REPLANS_MAX = 2000           # times of the latest replans kept (the count of them all is kept apart)
 
 
 @dataclass(frozen=True)
@@ -257,7 +258,10 @@ class Sim(Context):
         # The latest rule changes, for the report. Bounded: a condition hovering at its threshold can change often.
         self.rule_log: deque[tuple[float, str, bool]] = deque(maxlen=RULE_LOG_MAX)
         self.idle_note: tuple | None = None          # what the site was last reported to be waiting for
-        self.replans: list[float] = []
+        # When the plan was last made anew, and how often it has been in all. Only the latest times are kept: a site
+        # that replans with every survey would otherwise add one for every minute it runs.
+        self.replans: deque[float] = deque(maxlen=REPLANS_MAX)
+        self.replan_count = 0
         self.ledger = 0.0                # booked change of true ground volume, site units^3
         self.windrow = 0.0               # bank volume cut by finishing, or by a cut with nowhere to tip, not yet reused
         self.cut_bank = self.import_bank = self.export_bank = 0.0
@@ -525,8 +529,9 @@ class Sim(Context):
         self.pred[:] = self.meas
         self.last_rebase = self.last_probe
         self.replans.append(self.t)
+        self.replan_count += 1
         why = reason or f"measured vs predicted p95 {self.last_dev:.2f} {self.unit}"
-        self.log(f"replan #{len(self.replans)}: {why}" + (f"; {', '.join(notes)}" if notes else ""))
+        self.log(f"replan #{self.replan_count}: {why}" + (f"; {', '.join(notes)}" if notes else ""))
 
     # -- rules -----------------------------------------------------------
     def apply_rules(self) -> dict[str, Any]:
@@ -1291,7 +1296,7 @@ class Sim(Context):
             "exported_bank_yd3": round(self.export_bank / yd3, 2),
             "placed_yd3": {_label(k): round(v / yd3, 2) for k, v in self.placed.items()},
             "probes": self.probe_count,
-            "replans": len(self.replans),
+            "replans": self.replan_count,
             "material_estimates": {"swell": round(self.est_swell, 4), "keep": round(self.est_keep, 4),
                                    "true_swell": self.soil.swell, "true_keep": self.soil.keep},
             "rule_events": [{"min": round(t, 3), "rule": n, "active": on} for t, n, on in self.rule_log],

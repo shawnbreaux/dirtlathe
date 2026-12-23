@@ -42,6 +42,13 @@ RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for 
 # resume does not lift it; one not heard again for this long has cleared (the controller does not say so itself: a
 # real machine is not restarted by a rule), and is forgotten.
 RULE_STOP_FRESH_S = 3.0
+# The most rules that are not the program's own whose stops and holds are kept by name. The name is the reason a
+# message gives, so without a limit whoever may publish could have a machine remember names for ever. The program's
+# own rules are always kept by name, however many it has. One strange name too many still stops the machine: it is
+# kept under one name for all such (`OTHER_RULES`), which a person's resume lifts, and on a real machine also the
+# silence of whoever sent it (`_forget_cleared_rules`).
+MAX_RULES = 64
+OTHER_RULES = "(more rules)"
 STATE_EVERY_S = 0.25          # a machine reports its state this often; the wire asks for at least once a second
 
 
@@ -218,7 +225,11 @@ class MachineSim:
                 if a == "resume":
                     self.rule_stops.discard(rule)
                     self.rule_holds.discard(rule)
+                    self.rule_heard.pop(rule, None)       # nothing is left to be heard again
                 else:
+                    if rule not in self.m.rules and rule not in self.rule_stops and rule not in self.rule_holds \
+                            and len(self.rule_stops | self.rule_holds) >= MAX_RULES:
+                        rule = OTHER_RULES                # it stops or holds the machine all the same
                     (self.rule_stops if a == "stop" else self.rule_holds).add(rule)
                     if a == "stop":
                         self.rule_heard[rule] = time.monotonic()
@@ -291,6 +302,7 @@ class MachineSim:
             self._forget_cleared_rules()                  # those that still hold stay
         else:
             self.rule_stops.clear()
+            self.rule_heard.clear()
         self.rule_holds.clear()
         self.trip = None
 

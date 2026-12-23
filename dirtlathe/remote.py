@@ -185,8 +185,8 @@ class Devices:
         with contextlib.suppress(OSError, ValueError, AttributeError), open(path, encoding="utf-8") as f:
             self.devices = dict(json.load(f).get("devices") or {})
         self.by_hash = {d["hash"]: i for i, d in self.devices.items()}
-        self._expire(time.time())
         self.written: dict[str, float] = {}         # device id: when its "seen" was last written
+        self._expire(time.time())
 
     def _save(self) -> None:
         """Write the device list atomically (a crash mid-write leaves the old file), readable by this user only."""
@@ -202,6 +202,7 @@ class Devices:
         old = [i for i, d in self.devices.items() if now - d.get("seen", d.get("paired", 0)) > SESSION_S]
         for i in old:
             self.by_hash.pop(self.devices.pop(i)["hash"], None)
+            self.written.pop(i, None)                 # with the device, what was kept about it
 
     def new_code(self) -> str:
         """A pairing code for one device, good once for `PAIR_TTL_S` seconds."""
@@ -225,6 +226,7 @@ class Devices:
             if len(self.devices) >= MAX_DEVICES:      # bounded: replace the device unused the longest
                 stale = min(self.devices, key=lambda i: self.devices[i].get("seen", 0))
                 self.by_hash.pop(self.devices.pop(stale)["hash"], None)
+                self.written.pop(stale, None)
             secret = secrets.token_urlsafe(32)
             dev_id = secrets.token_hex(4)
             self.devices[dev_id] = {"hash": _hash(secret), "name": name[:60], "paired": now, "seen": now}
@@ -260,6 +262,7 @@ class Devices:
             if d is None:
                 return False
             self.by_hash.pop(d["hash"], None)
+            self.written.pop(dev_id, None)
             self._save()
             return True
 
