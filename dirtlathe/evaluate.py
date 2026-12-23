@@ -205,9 +205,13 @@ def _value(node, ctx: Context):
         # unit conversion leaves rounding noise (95 % -> 0.9500000000000001); compare with a tiny epsilon. An infinity
         # (a division by zero) has none: an epsilon in proportion to it made `inf <= 50` true and `inf > 50` false.
         eps = 0.0 if math.isinf(a) or math.isinf(b) else 1e-9 * max(1.0, abs(a), abs(b))
+        # All six are asked of the one difference. They used to be `a < b - eps`, `a >= b - eps` and so on, each with
+        # a sum of its own, and a sum is rounded: with a = 7.7e-136 and b = -1e-9, `a <= b` was false and `b >= a` true,
+        # which say the same thing. The difference of b and a is exactly minus that of a and b, so now they cannot part.
+        d = 0.0 if a == b else a - b            # two equal infinities: their difference is no number
         return {
-            "<": lambda: a < b - eps, "<=": lambda: a <= b + eps, ">": lambda: a > b + eps,
-            ">=": lambda: a >= b - eps, "==": lambda: abs(a - b) <= eps, "!=": lambda: abs(a - b) > eps,
+            "<": lambda: d < -eps, "<=": lambda: d <= eps, ">": lambda: d > eps,
+            ">=": lambda: d >= -eps, "==": lambda: abs(d) <= eps, "!=": lambda: abs(d) > eps,
         }[node.op]()
     raise ValueError(f"cannot evaluate {node!r}")
 

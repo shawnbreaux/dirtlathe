@@ -605,3 +605,15 @@ def test_the_readme_opens_with_the_full_example_and_it_checks_clean():
         assert block == f.read()
     m, ds = check(parse(block))
     assert ds == [] and set(m.pipes) == {"sd1"} and m.version == "0.0.2"
+
+
+def test_the_documented_riprap_layers_are_ones_the_checker_takes():
+    """docs/MATERIALS.md gives each riprap class a thinnest layer in whole inches. Four were rounded down from what the
+    catalogue works out (VDOT Class AI: 16 in for 16.2), so a program written from the page did not pass the check."""
+    import re
+    with open(os.path.join(EXAMPLES, "..", "docs", "MATERIALS.md"), encoding="utf-8") as f:
+        rows = re.findall(r"^\| ([^|]+) \| riprap \|.*layer at least (\d+) in", f.read(), re.M)
+    assert len(rows) >= 20
+    for label, inches in rows:
+        m = materials.find(label.strip())
+        assert m is not None and int(inches) * 0.0254 >= m.min_layer - 1e-9, label
