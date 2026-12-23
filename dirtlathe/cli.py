@@ -91,7 +91,8 @@ def _delivered(ok: bool, what: str) -> None:
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
-                "sense", "terrain", "blade", "stoptime", "drive"}
+                "sense", "terrain", "blade", "stoptime", "drive", "record"}
+TIMED = {"mavlink", "drive"}                     # their lines are printed with the time of day (`fieldlog.Stamped`)
 
 
 def _stop_cleanly_on_sigterm() -> None:
@@ -145,11 +146,18 @@ def main(argv=None) -> None:
     if a.cmd in LONG_RUNNING:
         _stop_cleanly_on_sigterm()
     if a.cmd in FIELD_COMMANDS:
-        try:
-            FIELD_COMMANDS[a.cmd](model, a)
-        except (ValueError, OSError) as e:
-            print(f"dirtlathe {a.cmd}: {e}", file=sys.stderr)
-            sys.exit(1)
+        with contextlib.ExitStack() as streams:
+            if a.cmd in TIMED:
+                # Every line these print gets the time of day: they say what a machine did as it did it, and are
+                # read afterwards beside the other computer's.
+                from .fieldlog import Stamped
+                streams.enter_context(contextlib.redirect_stdout(Stamped(sys.stdout)))
+                streams.enter_context(contextlib.redirect_stderr(Stamped(sys.stderr)))
+            try:
+                FIELD_COMMANDS[a.cmd](model, a)
+            except (ValueError, OSError) as e:
+                print(f"dirtlathe {a.cmd}: {e}", file=sys.stderr)
+                sys.exit(1)
         return
     if a.cmd == "check":
         print(f"{a.file}: ok ({len(model.tasks)} tasks, {len(model.machines)} machines, {len(model.rules)} rules)")
@@ -517,6 +525,17 @@ def add_field_commands(sub) -> None:
     p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="as for `dirtlathe mavlink`")
     p.add_argument("--json", action="store_true")
     _frame_args(p)
+    p = sub.add_parser("record", help="write every Wire message of the site to a file as it arrives, until Ctrl-C; "
+                                      "it only listens, and needs no ground surfaces (a first drive has none)")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", required=True, metavar="FILE", help="JSON lines, added to if it is there")
+    p.add_argument("--broker", default="localhost:1883")
+    p = sub.add_parser("fieldlog", help="gather a day in the field into one dated folder: the logs and the program "
+                                        "given, the versions installed, and with --vehicle the autopilot's settings")
+    p.add_argument("folder", help="where the day's folder is made")
+    p.add_argument("files", nargs="*", help="bridge.log, drive.log, stops.jsonl, marks.jsonl, the program ...")
+    p.add_argument("--vehicle", metavar="URL", help="also read every parameter of the autopilot on this port (one "
+                   "the bridge does not use, or with the bridge stopped): it only asks and listens")
     p = sub.add_parser("fieldkit", help="write the files a first field test starts from into a folder: the program "
                                         "for a first drive, the autopilot's settings and the engine kill watchdog "
                                         "script (docs/FIELD_SETUP.md says what to do with them)")
@@ -1237,6 +1256,19 @@ def cmd_preflight(model, a) -> None:
         sys.exit(1)
 
 
+def cmd_record(model, a) -> None:
+    """`dirtlathe record`: every Wire message of the site, to a file, until interrupted."""
+    from .fieldlog import record
+    n = record(model.site["name"], a.broker, a.out)
+    print(f"{n} messages in {a.out}")
+
+
+def cmd_fieldlog(a) -> None:
+    """`dirtlathe fieldlog`: the day's logs, versions and autopilot settings in one dated folder."""
+    from .fieldlog import bundle
+    bundle(a.folder, a.files, a.vehicle)
+
+
 def cmd_fieldkit(a) -> None:
     """`dirtlathe fieldkit`: write the first field test's files into a folder."""
     from . import fieldkit
@@ -1534,12 +1566,14 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
                   "broker": cmd_broker, "conform": cmd_conform, "drive": cmd_drive, "nav2": cmd_nav2,
                   "blade": cmd_blade,
                   "_role": cmd_role, "monitor": cmd_monitor,
-                  "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea}
+                  "export": cmd_export, "terrain": cmd_terrain, "score": cmd_score, "nmea": cmd_nmea,
+                  "record": cmd_record}
 
 
 # Sub-commands that take something other than a program.
 STANDALONE = {"plan": cmd_plan, "inspect": cmd_inspect, "level": cmd_level, "swale": cmd_swale,
-              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime, "fieldkit": cmd_fieldkit}
+              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime, "fieldkit": cmd_fieldkit,
+              "fieldlog": cmd_fieldlog}
 
 
 def print_report(r: dict) -> None:

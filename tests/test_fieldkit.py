@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import os
+import re
 import types
 
 import pytest
-import tomllib
 
 from dirtlathe import __version__, fieldkit, wire
 from dirtlathe.cli import load, main
@@ -51,11 +51,11 @@ def test_the_two_settings_files_differ_only_in_the_receiver():
 def test_the_installation_for_a_machine_brings_the_serial_library():
     """`pip install dirtlathe[mavlink]` is what the setup guide says. pymavlink opens /dev/ttyACM0 with pyserial and
     does not ask for it: the first command on the machine's computer ended in "No module named 'serial'"."""
-    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
-        project = tomllib.load(f)
-    assert any(d.startswith("pyserial") for d in project["project"]["optional-dependencies"]["mavlink"])
-    assert "dirtlathe.fieldkit" in project["tool"]["setuptools"]["packages"]
-    assert project["project"]["version"] == __version__
+    with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
+        text = f.read()                                   # read as text: Python 3.10 has no TOML reader of its own
+    assert re.search(r'^mavlink = \[.*"pyserial>=', text, re.MULTILINE)
+    assert '"dirtlathe.fieldkit"' in text
+    assert re.search(r'^version = "(.+)"$', text, re.MULTILINE).group(1) == __version__
 
 
 def test_a_missing_serial_library_is_said_in_words():

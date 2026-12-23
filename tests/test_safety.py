@@ -386,6 +386,9 @@ class FakeRover(threading.Thread):
                     self.params[name] = float(msg.param_value)
                     self.sets.append(name)
                 self.m.mav.param_value_send(name.encode(), self.params[name], 9, len(self.params), 0)
+        elif t == "PARAM_REQUEST_LIST":                               # all of them, as a ground station asks
+            for i, (name, value) in enumerate(list(self.params.items())):
+                self.m.mav.param_value_send(name.encode(), value, 9, len(self.params), i)
         elif t == "HEARTBEAT" and msg.type == 6:
             self.gcs_beats.append((msg.get_srcSystem(), time.time()))
         elif t == "COMMAND_LONG":
