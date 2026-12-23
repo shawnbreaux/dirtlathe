@@ -5,6 +5,10 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **A comparison and its mirror always agree.** With two numbers exactly one rounding allowance apart, `a <= b` could be
+  false and `b >= a` true (found by the random tests, once in many runs). All six comparisons are now asked of the one
+  difference.
+
 - **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
   busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
   limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
