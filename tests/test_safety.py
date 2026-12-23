@@ -272,7 +272,7 @@ class FakeRover(threading.Thread):
         # MOT_SAFE_DISARM is set to 1 here (Rover's default is 0), so that the bridge has to write it.
         self.params = {"FENCE_ENABLE": 0.0, "FENCE_TYPE": 6.0, "FENCE_ACTION": 1.0, "OA_TYPE": 0.0,
                        "FS_GCS_ENABLE": 0.0, "FS_ACTION": 2.0, "FS_GCS_TIMEOUT": 5.0, "MAV_GCS_SYSID": 255.0,
-                       "MOT_SAFE_DISARM": 1.0}
+                       "MAV_GCS_SYSID_HI": 0.0, "MOT_SAFE_DISARM": 1.0}
         self.fence, self.incoming, self.sets = [], {}, []
         self.gcs_beats, self.breach = [], False   # times of heartbeats from the bridge; "outside the fence"
         self.alt_mm = 0                           # the altitude it reports, millimetres
@@ -293,6 +293,7 @@ class FakeRover(threading.Thread):
         self.pos_on = True                        # stream GLOBAL_POSITION_INT
         self.h_acc = 0                            # the receiver's own error estimate, mm
         self.fix = 6                              # its fix type (6: RTK fixed)
+        self.yaw = 0                              # its receiver's heading, 0.01 degrees (0: gives none, 65535: not now)
         self.no_arm = False                       # refuse to arm (a pre-arm check fails)
         self.dog = 3                              # the version of the watchdog script on board, where there is one
 
@@ -311,7 +312,7 @@ class FakeRover(threading.Thread):
             mav.global_position_int_send(0, round(at[0] * 1e7), round(at[1] * 1e7), self.alt_mm, 0, 0, 0, 0, 9000)
         if self.gps_on:
             mav.gps_raw_int_send(0, self.fix, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
-                                 h_acc=self.h_acc)
+                                 h_acc=self.h_acc, yaw=self.yaw)
         if "DLK_RELAY" in self.params and self.dog is not None:       # the script is on board and says it is alive
             r = self.params["DLK_RELAY"]
             boot_ms = round((time.time() - self.started) * 1000)
@@ -588,7 +589,8 @@ def test_mavlink_setup_makes_the_vehicle_protect_itself(capsys):
         try:
             want = {names[0]: value for names, value, _ in VEHICLE_SETUP}
             already = ("FS_ACTION", "FS_EKF_ACTION")
-            assert rover.params == pytest.approx({**want, "WP_SPEED": 5.0})           # no limit was given here
+            # No speed limit was given here, and the autopilot has no range of ground stations to take away.
+            assert rover.params == pytest.approx({**want, "WP_SPEED": 5.0, "MAV_GCS_SYSID_HI": 0.0})
             assert sorted(rover.sets) == sorted(n for n in want if n not in already)
             assert [(f.command, f.param1, f.x, f.y, f.mission_type) for f in rover.fence] == \
                 [(i[2], i[3], i[7], i[8], 1) for i in fences]
@@ -723,6 +725,67 @@ def test_mavlink_kill_relay_needs_the_autopilots_watchdog():
             Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0)
         assert watchdog_script() in str(e.value) and "SCR_ENABLE" in str(e.value)
         assert rover.relays.get(0) is not True                           # never switched on
+    finally:
+        rover.running = False
+        rover.join(5)
+
+
+def test_mavlink_takes_no_range_of_ground_stations(capsys):
+    """ArduPilot 4.7 takes every system id from MAV_GCS_SYSID to MAV_GCS_SYSID_HI for its ground station. Left at 255
+    with the bridge at 254, an operator's laptop counts too: its heartbeat keeps the failsafe from holding and the
+    watchdog script from cutting the engine after the bridge has crashed. Setting the vehicle up, the bridge takes the
+    range away and says so. It used to leave it. A range that ends at the bridge, or below it, takes in nothing else and
+    is left alone; so is firmware from before 4.7, which has no such parameter and is not written one."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    frame = Frame(0.3048, 0.0, lat0, lon0)
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.params["MAV_GCS_SYSID_HI"] = 255.0
+    rover.start()
+    try:
+        Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=[]).close()
+        assert rover.params["MAV_GCS_SYSID"] == 254 and rover.params["MAV_GCS_SYSID_HI"] == 0
+        assert "MAV_GCS_SYSID_HI: 255 -> 0" in capsys.readouterr().err
+        for harmless in (254.0, 100.0):
+            rover.params["MAV_GCS_SYSID_HI"] = harmless
+            rover.sets.clear()
+            Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=[]).close()
+            assert rover.sets == [] and rover.params["MAV_GCS_SYSID_HI"] == harmless
+        # The new name, and no answer for the second parameter: the answer was lost, and that is not "no range".
+        del rover.params["MAV_GCS_SYSID_HI"]
+        with pytest.raises(ValueError, match="does not answer for parameter MAV_GCS_SYSID_HI"):
+            Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=[])
+        # Rover 4.6: one id, under its older name, and no second parameter to ask for.
+        rover.params["SYSID_MYGCS"] = rover.params.pop("MAV_GCS_SYSID")
+        rover.sets.clear()
+        t0 = time.time()
+        Vehicle(f"udpin:127.0.0.1:{port}", frame, fences=[]).close()
+        assert rover.sets == [] and "MAV_GCS_SYSID_HI" not in rover.params
+        # Nor is it asked for: finding the older name takes 2 s, and two requests nobody answers would take 4 more.
+        assert time.time() - t0 < 4.5
+    finally:
+        rover.running = False
+        rover.join(5)
+
+
+def test_mavlink_kill_relay_refuses_a_range_of_ground_stations():
+    """With the vehicle's set-up left alone (`--no-vehicle-setup`) and a kill relay: MAV_GCS_SYSID is the bridge's, but
+    MAV_GCS_SYSID_HI takes in the operator's laptop as well. The bridge will not start, writes nothing and switches
+    nothing on. It used to start, and a laptop left connected then kept the engine running after a crash."""
+    pytest.importorskip("pymavlink")
+    from dirtlathe.runtime.mavlink import Vehicle
+    lat0, lon0 = 34.4459, -85.7197
+    port = free_port()
+    rover = FakeRover(port, lat0, lon0)
+    rover.params.update(DLK_RELAY=-1.0, MAV_GCS_SYSID=254.0, MAV_GCS_SYSID_HI=255.0)
+    rover.start()
+    try:
+        with pytest.raises(ValueError, match="MAV_GCS_SYSID_HI is 255: it takes every ground station from 254 to 255"):
+            Vehicle(f"udpin:127.0.0.1:{port}", Frame(0.3048, 0.0, lat0, lon0), kill_relay=0)
+        assert rover.relays.get(0) is not True and rover.sets == ["DLK_RELAY"]     # the watchdog's relay, as before
+        assert rover.params["MAV_GCS_SYSID_HI"] == 255
     finally:
         rover.running = False
         rover.join(5)

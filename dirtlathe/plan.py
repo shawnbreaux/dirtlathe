@@ -111,6 +111,7 @@ def _poly(poly: list[tuple[float, float]], indent: str) -> str:
     return "[" + (",\n" + indent).join(lines) + "]"
 
 
+# The probe and machines written into a planned program when no --fleet file is given.
 DEFAULT_FLEET = """\
 probe mast {{
   kind        static              # lidar on a mast or tower; use tethered_uav for a tethered drone

@@ -46,6 +46,17 @@ review of the documents against the code. **None of it has run on a machine.**
   machine drives; the bridge refuses any other version of the script, not only an older one; `RELAYn_INVERTED` 0 is
   named. The README no longer says a lost link "heals by itself": a real machine waits for a person.
 
+From a review of the stop paths against ArduPilot Rover 4.7.3's source. **None of it has run on a machine.**
+- **The bridge takes away a range of ground stations.** ArduPilot 4.7 takes every system id from `MAV_GCS_SYSID` to
+  `MAV_GCS_SYSID_HI` for its ground station. With the second at 255 an operator's laptop counted beside the bridge
+  (254), and its heartbeat would have kept the failsafe from holding and the watchdog script from cutting the engine
+  after the bridge had crashed. The bridge now sets it to 0 and says so, and with `--no-vehicle-setup` and a kill
+  relay it will not start. Firmware from before 4.7 has no such parameter and is not asked.
+- **`dirtlathe preflight` no longer takes one setting's word for the heading.** `EK3_SRC1_YAW` 2 or 3 passed as "from a
+  receiver with two antennas" whatever receiver was set up. It now reads the receiver's type (two antennas: ok; the
+  one-antenna Unicore, `GPS1_TYPE` 24: `NOT OK`; another: look), and a new line, "receiver's heading", says whether a
+  heading is in the receiver's reports.
+
 ## [0.0.18] - 2026-12-22
 
 For the first field test. **None of it has run on a machine.**

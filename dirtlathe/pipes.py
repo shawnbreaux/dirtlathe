@@ -204,7 +204,8 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
                 assert mat is not None
                 prior = tasks[-1][2]
                 # How much this step adds: its target over the last step's, at the deepest point. A step that adds
-                # nothing still gets a sliver (1 mm), so the task exists and is seen to be done.
+                # nothing still gets a sliver (a thousandth of the site's unit), so the task exists and is seen to be
+                # done.
                 rise = float(np.nanmax(np.where(mk, height - prior, np.nan)))
                 t.update(material=mat.key, thickness=Quantity(max(rise, 1e-3), unit),
                          source=[] if mat.supplied else [n for n, sp in model.stockpiles.items()

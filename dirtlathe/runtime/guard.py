@@ -36,6 +36,7 @@ from ..grid import points_in_polygon
 from ..units import Quantity, length_unit_si
 
 Point = tuple[float, float]
+# The operations an order may name. One with any other is refused before it reaches the vehicle (`check_order`).
 OPS = frozenset({"cut", "fill", "spread", "compact", "trench", "haul", "finish", "load", "place"})
 MAX_POINTS = 5000             # the most points an order's path or window may have
 ORDER_STALE_S = 5.0           # an order stamped this much before the controller's latest heartbeat is an old one
@@ -55,8 +56,9 @@ NOW_S, NOW_M_S = 0.2, STILL_M_S / 2
 # gives: it is the position that has leapt, and not the machine.
 LEAP_M = 0.25
 # But a position leaps once; a machine goes on. Told to stand, one that moves on the same way with every report, at
-# `ASTRAY_M_S` or more, over at least `RUN_STEPS` reports and `RUN_S`, drives, however far it goes from one report to
-# the next. (A runaway may be much faster than the program's `max_speed`: every report of it then looks like a leap.)
+# `ASTRAY_M_S` or more, over at least `RUN_STEPS` steps from one report to the next (one report more than that) and
+# `RUN_S`, drives, however far it goes from one report to the next. (A runaway may be much faster than the program's
+# `max_speed`: every report of it then looks like a leap.) Reports older than `RUN_LONGEST_S` are not looked at.
 RUN_STEPS, RUN_S, RUN_LONGEST_S = 3, 0.5, 4.0
 # A fix that comes back takes a moment to bring the position with it. Only this long after the position is good again is
 # a standing machine held against the place where it stood.
@@ -71,12 +73,13 @@ ASTRAY_M_S, ASTRAY_M = 0.3, 2.0
 # Whether a machine stands is also asked of the reports themselves, whichever way they go: it stirs while its two latest
 # positions lie farther than `STIR_M` from where it was within the last `STIR_S`. More than a hand's width and all the
 # noise of a good position, so that a nudge is not taken for driving; and two reports, so that one bad one is not.
-# Once it stirs it does so until those positions lie within half of `STIR_M` of each other.
+# Once it stirs it does so for as long as the newest position lies farther than half of `STIR_M` from two of the
+# others. It is judged on `STIR_REPORTS` positions or more.
 STIR_S, STIR_M, STIR_REPORTS = 1.2, 0.15, 5
 NOT_MOVING_S, NOT_MOVING_M = 20.0, 0.3  # told to go, it must cover the distance within the time
 OFF_PATH_M = 4.0              # farthest from its path (ArduPilot turns up to 2 m early at a corner)
 FAST, FAST_M_S, FAST_S = 1.3, 0.3, 1.0    # faster than 1.3 times its max_speed and 0.3 m/s, for a second: too fast
-NOT_STOPPING = "vehicleNotStopping"
+NOT_STOPPING = "vehicleNotStopping"              # told to stop and still moving: the bridge gives its hardest stop
 EMERGENCY_STOPPED = "vehicleEmergencyStopped"    # after its hardest stop, until its bridge is started again
 
 
@@ -258,7 +261,9 @@ class Guard:
             if far > LEAP_M + 1.5 * self.max_speed * gap:
                 leap = (x - self.last[1], y - self.last[2])
             self.last = (now, x, y)
-        # Every check runs every time, because each keeps its own count; the worst answer is the one given.
+        # The checks that keep a count of their own run every time and not only until one of them answers, with one
+        # exception: a machine that does not stop is told of at once, and how often its position comes is not counted
+        # in that cycle. Of the others the worst answer is the one given.
         moving = self._motion(now, at, fresh, x, y, go, powered, trusted, known, leap) if self.strict else None
         if moving == NOT_STOPPING:
             return moving
