@@ -15,8 +15,9 @@ What sets a machine going, and what cuts its engine. **A real machine refuses mo
   broker had kept from earlier, set the machine going. All three are refused on a real machine, with the reason
   printed. The clocks of the two computers have to agree to a second.
 - **An order that says no time is refused**, and a real machine's bridge does not take one the broker had kept.
-- **A second bridge for one machine does not start.** Two each sent the autopilot the heartbeat its watchdog waits
-  for: one that crashed left the engine running on the other's.
+- **A second bridge for one machine does not start**, and does not touch the vehicle. Two each sent the autopilot the
+  heartbeat its watchdog waits for: one that crashed left the engine running on the other's. For this a machine may
+  now hear its own state on the secured broker: **run `dirtlathe broker` again** to write the new access rules.
 - **The engine's relay has to come up off.** The bridge reads `RELAYn_DEFAULT` and `RELAYn_INVERTED` itself and does
   not start otherwise; only `preflight` looked.
 - **Told to stop, not seen to stand, and no position for 2 s: the engine is cut.** Such a machine was held with its

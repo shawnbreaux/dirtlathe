@@ -58,7 +58,7 @@ from ..checker import Model
 from ..geo import Frame
 from ..units import Quantity
 from .blade import Blade
-from .bridge import run_bridge
+from .bridge import other_bridge, run_bridge
 from .guard import EMERGENCY_STOPPED, site_limits
 from .stoptime import open_link
 
@@ -802,12 +802,17 @@ class Vehicle:
         # `dirtlathe preflight` looks at the two as well; a bridge started without it did not.
         n = f"RELAY{relay + 1}"
         for what, must in (("DEFAULT", True), ("INVERTED", False)):
-            try:
-                value = self.param((f"{n}_{what}",))[1]
-            except ValueError:
+            value = None
+            for _ in range(3):                            # asked three times: one lost request must not pass for
+                try:                                      # "this firmware has no such setting"
+                    value = self.param((f"{n}_{what}",), timeout=1.0)[1]
+                    break
+                except ValueError:
+                    continue
+            if value is None:
                 if must:
                     raise ValueError(f"the vehicle does not answer for {n}_{what}: is {n} set up "
-                                     f"({n}_FUNCTION 1, {n}_PIN)?") from None
+                                     f"({n}_FUNCTION 1, {n}_PIN)?")
                 continue                                  # firmware from before it could be inverted
             if abs(value) > 1e-6:
                 raise ValueError(f"the autopilot's {n}_{what} is {value:g}, not 0: " + (
@@ -956,6 +961,8 @@ def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, mi
     autopilot's watchdog when the bridge falls silent (see `Vehicle`). `margin_m` is the turning room around the
     work area, for the vehicle's fences and for the bridge's own check.
     """
+    if not sim_world:
+        other_bridge(str(model.site["name"]), name, broker)   # before the vehicle is touched: see there
     fences = fence_items(model, frame, margin_m) if setup else None
     vehicle = Vehicle(url, frame, min_fix, fences=fences, blade_servo=blade_servo if blade else None,
                       blade_gps2=bool(blade) and blade_gps2, kill_relay=kill_relay,

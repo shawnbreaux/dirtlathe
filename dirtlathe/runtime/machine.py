@@ -247,9 +247,11 @@ class MachineSim:
             c = msg.get("command")
             if c == "heartbeat":
                 now = time.monotonic()
-                if self.human_restart and not self._same_software(str(msg.get("sender") or "")[:64]):
-                    return
+                # Whose it is comes first: a second controller stops the machine whatever it runs. Only then is the
+                # one this machine goes by asked for its version and program.
                 if self.human_restart and not self._ours(str(msg.get("sender") or "")[:64], now):
+                    return
+                if self.human_restart and not self._same_software(str(msg.get("sender") or "")[:64]):
                     return
                 stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
                 if not self.human_restart or self.beat.prompt(stamp, now):

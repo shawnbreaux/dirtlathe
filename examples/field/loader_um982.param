@@ -50,10 +50,13 @@ GPS1_TYPE,25
 EK3_SRC1_YAW,2
 COMPASS_ENABLE,0
 
-# -- where the second antenna is from the first: MEASURE IT ON THE MACHINE, in metres ------------------------------
-# 1: the offsets below are given. X is forward, Y to the right, Z down, from the first (main) antenna to the second.
-# The two here are a guess to be replaced: the second antenna 0.8 m to the right of the first, at the same height.
-# With them wrong the heading is wrong by the same angle, and the machine drives off to one side of its line.
+# -- where the main antenna is from the second: MEASURE IT ON THE MACHINE, in metres -------------------------------
+# 1: the offsets below are given. They run FROM THE SECOND antenna TO THE MAIN one (ArduPilot's "slave" to "master"):
+# X positive with the main antenna in front of the second, Y positive with it to the right, Z positive with it below.
+# The numbers here are a guess to be replaced: the main antenna 0.8 m to the right of the second, at the same height.
+# With them wrong the heading is wrong by the same angle (the wrong way round: by 180 degrees), and the machine
+# drives off to one side of its line or away from it. Which connector is the main antenna is the receiver maker's
+# to say.
 GPS1_MB_TYPE,1
 GPS1_MB_OFS_X,0
 GPS1_MB_OFS_Y,0.8

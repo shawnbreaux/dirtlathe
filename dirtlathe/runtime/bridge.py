@@ -53,9 +53,10 @@ MAX_LATER = 1000
 # How long a real machine's bridge listens, once its subscriptions are confirmed, to what the broker has kept (a pressed
 # e-stop above all) before it touches the vehicle.
 RETAINED_S = 0.3
-# A bridge reports its machine's state four times a second. A real machine's bridge listens this long, as it starts, for
-# one that is already doing so: two bridges on one autopilot both send it the heartbeat its engine's watchdog waits
-# for, so that when one of them crashes the other keeps the engine running, and each undoes the other's commands.
+# A bridge reports its machine's state four times a second. Before a real machine's vehicle is connected to, this long
+# is listened for one that is already doing so (`other_bridge`): two bridges on one autopilot both send it the
+# heartbeat its engine's watchdog waits for, so that when one of them crashes the other keeps the engine running, and
+# each undoes the other's commands.
 OTHER_BRIDGE_S = 1.0
 # Told to stop and not seen to stand, with no position to see it by, for this long: the engine is cut. Two seconds is
 # what a stop is given altogether (docs/SAFETY.md). A machine that cannot be seen is not known to have stopped.
@@ -127,6 +128,28 @@ class Adapter(Protocol):
         ...
 
 
+def other_bridge(site: str, name: str, broker: str, listen_s: float = OTHER_BRIDGE_S) -> None:
+    """Raise ValueError if a bridge already reports for machine `name` of `site` on this broker.
+
+    Called before the vehicle is connected to, because connecting is not harmless: it puts the vehicle in HOLD and
+    switches the engine's relay off, which would stop the machine of the bridge that is already running. It listens
+    on a connection of its own, which says nothing and leaves no last will: the machine's own connection would, on
+    its way out, tell the site that the machine had gone offline. A report the broker had kept is nobody's now.
+    The secured broker lets a machine read its own state from 0.0.19 on (`broker.MACHINE_ACL`); one set up by an
+    older version delivers nothing here, and the second bridge is then not found: set the broker up again."""
+    mine = wire.topic(site, name, "state")
+    bus = Bus(broker, f"dirtlathe-{name}-first-{int(time.time() * 1000) % 100_000_000}").start([mine])
+    try:
+        end = time.monotonic() + listen_s
+        while (left := end - time.monotonic()) > 0:
+            if any(topic == mine and not isinstance(msg, Kept) for topic, msg in bus.drain(left)):
+                raise ValueError(f"another bridge already reports for machine {name!r} on this broker: two on one "
+                                 "vehicle would each keep its engine running when the other crashed. Stop it first. "
+                                 "The vehicle has not been touched")
+    finally:
+        bus.stop()
+
+
 def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world: bool = False,
                max_wall_s: float | None = None, blade: tuple[Blade, Grader] | None = None,
                margin_m: float = 10.0) -> MachineSim:
@@ -154,8 +177,7 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                          "machine on the site: give the site a boundary")
     bus: Bus | None = None
     try:                                     # the vehicle is held and closed on every way out
-        mine = ms.topic("state")                 # a real machine's bridge listens for another on its own topic
-        bus = ms.connect(((wire.topic(ms.site, None, "terrain"),) if blade else ()) + ((mine,) if real else ()))
+        bus = ms.connect((wire.topic(ms.site, None, "terrain"),) if blade else ())
         clock = wait_clock(bus, ms.site) if sim_world else Clock(time.time())
         started, last_state = time.monotonic(), -1.0e9
         # Messages that arrived while the adapter was busy with its vehicle, oldest first. Bounded: a deque of at
@@ -236,20 +258,11 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
             # (it is retained) must be in force before the first `poll`, which switches the engine's relay on. `connect`
             # has waited until the broker confirmed the subscriptions, so what it kept is on its way. The whole time is
             # listened out: `drain` returns with the first message, and the e-stop need not be the first.
-            end = time.monotonic() + max(RETAINED_S, OTHER_BRIDGE_S)
+            end = time.monotonic() + RETAINED_S
             while (left := end - time.monotonic()) > 0:
                 for m in bus.drain(left):
-                    if m[0] == mine and isinstance(m[1], Kept):
-                        continue                     # an old report a broker was made to keep: nobody is sending it now
-                    if m[0] == mine:
-                        # Nothing of this bridge's own has been sent yet: it is another one's. The vehicle was put in
-                        # HOLD and its relay switched off when it was connected to, and stays so: this one ends here.
-                        raise ValueError(f"another bridge already reports for machine {name!r} on this broker: two "
-                                         "on one vehicle would each keep its engine running when the other crashed. "
-                                         "Stop it first")
                     if not command(*m):
                         later.append(m)
-            started = time.monotonic()               # `max_wall_s` is the time it runs, not the time it listened first
         while max_wall_s is None or time.monotonic() - started < max_wall_s:
             adapter.poll()
             ms.gnss_bad = not adapter.fix_ok

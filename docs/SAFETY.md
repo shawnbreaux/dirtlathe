@@ -229,7 +229,9 @@ dropped.
     so a machine that does not stop is not found out by its speed for as long as that lasts (the autopilot's own
     failsafe and the fence still act). A position that is gone altogether, with the vehicle still heard, is not
     judged either: such a machine has its engine cut 2 s after the position went, unless it had been seen to stand.
-    Until then **the RC kill is the stop for that.**
+    Until then **the RC kill is the stop for that.** "Seen to stand" asks for good positions: a machine whose fix
+    went poor within about a second of an ordinary stop, and whose position then goes altogether for 2 s, has its
+    engine cut though it stands.
 16. **People sensors the site relies on have to be named** (`dirtlathe run --expect-sensor`), or one that never
     starts is not missed. The program does not say which sensors there are.
 17. **A vehicle not heard from for 3 s while driving loses its engine**, also when only its radio hiccuped: the
@@ -259,7 +261,9 @@ dropped.
 22. **A resume counts for 3 s, by two clocks.** The machine compares the time the resume says with its own clock.
     With the clocks more than 3 s apart no resume is taken at all (the safe way, and `preflight` compares them); with
     the machine's clock behind, one counts for that much longer.
-23. **The second bridge is found by listening for one second.** A first bridge that reports nothing in that second
-    (it is four reports a second; a broker or link that holds them up) is not heard, and both then run.
+23. **The second bridge is found by listening for one second**, before the vehicle is connected to. A first bridge
+    that reports nothing in that second (it is four reports a second; a broker or link that holds them up) is not
+    heard, and both then run. On the secured broker a machine may hear its own state only from 0.0.19 on: **set the
+    broker up again with this version** (`dirtlathe broker`), or the second bridge is not found.
 24. **The UM982 settings (`loader_um982.param`) and the notes on the receiver's correction timeout and on the
     Raspberry Pi are read from documentation.** None has been tried on the hardware.

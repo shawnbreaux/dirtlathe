@@ -1383,6 +1383,14 @@ def test_a_machine_does_not_go_by_a_controller_of_another_version_or_program(cap
     assert err.count("runs dirtlathe 0.0.1") == 1 and "install the same on both" in err       # said once, not thrice
     assert not beats(f"aaaaaaaa@{__version__}+22222222")
     assert "another copy of the program" in capsys.readouterr().err
+    # A second controller stops the machine whatever it runs: one of another version beside the first used to be
+    # passed over before it was counted, and could then send its orders unnoticed.
+    ms = machine()
+    ms.human_restart, ms.m.digest = True, "11111111"
+    for k in range(3):
+        ms.control("safety", wire.safety("s", k, ts=time.time(), sender=f"aaaaaaaa@{__version__}+11111111"))
+        ms.control("safety", wire.safety("s", k, ts=time.time(), sender="bbbbbbbb@0.0.1+11111111"))
+    assert ms.stop_reason() == "twoControllers"
 
 
 # -- for a first drive: what sets a machine going, and what cuts its engine -------------------------------------------
@@ -1441,10 +1449,30 @@ def test_an_order_that_states_no_time_is_refused():
                          None) is None
 
 
-def test_a_second_bridge_for_one_machine_does_not_start(monkeypatch):
+def test_a_second_bridge_for_one_machine_does_not_start(rig, mqtt_broker):
     """Two bridges on one autopilot each send it the heartbeat its engine's watchdog waits for: when one crashes, the
-    other keeps the engine running. A bridge that hears its own machine's state at the start is not the first, and
-    ends there. An order the broker had kept is not taken by the one that does run."""
+    other keeps the engine running. A bridge that is started while one already reports for the machine ends there,
+    before it has connected to the vehicle: connecting holds the vehicle and switches its relay off, and that would
+    stop the first one's machine. The first is left as it was, and is not said to be offline."""
+    from dirtlathe.runtime.mavlink import run_mavlink
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    n_modes, n_cmds, relays = len(r.rover.modes), len(r.rover.commands), dict(r.rover.relays)
+    with pytest.raises(ValueError, match="another bridge already reports for machine 'dz1'"):
+        run_mavlink(program(), "dz1", mqtt_broker, f"udpin:127.0.0.1:{free_port()}", Frame(0.3048, 0.0, LAT, LON),
+                    max_wall_s=5, kill_relay=0)
+    time.sleep(0.5)
+    # The first bridge goes on giving its speed limit; nothing holds, disarms or touches the relay.
+    assert r.rover.modes[n_modes:] == [] and r.rover.relays == relays == {0: True}
+    assert not [c for c in r.rover.commands[n_cmds:] if c[0] in (181, 400)]
+    assert r.rover.mode == 10 and r.ctl.states[-1]["driving"]
+    assert not [s for s in r.ctl.states[-8:] if s.get("connectionState") == "offline"]
+
+
+def test_an_order_the_broker_had_kept_is_not_taken(monkeypatch):
+    """No program of dirtlathe has the broker keep an order. One that was kept is from another day, and would wait in
+    a real machine's bridge for the next resume."""
     from dirtlathe.runtime.bus import Kept
     bus = Bus("127.0.0.1:1", "never-connected")
     monkeypatch.setattr(rm.MachineSim, "connect", lambda self, also=(): bus)
@@ -1479,16 +1507,10 @@ def test_a_second_bridge_for_one_machine_does_not_start(monkeypatch):
             """Let go of the vehicle."""
             self.closed = True
     v = Parked()
-    bus.inbox.put((wire.topic("yard", "dz1", "state"),
-                   wire.state("yard", "dz1", 7, None, 50.0, 50.0, 0.0, False, 0.0, ts=time.time())))
-    with pytest.raises(ValueError, match="another bridge already reports for machine 'dz1'"):
-        rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.3)
-    assert v.closed
-    v = Parked()
     window = [[40, 45], [100, 45], [100, 55], [40, 55]]
     bus.inbox.put((wire.topic("yard", "dz1", "order"),
                    Kept(wire.order("yard", "dz1", 1, "old", 0, "cut", "cut", window, {}, {}, ts=time.time()))))
-    rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.3)
+    rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.6)
     assert v.started == 0 and v.closed
 
 

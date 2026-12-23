@@ -20,7 +20,7 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card, copied again after **every** update of
       dirtlathe (the bridge refuses any other version), autopilot restarted
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
-- [ ] The broker is the secured one (`dirtlathe broker`), not an open one (the bridge refuses an open one on another
+- [ ] The broker is the secured one, set up by this version (`dirtlathe broker`), not an open one (the bridge refuses an open one on another
       computer unless `--allow-open-broker` is given: do not give it)
 - [ ] `dirtlathe --version` says the same on the site computer and the machine's computer, and both have the same
       copy of the program (a machine does not go by a controller of another version or program, and says so)
