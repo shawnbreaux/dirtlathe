@@ -133,6 +133,12 @@ VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
 ]
 
 
+# ArduPilot 4.7 takes every system id from MAV_GCS_SYSID up to this parameter for its ground station, when this one
+# is the higher (`GCS::sysid_is_gcs`). Above the bridge's id, an operator's laptop (255) counts as well: its heartbeat
+# would keep the failsafe and the engine's watchdog content after the bridge has crashed. 0 is "no range".
+GCS_RANGE = "MAV_GCS_SYSID_HI"
+
+
 def bearing_to_heading(bearing_deg: float, frame: Frame) -> float:
     """Compass bearing (degrees clockwise from north) to a site heading (radians from +x, CCW)."""
     return (math.pi / 2 - math.radians(bearing_deg - frame.rotation_deg)) % (2 * math.pi)
@@ -736,16 +742,20 @@ class Vehicle:
           for 0.8 s (bridge crashed, radio lost), the vehicle holds.
         * `fences` are uploaded and switched on: the vehicle holds if it leaves the working area or enters an
           exclusion zone, and plans its routes around them, whatever mission it is given.
+        * A range of ground stations that takes in more than this bridge is taken away (`_one_station`).
 
         Parameters that already have the wanted value are not touched. The changes are stored on the vehicle
         and stay after this program ends. Raises ValueError if the vehicle refuses any of it: better not to
         start than to run unprotected.
         """
         top = [(("WP_SPEED",), round(self.top_speed, 2), "m/s: the machine's max_speed")] if self.top_speed else []
+        station = ""                                      # the name its firmware has for "my ground station"
         for names, want, why in [*VEHICLE_SETUP, *top]:
             if not fences and names[0] in ("FENCE_ENABLE", "FENCE_TYPE", "FENCE_ACTION", "OA_TYPE"):
                 continue                                  # the program states no boundary and no exclusion zone
             name, have = self.param(names)
+            if names[0] == "MAV_GCS_SYSID":
+                station = name
             if abs(have - want) > 1e-6:
                 name, now = self.param((name,), want)
                 if abs(now - want) > 1e-6:
@@ -754,6 +764,7 @@ class Vehicle:
                 if name == "OA_TYPE":
                     print("dirtlathe: RESTART THE AUTOPILOT, then start this again: it takes OA_TYPE only when it "
                           "starts, and will not arm before (once per autopilot)", file=sys.stderr, flush=True)
+        self._one_station(station, write=True)
         if fences:
             self.upload(fences, kind=FENCE)
             n, i = 0, 0
@@ -816,15 +827,52 @@ class Vehicle:
                 f"{watchdog_script()} to APM/scripts/ on its SD card again and restart it")
 
     def _watched(self) -> None:
-        """With the vehicle's set-up left alone (`--no-vehicle-setup`): check that the autopilot counts this bridge
-        as its ground station. The watchdog script measures the silence of the system MAV_GCS_SYSID names. Set to
-        an operator's laptop (255 is the usual default), a crashed bridge would leave the engine running for as long
-        as the laptop stays connected. Nothing is written. Raises ValueError otherwise."""
+        """With the vehicle's set-up left alone (`--no-vehicle-setup`): check that the autopilot counts this bridge,
+        and nothing else, as its ground station. The watchdog script measures the silence of the system MAV_GCS_SYSID
+        names. Set to an operator's laptop (255 is the usual default), a crashed bridge would leave the engine running
+        for as long as the laptop stays connected; so would a range of ground stations that takes the laptop in
+        (`_one_station`). Nothing is written. Raises ValueError otherwise."""
         name, have = self.param(("MAV_GCS_SYSID", "SYSID_MYGCS"))
         if abs(have - GCS_SYSTEM) > 1e-6:
             raise ValueError(f"the autopilot's {name} is {have:g}, not {GCS_SYSTEM}: its engine kill watchdog would "
                              f"watch another ground station and not this bridge. Set {name} to {GCS_SYSTEM}, or run "
                              "without --no-vehicle-setup")
+        self._one_station(name, write=False)
+
+    def _one_station(self, station: str, write: bool) -> None:
+        """See that the autopilot takes this bridge alone for its ground station, and no range of system ids above it.
+
+        ArduPilot 4.7 has a second parameter, MAV_GCS_SYSID_HI: set higher than the bridge's id (to 255, that is), an
+        operator's laptop is a ground station too, and its heartbeat keeps the failsafe from holding and the watchdog
+        script from cutting the engine when this bridge has crashed. With `write` it is set to 0 (no range); without,
+        ValueError is raised and nothing is written. Firmware from before 4.7 has no such parameter and takes one id
+        only: it is known by the older name of the first one (`station` is the name it answered to), and is not asked.
+        The two new names came in together (ArduPilot's source for Rover 4.6.3 has neither, for 4.7.3 both), so one that
+        has the new name has the second parameter: if it does not answer for it, asked three times, the answer was
+        lost on the way and ValueError is raised. It is not taken for "no range"."""
+        if station != "MAV_GCS_SYSID":
+            return
+        for _ in range(3):
+            try:
+                have = self.param((GCS_RANGE,))[1]
+                break
+            except ValueError:
+                continue
+        else:
+            raise ValueError(f"the vehicle does not answer for parameter {GCS_RANGE}, so it cannot be told whether its "
+                             "engine kill watchdog watches this bridge alone: check the link and start again")
+        if have <= GCS_SYSTEM:
+            return                                # no range, or one that ends at this bridge
+        if not write:
+            raise ValueError(f"the autopilot's {GCS_RANGE} is {have:g}: it takes every ground station from "
+                             f"{GCS_SYSTEM} to {have:g} for its own, so its engine kill watchdog would be kept content "
+                             f"by an operator's laptop and not by this bridge alone. Set {GCS_RANGE} to 0, or run "
+                             "without --no-vehicle-setup")
+        now = self.param((GCS_RANGE,), 0)[1]
+        if abs(now) > 1e-6:
+            raise ValueError(f"the vehicle did not accept {GCS_RANGE} = 0 (it reports {now:g})")
+        print(f"dirtlathe: vehicle parameter {GCS_RANGE}: {have:g} -> 0 (the failsafe and the engine kill watchdog "
+              "watch this bridge alone, not an operator's laptop as well)", file=sys.stderr, flush=True)
 
     def relay(self, on: bool, timeout: float = 3.0) -> None:
         """Switch the kill relay on or off and wait for the vehicle to acknowledge it (sent again each second).

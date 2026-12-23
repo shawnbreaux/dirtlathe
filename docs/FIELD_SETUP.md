@@ -20,7 +20,9 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
   - neither (`EK3_SRC1_YAW` 8): ArduPilot then works the heading out from movement. It has none until the machine has been
     driven by hand, and at 1 mph there is little movement to work with. **Do not count on it.**
 
-  `dirtlathe preflight` says which one the autopilot is set to, and says `NOT OK` to a compass that is not there.
+  `dirtlathe preflight` says which one the autopilot is set to, and says `NOT OK` to a compass that is not there, to
+  the receiver's heading with a one-antenna receiver set up (`GPS1_TYPE` 24), and to a receiver that reports none
+  (an antenna without sky, or its offsets not set).
 - **How the actuator's controller behaves when its signal stops.** dirtlathe keeps the autopilot sending the neutral pulse
   when it is disarmed. If the autopilot loses power there is no pulse, and a Pololu Jrk then stops its actuator **where it
   is**, lever pushed. Set the controller to return to neutral on a lost signal if it can; the engine's relay is what
