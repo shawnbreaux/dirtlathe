@@ -56,19 +56,24 @@ def cell_eval(node: Any, actual: Grid, design: Grid, u: float) -> Any:
 
 def _same(a: Any, b: Any) -> Any:
     """`==` cell by cell. Two conditions are the same or they are not; two values are the same to within a billionth,
-    as `evaluate` compares them, because a change of units leaves rounding noise. A cell with no height is the same
-    as nothing, as it is neither under nor over anything. (`==` and `!=` were missing from `cell_eval`, so `area where
-    residual == 0 ft` passed the check and ended the run.)"""
+    as `evaluate` compares them, because a change of units leaves rounding noise. An infinity (a division by zero) has
+    no such allowance, there as here: it is the same as itself and as nothing else, where an allowance in proportion
+    to it made it the same as everything. A cell with no height is the same as nothing, as it is neither under nor
+    over anything. (`==` and `!=` were missing from `cell_eval`, so `area where residual == 0 ft` passed the check and
+    ended the run.)"""
     if np.asarray(a).dtype == bool or np.asarray(b).dtype == bool:
         return np.equal(a, b)
-    return np.abs(a - b) <= 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b)))
+    finite = np.isfinite(a) & np.isfinite(b)
+    eps = np.where(finite, 1e-9 * np.maximum(1.0, np.maximum(np.abs(np.where(finite, a, 0.0)),
+                                                             np.abs(np.where(finite, b, 0.0)))), 0.0)
+    return (a == b) | (np.abs(a - b) <= eps)
 
 
 def _differ(a: Any, b: Any) -> Any:
-    """`!=` cell by cell: see `_same`. For a cell with no height neither holds."""
+    """`!=` cell by cell: not the same (see `_same`). For a cell with no height neither holds."""
     if np.asarray(a).dtype == bool or np.asarray(b).dtype == bool:
         return np.not_equal(a, b)
-    return np.abs(a - b) > 1e-9 * np.maximum(1.0, np.maximum(np.abs(a), np.abs(b)))
+    return ~_same(a, b) & ~np.isnan(a) & ~np.isnan(b)
 
 
 def polygon_mask(poly: list, xs: Grid, ys: Grid) -> Mask:
