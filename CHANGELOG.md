@@ -11,6 +11,23 @@ before 1.0 any minor release may change the language.
   were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
   until the autopilot holds, then about 0.9 s of braking.
 
+Programs that passed the check and then failed in the run, and pages that said what the code does not. From a
+review of the documents against the code. **None of it has run on a machine.**
+- **`in_tolerance` of a stockpile no longer ends the run.** The conditions take a stockpile where they take a zone;
+  this one passed the check and then ended the simulator with a KeyError. A stockpile gets the 0.1 ft of a zone that
+  states no tolerance.
+- **`area where` compares with `==` and `!=`**, which passed the check and ended the run; and **a function in
+  `area where` is an error in the check**, where it was one in the run: the condition is worked out for each cell
+  from `residual`, `design` and `actual` alone.
+- **`op haul` and `op load` are warned of.** The planner makes no passes for them, and a run waited on such a task
+  without a word. The check warns, and the run says so once at the start.
+- **A load of fill is half a foot deep on every site.** It was half a unit: on a site in metres, 3.28 times as much.
+  Sites in feet plan as before (in US survey feet a load is two parts in a million smaller).
+- `docs/MATERIALS.md` gave four riprap classes a thinnest layer the check refuses (VDOT Class AI 16 in for 16.2, VDOT
+  Type I, ALDOT Class 4 and 5): rounded up. `docs/MACHINES.md` says which class to declare, and that a mini skid
+  steer is a `ctl`, not a `loader`. `docs/SIMULATOR.md` no longer says the model is never changed: the tasks a site
+  adds when it is set up are added to it, once.
+
 - **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
   leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
   ended the pass in the wrong place. Real machines do not use this code.

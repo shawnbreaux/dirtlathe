@@ -687,3 +687,37 @@ def test_statistics_leave_out_what_was_not_measured(cells):
     assert got == {a: Stat(real).get(a) for a in got}
     with pytest.raises(KeyError):
         s.get("median")
+
+
+def test_the_machines_page_gives_each_class_what_the_checker_gives_it():
+    """docs/MACHINES.md says which class to declare, with what each can do. It is the checker's own table: a class
+    added or changed there has to be changed here."""
+    import os
+
+    from dirtlathe.checker import DEFAULT_CAPS
+    with open(os.path.join(os.path.dirname(__file__), "..", "docs", "MACHINES.md"), encoding="utf-8") as f:
+        doc = f.read()
+    for name, caps in DEFAULT_CAPS.items():
+        assert f"| `{name}` | {', '.join(caps)} |" in doc, name
+
+
+@pytest.mark.parametrize("where", ["in_tolerance(A)", "residual(A).high > 0.1 ft", "residual > 0.1 ft and done(t)"])
+def test_a_function_in_area_where_is_an_error(where):
+    """`area where` is worked out cell by cell from that cell's own heights, and no function has a value for one cell.
+    One in it passed the check, and the simulator then ended with "unsupported 'area where' expression"."""
+    got = errors(MINI + f"zone B {{ role cut; area where {where} }}\n")
+    assert len(got) == 1 and "'area where' is worked out for each cell" in got[0]
+
+
+def test_a_task_no_passes_are_planned_for_is_warned_of():
+    """`op haul` and `op load` are in the language, and the planner makes no passes for them: such a task got none,
+    and no word of it. The check says so; a task the planner does work is not warned of."""
+    from dirtlathe.checker import check
+    haul = MINI.replace("task t {", 'task carry { op haul; by class dozer; until done(t) }\ntask t {')
+    haul = haul.replace("blade 10 ft", "blade 10 ft; caps [cut, haul]")
+    _, diags = check(parse(haul))
+    assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
+    assert [d.msg for d in diags if "no passes are planned" in d.msg and "'carry'" in d.msg]
+    _, diags = check(parse(haul.replace("op haul", "op load").replace("caps [cut, haul]", "caps [cut, load]")))
+    assert [d.msg for d in diags if "no passes are planned for `op load`" in d.msg]
+    assert not [d for d in check(parse(MINI))[1] if "no passes are planned" in d.msg]

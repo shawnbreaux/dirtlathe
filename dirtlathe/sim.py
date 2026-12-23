@@ -90,6 +90,9 @@ def soil_of(model: Model) -> Soil:
 
 
 RULE_LOG_MAX = 2000          # rule changes kept for the report
+# The operations the planner makes no passes for (see `Sim.plan_pass`): the language has them, for a task that
+# people or another system carry out, and the check says so (`checker.UNPLANNED`).
+UNPLANNED = ("haul", "load")
 
 
 @dataclass(frozen=True)
@@ -262,6 +265,11 @@ class Sim(Context):
         self.order_tag = ""                          # set by a live controller: makes its order ids its own
         self.design = self.target()                  # the surface the work aims at now (see stages.py)
         self.by_hand = self._by_hand()               # the ground that no machine has room to work
+        for name, t in self.m.tasks.items():
+            if t["op"] in UNPLANNED:
+                # Said once, at the start: such a task got no pass and no word, and a run could wait on it to its end.
+                self.log(f"NOT PLANNED: task {name} is an `op {t['op']}`, for which no passes are planned. It is done "
+                         "when its `until` holds, by the work of other tasks or by hand")
 
     # -- setup -----------------------------------------------------------
     def _exclusion(self) -> Mask:
@@ -366,8 +374,10 @@ class Sim(Context):
         return (self.checked_surface() - self.design)[self.mask(zone)] * self.u
 
     def tolerance(self, zone: str) -> float:
-        """The zone's ± finish tolerance in metres (0.1 ft unless the program says otherwise)."""
-        tol = self.m.zones[zone].get("tolerance") or Quantity(0.1, "ft")
+        """The zone's ± finish tolerance in metres (0.1 ft unless the program says otherwise). A stockpile, which the
+        conditions may name as they may a zone, has none of its own and gets the 0.1 ft: `in_tolerance(sp1)` passed
+        the check and then ended the run here, with a KeyError."""
+        tol = self.m.zones.get(zone, {}).get("tolerance") or Quantity(0.1, "ft")
         return float(tol.si)
 
     def volume_remaining(self, zone: str) -> float:
@@ -928,13 +938,17 @@ class Sim(Context):
             limits["maxCut"] = round(max_cut * self.u, 4)
         elif op in ("fill", "spread"):
             lift = (t.get("lift") or Quantity(self._zone_lift(zone), self.unit)).to(self.unit)
-            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.05 * m.width * seg:
+            # Nothing worth a pass left: less than a tenth of a load. A load is half a foot deep over the width and
+            # length of one push. (Both stood here as bare numbers of the site's unit, 0.5 and 0.05: on a site in
+            # metres a load was 3.28 times what it is on one in feet.)
+            deep = 0.5 * FT / self.u
+            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.1 * deep * m.width * seg:
                 return False
             src = next((s for s in self.sources(name) if self.stock.get(s, 0) > 0), None)
             if src is None:
                 return False
             # One load: what the machine carries per trip, in bank (in-the-ground) volume.
-            load_bank = min(self.stock[src], 0.5 * m.width * seg / self.est_swell)
+            load_bank = min(self.stock[src], deep * m.width * seg / self.est_swell)
             idx, amt = self._place(zone, lift, load_bank * self.est_swell)
             if not idx.size:
                 return False
@@ -966,7 +980,8 @@ class Sim(Context):
             if src is None and not mat.supplied:
                 return False
             per = mat.shrink if mat.kind == "soil" else 1.0
-            load = 0.5 * m.width * seg if src is None else min(self.stock[src] * per, 0.5 * m.width * seg)
+            deep = 0.5 * FT / self.u                      # a load: half a foot over one push, as for earth above
+            load = deep * m.width * seg if src is None else min(self.stock[src] * per, deep * m.width * seg)
             idx, amt = self._place(mk, lift, load, stays=1.0)
             if not idx.size:
                 return False

@@ -107,7 +107,7 @@ Assembly port. The reference values are pinned in the tests.
 | --- | --- |
 | Volume ledger: every change to `z` is booked; \|booked − actual\| < 1e-6 | `test_volume_ledger_balances` |
 | Same seed gives an identical report | `test_deterministic_for_a_seed` |
-| The program model is not mutated by a run | `test_model_is_not_mutated` |
+| A run changes nothing in the program model it is given, but for the tasks the site adds when it is set up (fill the design needs, stripping, layers: `fill.imply`, `stages.imply`), which are added once however often it is set up | `test_model_is_not_mutated`, `test_setting_up_a_site_twice_adds_the_tasks_once` |
 | In-flight work windows never overlap | `test_inflight_windows_never_overlap` |
 | Ground does not change during a `stop` | `test_ground_is_frozen_during_a_stop` |
 | Exclusion zones plus buffer are never touched | `test_exclusion_zone_is_never_touched` |

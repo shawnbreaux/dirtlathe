@@ -183,17 +183,17 @@ in each state, so `"Class 1 riprap"` alone is an error that lists the classes it
 | NCDOT Class B riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 8.0 in, largest 12.0 in, layer at least 12 in | erosion control stone b, erosion control stone class b |
 | NCDOT Class 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.0 in, largest 17.0 in, layer at least 17 in |  |
 | NCDOT Class 2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 14.0 in, largest 23.0 in, layer at least 23 in |  |
-| VDOT Class AI riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.8 in, largest 16.0 in, layer at least 16 in |  |
+| VDOT Class AI riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.8 in, largest 16.0 in, layer at least 17 in |  |
 | VDOT Class I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 13.2 in, largest 20.0 in, layer at least 20 in |  |
 | VDOT Class II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 19.2 in, largest 29.0 in, layer at least 29 in |  |
 | VDOT Class III riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 26.4 in, largest 40.0 in, layer at least 40 in |  |
-| VDOT Type I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 33.6 in, largest 50.0 in, layer at least 50 in |  |
+| VDOT Type I riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 33.6 in, largest 50.0 in, layer at least 51 in |  |
 | VDOT Type II riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 54.0 in, largest 81.0 in, layer at least 81 in |  |
 | ALDOT Class 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 7.9 in, largest 12.6 in, layer at least 13 in |  |
 | ALDOT Class 2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 10.0 in, largest 15.9 in, layer at least 16 in |  |
 | ALDOT Class 3 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 13.6 in, largest 21.5 in, layer at least 22 in |  |
-| ALDOT Class 4 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 17.1 in, largest 27.1 in, layer at least 27 in |  |
-| ALDOT Class 5 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 21.5 in, largest 34.2 in, layer at least 34 in |  |
+| ALDOT Class 4 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 17.1 in, largest 27.1 in, layer at least 28 in |  |
+| ALDOT Class 5 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 21.5 in, largest 34.2 in, layer at least 35 in |  |
 | GDOT Type 3 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 9.0 in, largest 12.0 in, layer at least 14 in; general use, normal drainage: creek banks, pipe outlets |  |
 | GDOT Type 1 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 12.0 in, largest 24.0 in, layer at least 24 in; lakes, shorelines, rivers |  |
 | GSWCC R-2 riprap | riprap | - | - | 1.40 | 1.40 | - | no | none | D50 1.5 in, largest 3.0 in, layer at least 6 in |  |
