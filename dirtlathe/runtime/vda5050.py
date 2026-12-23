@@ -176,7 +176,7 @@ class Robot:
 def vda_order(msg, order: dict, path: list[tuple[float, float]], map_id: str, u: float,
               max_speed_ms: float | None) -> dict:
     """A dirtlathe order and its path (site units) as a VDA 5050 order (metres). Node 0 is where the robot is;
-    the work is an action on the first edge that crosses the work window."""
+    the work is an action on the edge that is the work pass (the second, or the only one)."""
     nodes = [{"nodeId": f"{order['orderId']}-n{i}", "sequenceId": 2 * i, "released": True,
               "nodePosition": {"x": round(x * u, 4), "y": round(y * u, 4), "mapId": map_id}, "actions": []}
              for i, (x, y) in enumerate(path)]

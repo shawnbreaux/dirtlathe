@@ -260,6 +260,7 @@ CATALOG: tuple[Material, ...] = (
                       "separation fabric")),
 )
 
+# Words that say nothing about which material is meant ("AASHTO", "M 43", "size", "stone" ...), and punctuation.
 _NOISE = re.compile(r"\b(aashto|astm|m ?43|size|stone|aggregate|agg|material)\b|[^a-z0-9 ]")
 
 
@@ -269,6 +270,8 @@ def _norm(name: str) -> str:
     return " ".join(_NOISE.sub(" ", s).split())
 
 
+# Every name a material goes by, reduced and as written, to the material. Where two share a name, the one earlier in
+# the catalogue keeps it (`setdefault`): "concrete" is the slab, not the pipe; `find_pipe` finds the pipe.
 _INDEX: dict[str, Material] = {}
 for _m in CATALOG:
     for _n in (_m.key, _m.label, *_m.aliases):

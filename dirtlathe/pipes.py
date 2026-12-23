@@ -19,7 +19,7 @@ aims at there. The trench waits for every task that works its ground; the layers
 backfill. Each task ends when its cells are at its target (`reached(task)`).
 
 The grid has one height per cell and cannot hold a round pipe in a square trench. The pipe is counted as an equal
-volume spread over the trench's width (`EQUIV`): what stone and backfill go in is then right, and a survey of the
+volume spread over the trench's width (`Pipe.equiv`): what stone and backfill go in is then right, and a survey of the
 finished trench sees what the real one would.
 """
 from __future__ import annotations
@@ -136,8 +136,7 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
     """Add each pipe's five tasks to `model` and return, by pipe, the tasks in order with their cells and target
     heights (site units). `base` is the ground the work aims at without the pipe (the subgrade); `touches(task,
     cells)` says whether a task works those cells; `condition` parses an `until`; `free` gives a name nothing else
-    has. `log` is told what was added and of trenches deep enough to
-    need protection.
+    has. `log` is told what was added and of trenches deep enough to need protection.
     """
     out: dict[str, list[tuple[str, np.ndarray, np.ndarray]]] = {}
     stock_xy = {n: tuple(np.mean(sp["area"]["polygon"], axis=0)) for n, sp in model.stockpiles.items()

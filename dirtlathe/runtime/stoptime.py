@@ -238,7 +238,7 @@ class Listener:
         self.newest[t] = msg
         if t == "HEARTBEAT" and msg.type != 6 and msg.autopilot != 8:
             self._set("mode", msg.custom_mode)
-            self._set("armed", bool(msg.base_mode & 128))
+            self._set("armed", bool(msg.base_mode & 128))      # 128: MAV_MODE_FLAG_SAFETY_ARMED
         elif t == "GLOBAL_POSITION_INT" and (msg.lat or msg.lon):       # zeros until the autopilot knows where it is
             lat, lon = msg.lat / 1e7, msg.lon / 1e7
             if self.origin is None:

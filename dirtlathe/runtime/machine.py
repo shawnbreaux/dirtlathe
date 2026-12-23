@@ -28,9 +28,9 @@ from ..units import Quantity
 from .bus import Bus, Clock, tolerant, wait_clock
 from .guard import Beat
 
-# A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule), and
-# reports its state this often. The controller beats five times a second, so a lost heartbeat never stops a machine and
-# a dead controller stops every machine within 2 s.
+# A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule).
+# The controller beats five times a second, so a lost heartbeat never stops a machine, and a dead controller stops
+# every one. This is the simulated machine's limit; a real one uses the shorter limit below.
 HEARTBEAT_TIMEOUT_S = 2.0
 # A real machine starts stopping sooner, because it must have *stopped* within the 2 s, and coming to rest from 3 mph
 # takes about a second (measured on ArduPilot's simulator). The controller beats five times a second, so three lost
@@ -42,7 +42,7 @@ RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for 
 # resume does not lift it; one not heard again for this long has cleared (the controller does not say so itself: a
 # real machine is not restarted by a rule), and is forgotten.
 RULE_STOP_FRESH_S = 3.0
-STATE_EVERY_S = 0.25
+STATE_EVERY_S = 0.25          # a machine reports its state this often; the wire asks for at least once a second
 
 
 def _centre(poly: list) -> tuple[float, float]:
@@ -115,9 +115,10 @@ class MachineSim:
 
     def connect(self, also: tuple[str, ...] = ()) -> Bus:
         """Connect to the broker, subscribe to everything a machine listens to (and the topics in `also`), and
-        announce the machine online. Its
-        last will says `connectionBroken`, so the controller learns of a dropped link from the broker. `online` is
-        announced again after every reconnect: otherwise a machine whose radio dropped for a few seconds would
+        announce the machine online.
+
+        Its last will says `connectionBroken`, so the controller learns of a dropped link from the broker. `online`
+        is announced again after every reconnect: otherwise a machine whose radio dropped for a few seconds would
         stay written off for the rest of the job.
         """
         will = (self.topic("connection"), wire.connection(self.site, self.name, 0, "connectionBroken"))
@@ -346,7 +347,11 @@ class MachineSim:
 
 def run_machine(model: Model, name: str, broker: str, park: tuple[float, float],
                 physics_ground: tuple | None = None) -> None:
-    """physics_ground = (z, x0, y0, cell) drives the machine as a PyBullet body over that ground."""
+    """Run one simulated machine until the site ends: take orders, drive them, obey stops and report its state.
+
+    `park` is where it stands at the start, in site coordinates. `physics_ground`, a tuple (z, x0, y0, cell), drives
+    it as a PyBullet body over that ground; without it the machine moves along its path at its ordered speed.
+    """
     ms = MachineSim(model, name, broker, park)
     body = None
     travelled = 0.0

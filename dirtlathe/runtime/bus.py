@@ -230,6 +230,7 @@ class Bus:
         """
         self.subs = subs
         try:
+            # Seconds. The broker gives a silent client up after 1.5 times this (7.5 s) and publishes its last will.
             self.c.connect(self.host, self.port, keepalive=5)
         except OSError as e:                          # refused, unreachable, unknown host, TLS handshake failed
             # paho does not close the socket when the TLS handshake fails; it is left to the garbage collector.

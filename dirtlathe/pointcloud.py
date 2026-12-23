@@ -49,7 +49,7 @@ def _las_header(f) -> dict:
         count, = struct.unpack_from("<Q", head, 247)
     scale = struct.unpack_from("<3d", head, 131)
     off = struct.unpack_from("<3d", head, 155)
-    if fmt & 0xC0:
+    if fmt & 0xC0:              # LAZ marks compressed points in the top bits of the point format
         raise ValueError("compressed LAZ points; install laspy with lazrs and convert to LAS first")
     if fmt > 10:
         raise ValueError(f"unsupported LAS point format {fmt}")
@@ -90,18 +90,19 @@ def write_las(path: str, pts: Points, scale: float = 0.001, classification: int 
                                         ("a", "i1"), ("u", "u1"), ("p", "<u2")]))
     rec["xyz"] = np.round((pts - off) / scale).astype("<i4")
     rec["c"] = classification
+    # The LAS 1.2 public header, 227 bytes; whatever is not set below stays zero.
     head = bytearray(227)
     head[0:4] = b"LASF"
-    head[24], head[25] = 1, 2
-    struct.pack_into("<H", head, 94, 227)
-    struct.pack_into("<I", head, 96, 227)
-    head[104] = 0
-    struct.pack_into("<H", head, 105, 20)
+    head[24], head[25] = 1, 2                               # version 1.2
+    struct.pack_into("<H", head, 94, 227)                   # size of this header
+    struct.pack_into("<I", head, 96, 227)                   # where the points start: right after it
+    head[104] = 0                                           # point format 0
+    struct.pack_into("<H", head, 105, 20)                   # bytes per point
     struct.pack_into("<I", head, 107, len(pts))
     struct.pack_into("<3d", head, 131, scale, scale, scale)
     struct.pack_into("<3d", head, 155, *off)
     if len(pts):
-        mx, mn = pts.max(0), pts.min(0)
+        mx, mn = pts.max(0), pts.min(0)                     # the header lists max, min for x, then y, then z
         struct.pack_into("<6d", head, 179, mx[0], mn[0], mx[1], mn[1], mx[2], mn[2])
     with open(path, "wb") as f:
         f.write(head)

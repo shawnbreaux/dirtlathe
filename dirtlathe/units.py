@@ -1,7 +1,7 @@
 """Units and quantities for dirtlathe.
 
 Every quantity is stored internally in SI base units (metres, seconds,
-cubic metres, metres per second, ratio for percent) together with its
+cubic metres, metres per second, kilograms, ratio for percent) together with its
 dimension, so comparisons between e.g. `0.2 ft` and `6 cm` are exact and
 mixing dimensions is a type error.
 """
@@ -49,9 +49,9 @@ UNITS: dict[str, tuple[str, float]] = {
     "ton": ("mass", 907.18474),             # US short ton
 }
 
-# compound "a/b" units are built on demand: length/time -> rate
-# Only these two combinations are meaningful in dirtlathe: a height per time (rain, in/h) and a volume per time
-# (production, yd3/h).
+# Compound "a/b" units are built on demand: length/time -> rate. Only these three combinations are meaningful in
+# dirtlathe: a height per time (rain, in/h), a volume per time (production, yd3/h) and a mass per volume (density,
+# kg/m3).
 COMPOUND_DIMS = {
     ("length", "time"): "rate",
     ("volume", "time"): "flow",
@@ -95,12 +95,13 @@ class Quantity:
 
     @property
     def dim(self) -> str:
-        """The physical dimension: length, area, volume, time, speed, rate, flow, ratio or angle."""
+        """The physical dimension: length, area, volume, time, speed, mass, ratio or angle, or for a compound
+        unit rate, flow or density."""
         return lookup(self.unit)[0]
 
     @property
     def si(self) -> float:
-        """The value in SI units (metres, seconds, cubic metres, metres per second; a ratio for percent)."""
+        """The value in SI units (metres, seconds, cubic metres, metres per second, kilograms; a ratio for percent)."""
         return self.value * lookup(self.unit)[1]
 
     def to(self, unit: str) -> float:

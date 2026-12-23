@@ -12,20 +12,23 @@ from dirtlathe.checker import check
 from dirtlathe.parser import parse_file
 from dirtlathe.sim import Sim
 
-matplotlib.use("Agg")
+matplotlib.use("Agg")                    # draw to a file, no window; must come before pyplot is imported
 import matplotlib.pyplot as plt
 
 here = os.path.dirname(os.path.abspath(__file__))
 model, _ = check(parse_file(os.path.join(here, "pad_north.dirt")))
+# The same program twice. Open loop surveys once and never looks again; closed loop surveys and replans all day.
 runs = {}
 for mode in (True, False):
     s = Sim(model, base_dir=here, open_loop=mode, log=lambda *a: None)
     runs["open" if mode else "closed"] = (s, s.run())
 
+# The map in site coordinates: west, east, south, north edge of the grid.
 s0 = runs["closed"][0]
 ext = [s0.x0, s0.x0 + s0.nx * s0.cell, s0.y0, s0.y0 + s0.ny * s0.cell]
 tol = runs["closed"][1]["tolerance"]
 fig, axes = plt.subplots(1, 3, figsize=(15, 4.2), constrained_layout=True)
+# Left: the work to do, on a scale of 3 ft either way. The two results use 0.4 ft, or their errors would not show.
 im0 = axes[0].imshow(s0.z_start - s0.design, origin="lower", extent=ext, cmap="RdBu_r", vmin=-3, vmax=3)
 axes[0].set_title("Before: existing ground minus design", fontsize=10)
 fig.colorbar(im0, ax=axes[0], label="ft", shrink=0.85)
@@ -38,9 +41,11 @@ for ax, key, label in ((axes[1], "open", "Open loop: one survey, no feedback"),
 fig.colorbar(im, ax=axes[1:], label="ft from design (red high, blue low)", shrink=0.85)
 for ax in axes:
     ax.set_xlabel("ft")
+# The title states the finding; the numbers behind it are printed below.
 fig.suptitle("Same dirtlathe program, same machines, same soil: feedback is what gets the pad to grade", fontsize=12)
 out = os.path.join(here, "pad_north_compare.png")
 fig.savefig(out, dpi=120)
 print(f"wrote {out}")
+# The true ground beside what the program believed from its surveys.
 for k, (_, r) in runs.items():
     print(k, r["true_ground"], "program saw", r["as_seen_by_program"])

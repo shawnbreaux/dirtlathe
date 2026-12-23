@@ -217,7 +217,7 @@ class Devices:
 
     def redeem(self, code: str, name: str) -> str | None:
         """Pair a device with a code: returns the new session's secret (for its cookie), or None if the code is not
-        one outstanding. The code is used up either way it is matched."""
+        one outstanding. A code works once: it is used up as soon as it is matched."""
         with self.lock:
             now = time.time()
             self._expire(now)

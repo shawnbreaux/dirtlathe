@@ -137,7 +137,7 @@ def read(path: str) -> dict[str, Any]:
         words = (m.get("name"), m.get("layerName"), m.get("textureImageRef"))
         out["materials"][m.get("index") or str(len(out["materials"]) + 1)] = {
             "name": next((w for w in words if w), None), "dirtlathe": material_of(*words)}
-    # A grade model (LandXML 2.0) says outright which surface is the subgrade and which the finished grade; that is
+    # A grade model says outright which surface is the subgrade and which the finished grade; that is
     # the surest source of a surface's role, so it is read first and wins below.
     grade_roles: dict[str, str] = {}
     for gm in _kids(root, "GradeModel"):
