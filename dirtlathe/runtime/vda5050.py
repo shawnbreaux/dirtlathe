@@ -28,7 +28,7 @@ from ..units import Quantity
 from .bridge import run_bridge
 from .bus import Bus, tolerant
 
-VERSION = "3.0.0"
+VERSION = "3.0.0"             # the VDA 5050 version written into the header of every message sent
 STATE_STALE_S = 35.0                     # robots publish state on change and at least every 30 s
 ORDER_ACK_S = 10.0                       # a robot whose state does not show a new order by then has not taken it
 
@@ -144,7 +144,10 @@ class Robot:
         self.paused_sent, self.ordered_at = None, time.time()
 
     def pause(self, on: bool) -> None:
-        """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1)."""
+        """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1).
+
+        A release is sent only once the robot has an order of ours: before that there is nothing of ours for it to go
+        on with, and a `stopPause` would let it go on with whatever it was left doing."""
         if on != self.paused_sent and (self.order_id is not None or on):
             self._actions("startPause" if on else "stopPause")
             self.paused_sent = on
