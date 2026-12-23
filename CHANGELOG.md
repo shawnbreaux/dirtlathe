@@ -5,6 +5,10 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
+  leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
+  ended the pass in the wrong place. Real machines do not use this code.
+
 From a review of the stop paths against ArduPilot Rover 4.7.3's source. **None of it has run on a machine.**
 - **The bridge takes away a range of ground stations.** ArduPilot 4.7 takes every system id from `MAV_GCS_SYSID` to
   `MAV_GCS_SYSID_HI` for its ground station. With the second at 255 an operator's laptop counted beside the bridge

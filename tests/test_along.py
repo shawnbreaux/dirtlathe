@@ -199,6 +199,28 @@ def test_a_machine_drives_the_path_it_is_given(tmp_path):
     assert ms.path[1][0] in (x0, (x0 + x1) / 2) and ms.path[1][1] in (y0, (y0 + y1) / 2)
 
 
+def test_a_simulated_machine_stays_on_its_path(tmp_path):
+    """At every fraction of the way the machine is on its path, and at the whole of it at the path's end. A leg as
+    long as the last one is no exception: the haul to a stockpile and the way back always are a pair of equals."""
+    m = ditch(tmp_path)
+    _, _, orders = run(tmp_path, m)
+    ms = MachineSim(m, "gr1", "unused", (0.0, 0.0))
+    ms.take(next(o for o in orders if len(o["path"]) == 3))
+    assert ms.legs[-1] == ms.legs[-2]                                    # out to the stockpile and back
+    hauled = ms.path
+    for path in (hauled, [(0, 0), (30, 0), (60, 0), (60, 30)], [(0, 0), (0, 0), (10, 0), (10, 50), (10, 0)]):
+        ms.path = [(float(x), float(y)) for x, y in path]
+        ms.legs = [float(np.hypot(b[0] - a[0], b[1] - a[1])) for a, b in zip(ms.path, ms.path[1:], strict=False)]
+        for f in np.linspace(0, 1, 101):
+            ms.pose_at(float(f))
+            p = np.array([ms.x, ms.y])
+            # On a segment, the distances to its two ends add up to its length.
+            off = min(np.linalg.norm(p - a) + np.linalg.norm(p - b) - leg
+                      for a, b, leg in zip(ms.path, ms.path[1:], ms.legs, strict=False))
+            assert off < 1e-6, (path, f, ms.x, ms.y)
+        assert (ms.x, ms.y) == pytest.approx(ms.path[-1])
+
+
 def test_the_world_cuts_only_the_lane(tmp_path):
     """The simulated site moves earth from the order alone, and for a lane that is the lane's ground: the cells
     of the order's window outside the lane are left as they were."""
