@@ -144,9 +144,25 @@ def error(code: str, text: str = "", level: str = "fatal") -> dict:
     return {"code": code, "level": level, "text": text}
 
 
-def new_sender() -> str:
-    """A name for one run of a program that sends heartbeats, different each time (`sender` in `safety`)."""
-    return secrets.token_hex(4)
+def new_sender(program: str = "") -> str:
+    """A name for one run of a program that sends heartbeats, different each time (`sender` in `safety`).
+
+    After the name it says which dirtlathe sends them and, with `program` (the program's digest, see `cli.load`),
+    from which copy of the program: `1a2b3c4d@0.0.19+9f8e7d6c`. A machine's bridge reads that (`sender_says`) and does
+    not go by a controller of another version or another program: the two computers of a site are set up apart, and
+    nothing else tells one of them that the other was left behind."""
+    from . import __version__
+    return f"{secrets.token_hex(4)}@{__version__}" + (f"+{program}" if program else "")
+
+
+def sender_says(sender: str) -> tuple[str | None, str | None]:
+    """The dirtlathe version and the program digest a heartbeat's `sender` names, each None if it names none (a
+    sender from before 0.0.19, or another program that speaks the Wire)."""
+    _, at, rest = sender.partition("@")
+    if not at:
+        return None, None
+    version, plus, program = rest.partition("+")
+    return version or None, (program or None) if plus else None
 
 
 def safety(site: str, seq: int, command: str = "heartbeat", reason: str = "", ts: float = 0,

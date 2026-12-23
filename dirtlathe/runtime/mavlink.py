@@ -60,6 +60,7 @@ from ..units import Quantity
 from .blade import Blade
 from .bridge import run_bridge
 from .guard import EMERGENCY_STOPPED, site_limits
+from .stoptime import open_link
 
 # Numbers from the MAVLink common message set and ArduPilot Rover: GPS_FIX_TYPE names, command ids, the coordinate
 # frame for waypoints, Rover's mode numbers, and the magic value that forces a disarm.
@@ -223,7 +224,7 @@ class Vehicle:
             # acknowledgements only exist in MAVLink 2, so do not run half-protected.
             raise ValueError("pymavlink is running MAVLink 1; set MAVLINK20=1 in the environment")
         # The bridge identifies itself as a ground station (system 254), component 191 (MAV_COMP_ID_ONBOARD_COMPUTER).
-        self.m: Any = mavutil.mavlink_connection(url, source_system=GCS_SYSTEM, source_component=191)
+        self.m: Any = open_link(mavutil, url, source_system=GCS_SYSTEM, source_component=191)
         first = self._first(timeout)
         if first is None:
             self.m.close()

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import time
 from collections import deque
 
@@ -111,6 +112,7 @@ class MachineSim:
         # (MQTT delivers "at least once") or a controller repeating itself must not send the machine over the
         # same ground a second time.
         self.taken: deque[str] = deque(maxlen=512)
+        self.unlike: str | None = None            # how the controller's software or program differs, once said
         self.max_tilt: float | None = None
         self.rolled = False
         self.stuck = 0
@@ -245,6 +247,8 @@ class MachineSim:
             c = msg.get("command")
             if c == "heartbeat":
                 now = time.monotonic()
+                if self.human_restart and not self._same_software(str(msg.get("sender") or "")[:64]):
+                    return
                 if self.human_restart and not self._ours(str(msg.get("sender") or "")[:64], now):
                     return
                 stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
@@ -269,6 +273,27 @@ class MachineSim:
                 if "wall" in msg:                         # simulated sites stamp the press for latency
                     late = time.time() - float(msg["wall"])
                     self.stop_latency_s = max(late, self.stop_latency_s or 0.0)
+
+    def _same_software(self, sender: str) -> bool:
+        """Whether a heartbeat's sender runs the dirtlathe this bridge runs, on the program this bridge was given.
+
+        The machine's computer and the site's are set up apart, each with its own installation and its own copy of
+        the program. A controller of another version may mean something else by an order, and one with another
+        program has other fences and another speed: its heartbeat does not count, so the machine stays stopped for
+        want of one, and the reason is printed once. A sender that names neither (from before 0.0.19) is let pass."""
+        from .. import __version__
+        version, program = wire.sender_says(sender)
+        wrong = (f"runs dirtlathe {version}, and this bridge {__version__}: install the same on both"
+                 if version is not None and version != __version__ else
+                 f"has another copy of the program (its text differs, {program} against {self.m.digest}): copy the "
+                 "same file to both" if program is not None and self.m.digest and program != self.m.digest else None)
+        if wrong is None:
+            return True
+        if wrong != self.unlike:
+            self.unlike = wrong
+            print(f"dirtlathe: {self.name}: the controller {wrong}. Its heartbeat does not count",
+                  file=sys.stderr, flush=True)
+        return False
 
     def _ours(self, sender: str, now: float) -> bool:
         """Whether a heartbeat comes from the controller this machine goes by. A second one beside it stops the machine

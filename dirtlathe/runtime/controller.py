@@ -935,7 +935,7 @@ def run_controller(model: Model, base_dir: str, broker: str, record: str | None 
     ctl: Controller | None = None
     files: StatusFiles | None = None
     last_hb = last_status = -1.0e9
-    hb_seq, me = 0, wire.new_sender()                # who the heartbeat is from: this run, and no other
+    hb_seq, me = 0, wire.new_sender(model.digest)    # who the heartbeat is from: this run, and no other
     try:                                             # from here on, whatever goes wrong, all that is open is closed
         clock = Clock()
         if wait_for_clock:                               # a simulated site publishes its clock; a real one does not

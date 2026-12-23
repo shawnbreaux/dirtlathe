@@ -1359,3 +1359,27 @@ def test_replans_are_counted_and_only_the_latest_kept(monkeypatch):
     for _ in range(12):
         s.replan(reason="test")
     assert s.replan_count == 12 and len(s.replans) == 5 and s.report()["replans"] == 12
+
+
+def test_a_machine_does_not_go_by_a_controller_of_another_version_or_program(capsys):
+    """The machine's computer and the site's are installed apart and each has its own copy of the program. A
+    heartbeat from another version of dirtlathe, or from a controller with another program, does not count: the machine
+    stays stopped for want of one, and says why once. The same version and program count, and so does a sender that
+    names neither."""
+    from dirtlathe import __version__
+
+    def beats(sender: str) -> bool:
+        """Whether a real machine counts three heartbeats from `sender`."""
+        ms = machine()
+        ms.human_restart, ms.m.digest = True, "11111111"
+        ms.last_hb = -1.0e9
+        for k in range(3):
+            ms.control("safety", wire.safety("s", k, ts=time.time(), sender=sender))
+        return ms.last_hb > 0
+    assert beats(f"aaaaaaaa@{__version__}+11111111") and beats(f"aaaaaaaa@{__version__}") and beats("aaaaaaaa")
+    capsys.readouterr()
+    assert not beats("aaaaaaaa@0.0.1+11111111")
+    err = capsys.readouterr().err
+    assert err.count("runs dirtlathe 0.0.1") == 1 and "install the same on both" in err       # said once, not thrice
+    assert not beats(f"aaaaaaaa@{__version__}+22222222")
+    assert "another copy of the program" in capsys.readouterr().err

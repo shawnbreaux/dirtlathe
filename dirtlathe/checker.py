@@ -105,6 +105,7 @@ class Model:
     for.
     """
     version: str
+    digest: str = ""        # of the program's text, when it was read from a file: tells two copies apart (`cli.load`)
     site: dict = field(default_factory=dict)
     probes: dict = field(default_factory=dict)
     machines: dict = field(default_factory=dict)

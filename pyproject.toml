@@ -42,7 +42,8 @@ crs = ["pyproj>=3.6"]                                     # MIT
 lidar = ["laspy>=2.5", "lazrs>=0.6"]                      # BSD-2-Clause, MIT
 raster = ["rasterio>=1.3"]                                # BSD-3-Clause (GDAL: MIT)
 ifc = ["ifcopenshell>=0.8"]                               # LGPL-3.0-or-later, used unmodified
-mavlink = ["pymavlink>=2.4", "paho-mqtt>=2.0"]            # LGPL-3.0, used unmodified
+# pyserial: pymavlink opens a serial port (/dev/ttyACM0, as on the machine) with it, and does not ask for it itself.
+mavlink = ["pymavlink>=2.4", "paho-mqtt>=2.0", "pyserial>=3.5"]   # LGPL-3.0, used unmodified; BSD-3-Clause
 mcap = ["mcap>=1.1"]                                      # MIT
 shp = ["pyshp>=2.3"]                                      # MIT
 serial = ["pyserial>=3.5"]                                # BSD-3-Clause
@@ -56,10 +57,11 @@ dev = ["dirtlathe[test,plot]", "ruff>=0.6", "mypy>=1.10"]
 dirtlathe = "dirtlathe.cli:main"
 
 [tool.setuptools]
-packages = ["dirtlathe", "dirtlathe.runtime"]
+packages = ["dirtlathe", "dirtlathe.runtime", "dirtlathe.fieldkit"]
 
 [tool.setuptools.package-data]
 dirtlathe = ["monitor.html", "ui.html", "guide.html", "kill_watchdog.lua"]
+"dirtlathe.fieldkit" = ["*.dirt", "*.param"]
 
 [tool.pytest.ini_options]
 markers = ["slow: runs the simulator"]

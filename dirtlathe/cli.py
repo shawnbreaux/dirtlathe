@@ -31,8 +31,10 @@ import math
 import os
 import sys
 import time
+import zlib
 from typing import Any
 
+from . import __version__
 from .checker import check, has_errors
 from .compiler import explain, manifest
 from .lexer import DirtlatheSyntaxError
@@ -56,6 +58,10 @@ def load(path: str):
         print(d.format(path), file=sys.stderr)
     if has_errors(diags):
         sys.exit(1)
+    # Which copy of the program this is, by its text. The controller's heartbeat names it and a machine's bridge
+    # compares (`wire.new_sender`): on a site the two read their own copies, on two computers.
+    with open(path, "rb") as f:
+        model.digest = f"{zlib.crc32(f.read()):08x}"
     return model
 
 
@@ -108,6 +114,7 @@ def main(argv=None) -> None:
     """
     ap = argparse.ArgumentParser(prog="dirtlathe",
                                  description="dirtlathe: an open language for programmable earthmoving")
+    ap.add_argument("--version", action="version", version=f"dirtlathe {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, hlp in (("check", "parse and check a program"), ("explain", "describe a program in plain English"),
                       ("compile", "write the execution manifest as JSON"), ("sim", "run the closed-loop simulator")):
@@ -508,6 +515,11 @@ def add_field_commands(sub) -> None:
     p.add_argument("--fence-margin", type=float, default=10.0, metavar="M", help="as for `dirtlathe mavlink`")
     p.add_argument("--json", action="store_true")
     _frame_args(p)
+    p = sub.add_parser("fieldkit", help="write the files a first field test starts from into a folder: the program "
+                                        "for a first drive, the autopilot's settings and the engine kill watchdog "
+                                        "script (docs/FIELD_SETUP.md says what to do with them)")
+    p.add_argument("folder", help="where to write them (made if it is not there)")
+    p.add_argument("--overwrite", action="store_true", help="replace files that are already there")
     p = sub.add_parser("stoptime", help="time a stop of an ArduPilot vehicle and measure how far it goes, from its own "
                                         "reports on a second telemetry port; it only listens")
     p.add_argument("--vehicle", metavar="URL", help="pymavlink connection on a port the bridge does not use, e.g. "
@@ -1215,6 +1227,13 @@ def cmd_preflight(model, a) -> None:
         sys.exit(1)
 
 
+def cmd_fieldkit(a) -> None:
+    """`dirtlathe fieldkit`: write the first field test's files into a folder."""
+    from . import fieldkit
+    for path in fieldkit.write(a.folder, a.overwrite):
+        print(path)
+
+
 def cmd_stoptime(a) -> None:
     """`dirtlathe stoptime`: time a stop from the autopilot's reports. Exits with status 1 if it was not ok."""
     from .runtime.stoptime import run_stoptime, show
@@ -1510,7 +1529,7 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
 
 # Sub-commands that take something other than a program.
 STANDALONE = {"plan": cmd_plan, "inspect": cmd_inspect, "level": cmd_level, "swale": cmd_swale,
-              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime}
+              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime, "fieldkit": cmd_fieldkit}
 
 
 def print_report(r: dict) -> None:

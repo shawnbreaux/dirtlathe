@@ -91,7 +91,7 @@ class _Site:
         self.site, self.machine = model.site["name"], machine
         self.bus = Bus(broker, f"dirtlathe-conform-{os.getpid()}").start(
             [wire.topic(self.site, machine, "state"), wire.topic(self.site, machine, "connection")])
-        self.seq, self.me = int(time.time()), wire.new_sender()
+        self.seq, self.me = int(time.time()), wire.new_sender(model.digest)
         self.states: list[tuple[float, dict]] = []       # (when it arrived, the message)
         self.connection: dict | None = None
         self.beating, self.beat_at = True, 0.0
