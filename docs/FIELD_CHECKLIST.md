@@ -2,7 +2,8 @@
 
 Print it. One person reads, one does. **Any box that cannot be ticked ends the test for the day.**
 
-From parts to here: [FIELD_SETUP.md](FIELD_SETUP.md).
+From parts to here: [FIELD_SETUP.md](FIELD_SETUP.md). In the commands below `site.dirt` stands for your program and `dz1`
+for the machine's name in it: `first_drive.dirt` and `loader` if you come from there.
 
 Date ____________  Place ____________________________  Machine ____________________
 
@@ -14,9 +15,10 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
 - [ ] Boundary and exclusion zones drawn on the map match the real field
 - [ ] Every `BY HAND` patch the program names (`dirtlathe sim site.dirt` prints them first) has somebody to cut,
-      fill and compact it: no machine will
+      fill and compact it: no machine will. (`first_drive.dirt` names no ground surfaces, so `sim` cannot run on it,
+      and it has nothing to cut by hand: tick it)
 - [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card, copied again after **every** update of
-      dirtlathe (the bridge refuses an older one), autopilot restarted
+      dirtlathe (the bridge refuses any other version), autopilot restarted
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
 - [ ] The broker is the secured one (`dirtlathe broker`), not an open one
 - [ ] Clocks of the site computer and the machine's computer are within 2 s
@@ -50,7 +52,7 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] Left is left, right is right, forward is forward
 - [ ] GPS antenna unplugged while the tracks run on an order: they stop within 2 s. Measured ______ s
 - [ ] An actuator unplugged with its lever pushed: the **button** stops the tracks
-- [ ] On an order, `dirtlathe delay safety` five times: the tracks stop each time and the engine **keeps running**
+- [ ] On an order, `dirtlathe delay site.dirt safety` five times: the tracks stop each time and the engine **keeps running**
       (if it is cut, the bridge says `STILL MOVING`: the position wanders, or the levers do not return. Find out which)
 - [ ] The operator-presence switch and the parking brake still work, or it is written down here why not: ______________
 
@@ -70,7 +72,7 @@ engine off, the machine stands, so only "relay off" counts here.
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
 - [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` says it would be taken for
-      standing still. Fastest ______ m/s (0.10 at most), spread ______ m
+      standing still. Longest run at 0.10 m/s or faster ______ s (under 1.0), spread ______ m (under 0.5)
 
 ## E. First movement: open ground, 1 mph, 10 m straight, no digging
 
@@ -84,7 +86,7 @@ where the track is when the stop is given, and measure to where it ends once the
 |---|---|---|---|
 | RC kill | | | [ ] |
 | `dirtlathe estop` | | | [ ] |
-| `dirtlathe delay safety` | | | [ ] |
+| `dirtlathe delay site.dirt safety` | | | [ ] |
 | Broker stopped | | | [ ] |
 | Bridge killed with `kill -9` | | | [ ] |
 | RTK corrections switched off at the base | | | [ ] |
@@ -103,7 +105,8 @@ Measure the first two stops with a tape and a stopwatch as well, and go on with 
 agree. A row that says "by hand" was not measured (its position was lost).
 
 - [ ] After **every** one of these, put right what was wrong and wait a minute: the machine does **not** move
-- [ ] It moves again only after `dirtlathe resume` (after an e-stop: bridge, engine, then resume)
+- [ ] It moves again only after `dirtlathe resume` (after an e-stop: `dirtlathe estop site.dirt --release`,
+      then bridge, engine, resume)
 - [ ] Driven by hand toward the fence, then given an order outside it: the order is refused
 - [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on
 

@@ -30,7 +30,8 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
 
 1. Load **ArduPilot Rover 4.7.3** (the version SAFETY.md was measured on) for your board.
 2. Load [`examples/field/loader.param`](../examples/field/loader.param), and read its comments: outputs 1 and 3 are the
-   levers, 11 the engine's relay.
+   levers, 11 the engine's relay. It sets no heading source, because that is the choice above: its last lines say what
+   to add for a receiver with two antennas. Until one is set, `preflight` says `NOT OK` to the heading.
 3. Copy `kill_watchdog.lua` to `APM/scripts/` on the SD card, and restart.
 
 ## 2. The computers
@@ -95,8 +96,9 @@ dirtlathe stoptime --vehicle /dev/ttyACM1 --record stops.jsonl --name "RC kill"
 The first time, the bridge changes the autopilot's settings and asks for one more restart.
 
 ArduPilot's port list for the Matek H743 has a second USB port on the same cable (`OTG2`, the last in its list, which
-makes it `SERIAL8`). If it shows on the Pi as `/dev/ttyACM1`, that is the port for `stoptime`; `SERIAL8_PROTOCOL` 2 is
-MAVLink. Otherwise use a telemetry port with a USB adapter.
+makes it `SERIAL8`). If it shows on the Pi as `/dev/ttyACM1`, that is the port for `stoptime`. `SERIAL8_PROTOCOL` has
+to be 2 (MAVLink) for that: look it up in the parameter list, `loader.param` does not set it. Otherwise use a telemetry
+port with a USB adapter.
 
 On stands (the checklist's part C) `drive` pushes the levers as it would on the ground. The machine does not move, so
 after 20 s the bridge stops it (`vehicleNotMoving`): that is expected, and is itself one of the checks.

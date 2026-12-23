@@ -8,6 +8,15 @@ before 1.0 any minor release may change the language.
 - **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
   leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
   ended the pass in the wrong place. Real machines do not use this code.
+- **The field guide and checklist, tried line by line against the code.** `dirtlathe delay` was written without its
+  program, the checklist's `dz1` and `site.dirt` were not said to be `loader` and `first_drive.dirt`, `sim` cannot run
+  on `first_drive.dirt`, and the standing-still line asked for less than `stoptime --standing` does.
+  `examples/field/loader.param` now says that it sets no heading source, with the two lines for a receiver with two
+  antennas (commented out, untried).
+- **The engine kill's description follows 0.0.18.** After an e-stop it has to be released before the bridge is started
+  again; the relay also drops when the watchdog script fails and when the autopilot is not heard for 3 s while the
+  machine drives; the bridge refuses any other version of the script, not only an older one; `RELAYn_INVERTED` 0 is
+  named. The README no longer says a lost link "heals by itself": a real machine waits for a person.
 
 For long runs: what could build up or fail after hours, from a memory check on December 23. **None of it has run on a
 machine**, and no real-time run of a day or more has been made.
