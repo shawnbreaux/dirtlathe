@@ -380,9 +380,16 @@ class Checker:
                 self.error(f"'{node.op}' works on numbers and quantities, not on a true/false condition", node.pos)
                 return None
             if node.op in ("+", "-"):
-                if lt != rt and "number" not in (lt, rt):
+                if lt != rt and "number" in (lt, rt):
+                    # `residual(A).high + 0.1 < 0.15 ft`: 0.1 of what? It was taken as 0.1 of the SI unit (metres
+                    # here), whatever the site's. A bare number where a quantity belongs is an error, as everywhere.
+                    dim = rt if lt == "number" else lt
+                    self.error(f"{'adding' if node.op == '+' else 'subtracting'} a bare number and a {dim}: add a unit",
+                               node.pos)
+                    return dim
+                if lt != rt:
                     self.error(f"cannot add a {lt} and a {rt}", node.pos)
-                return lt if lt != "number" else rt
+                return lt
             if node.op in ("*", "/"):
                 if "number" in (lt, rt):
                     return lt if lt != "number" else rt
@@ -1008,6 +1015,11 @@ class Checker:
                                    f"zone a `layer` of it, or `fill_with \"{m.label}\"`", pos[tn])
                     elif m.kind == "topsoil" and z.get("structural"):
                         self.error(f"task '{tn}': topsoil is not fill under a structure (zone '{zn}')", pos[tn])
+                    elif z.get("structural") and not m.structural:
+                        # The zone's own soil is looked at above. What a task brings from a stockpile it names was
+                        # not: fat clay or elastic silt went under a structure from there without a word.
+                        self.error(f"task '{tn}': zone '{zn}' carries a structure, and stockpile '{src}' holds "
+                                   f"{m.label}, which is not fill under a structure", pos[tn])
                     elif m.kind == "topsoil":
                         self.warn(f"task '{tn}': topsoil as fill settles; spread it as a top layer instead", pos[tn])
             for dest in t.get("spoil") or []:
@@ -1018,6 +1030,11 @@ class Checker:
                     self.warn(f"task '{tn}': spoil into the topsoil pile '{dest}' mixes subsoil into it", pos[tn])
             if t.get("op") == "place" and not any(ly["material"] for ly in z.get("layers", [])):
                 self.error(f"task '{tn}': place sets the layers of a zone, and zone '{zn}' has none", pos[tn])
+            elif t.get("op") == "place" and not t.get("implied"):
+                # A task that places a layer is made for each `layer` of the zone, with its material and thickness
+                # (see stages.py). One written by hand has neither, and ended the run with KeyError('material').
+                self.error(f"task '{tn}': the layers of zone '{zn}' are placed by tasks the site adds for them "
+                           "(layer_<zone>_<n>); a place task cannot be written by hand", pos[tn])
         # -- pipes: their stone, and a machine for every step --------------------------------------------------
         for pn, p in md.pipes.items():
             want: set[str] = {"trench", "place"}        # capabilities the five steps need; pouring added if poured
@@ -1078,6 +1095,13 @@ class Checker:
             by = t.get("by") or {}
             if by.get("class") and not any(m.get("class") == by["class"] for m in self.model.machines.values()):
                 self.error(f"task '{name}' needs a {by['class']} but none is declared", self.names[name].pos)
+            elif by.get("class") and (need := OP_CAP.get(t.get("op") or "")) and not any(
+                    m.get("class") == by["class"] and need in (m.get("caps") or [])
+                    for m in self.model.machines.values()):
+                # As for a machine named outright (`by`): legal, and probably not meant. The planner gives the task
+                # to any machine of the class, whatever it can do; `by class roller` on a cut got no word at all.
+                self.warn(f"task '{name}': no {by['class']} declared has the '{need}' capability for a "
+                          f"{t['op']} task (give one `caps [...]`, or name another class)", self.names[name].pos)
             if by.get("cap") and not any(by["cap"] in (m.get("caps") or []) for m in self.model.machines.values()):
                 self.error(f"task '{name}' needs capability '{by['cap']}' but no machine has it",
                            self.names[name].pos)
