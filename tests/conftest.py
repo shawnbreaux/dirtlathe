@@ -4,6 +4,7 @@ Run the tests with `python -m pytest tests/`. Tests that need a program that is 
 installed (Mosquitto, ArduPilot, ROS 2, Project Chrono, RTKLIB) skip themselves and
 say what they need.
 """
+import atexit
 import contextlib
 import functools
 import gc
@@ -13,6 +14,7 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -20,6 +22,11 @@ import pytest
 
 from dirtlathe.checker import check, has_errors
 from dirtlathe.parser import parse
+
+# Every command the tests run records its session (dirtlathe/session.py), as it would on a site, in a folder of this
+# run's own: never in the home folder of whoever runs them. Child processes inherit it.
+os.environ["DIRTLATHE_SESSIONS"] = tempfile.mkdtemp(prefix="dirtlathe-sessions-")
+atexit.register(shutil.rmtree, os.environ["DIRTLATHE_SESSIONS"], ignore_errors=True)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXAMPLES = os.path.join(ROOT, "examples")

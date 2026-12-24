@@ -195,3 +195,28 @@ before the autopilot is unplugged) makes a folder named for the date and time in
 and adds `versions.txt` (dirtlathe, Python, every package) and, with `--vehicle`, `autopilot.param`: every setting of
 the autopilot as it stood. It only asks and listens. Add the newest files of `APM/LOGS/` from the autopilot's SD card
 by hand. With them a stop that went wrong can be looked at afterwards; without the autopilot's log it cannot.
+
+## 7. Learn from it
+
+Every `dirtlathe` command keeps a record of itself, on the computer it ran on: what it was asked, what it said and when,
+and how it ended (`~/.dirtlathe/sessions`; [RUNTIME.md](RUNTIME.md), "Session records"). After each run, or at the end of
+the day:
+
+```
+dirtlathe learn runs --since 2 --label "run 3 RC kill" bridge.log stops.jsonl            # on the Pi
+dirtlathe learn runs --since 2 --label "run 3 RC kill" PI-FOLDER wire.jsonl drive.log    # on the laptop
+```
+
+(`PI-FOLDER` is the folder the first command made, copied to the laptop.) Each makes a folder with `share/report.md` in
+it: the stops that were too slow or not measured, crashes, errors, silences, lost fixes and why the machine stopped, each
+with its file and line, and whether earlier runs in `runs` had it. Then:
+
+1. Compare the report with the run sheet and the video. They show what the software cannot: whether the engine died.
+2. Give the files in `share/` to whoever helps, a person or an AI. **Look through them first**: coordinates, home folders
+   and passwords were taken out as far as they could be recognised. `raw/` has everything, and stays with you.
+3. For each finding worth a change: a test that fails, the change, the test passing, a pull request, and a person's yes.
+   A change to the controller, the bridge, the broker or a people sensor also needs the firmware tests, and its stop
+   times measured again.
+
+**dirtlathe does not change itself.** `learn` alters no program, no setting and no safety limit. The gaps it reports are
+those the recorder saw: a silent recorder looks the same as a silent machine.

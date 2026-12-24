@@ -61,3 +61,9 @@ GPS1_MB_TYPE,1
 GPS1_MB_OFS_X,0
 GPS1_MB_OFS_Y,0.8
 GPS1_MB_OFS_Z,0
+
+# -- the autopilot's own log, on its SD card ---------------------------------------------------------------------------
+# 1: from power-up, not only while armed. Every stop disarms the autopilot, and by default its log ends 15 s later: what
+# the machine did after that would be in no log. Not 2: that stops the log whenever a USB cable is in, and the machine's
+# computer is on USB. The logs are larger for it: look at the free space on the card.
+LOG_DISARMED,1

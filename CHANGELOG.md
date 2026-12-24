@@ -5,6 +5,20 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+**Every session leaves something to learn from.** None of it has been tried on a machine.
+- **Every command keeps a record of itself**: what it was asked, the version and the program, what it printed and
+  when, and how it ended (an error, a crash with its trace, a kill). One small file for each in
+  `~/.dirtlathe/sessions`, for the user alone; `DIRTLATHE_SESSIONS` names another folder, or `off`. Nothing is sent
+  anywhere. A thread of its own writes it: a full, slow or hung disk costs the record lines, never the program time,
+  and the end of a command 1 s at most. The newest 500 MB are kept.
+- **`dirtlathe learn DIR [files]`** gathers a run into one dated folder and reports what to look at: stops that were
+  too slow or not measured, crashes, errors, silences, lost RTK fixes, and why machines stopped, each with its file and
+  line and whether earlier runs had it. `share/` is a copy for an AI or another person, with coordinates, home folders
+  and passwords taken out as far as they can be recognised: look through it first. It changes no program, no setting
+  and no limit.
+- **The field kit's settings switch the autopilot's log on from power-up** (`LOG_DISARMED` 1). By default it ended 15 s
+  after a stop had disarmed the autopilot. Load the settings again, or set it by hand.
+
 ## [0.0.20] - 2026-12-24
 
 **The version for the first field test.** Nothing here has run on a machine. Set the broker up again with this

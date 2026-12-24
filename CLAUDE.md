@@ -34,6 +34,7 @@ dirtlathe/                  # Core package (~16k loc)
   monitor.py / ui.py        # Live map UI + one-page web console
   broker.py                 # Secured Mosquitto setup
   fieldkit/ / fieldlog.py   # First-drive files; timestamps, message recorder, the day's log folder
+  session.py / learn.py     # Each command's own record; the report on a run (it changes nothing by itself)
   conform.py                # Machine conformance checks
   sensors.py / tags.py      # People detection (Frigate, phone, Wi-Fi)
   schedule.py               # MS Project XML, P6 XER, CSV, iCal, PDF
@@ -47,7 +48,7 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   guard.py / probe.py       # Safety guard, lidar probe
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,093 tests (conftest, 40 test_*.py)
+tests/                      # 1,131 tests (conftest, 41 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -62,7 +63,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,093 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,131 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns

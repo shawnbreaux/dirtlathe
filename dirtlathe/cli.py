@@ -153,6 +153,14 @@ def main(argv=None) -> None:
             p.add_argument("--quiet", action="store_true", help="no event log")
     add_field_commands(sub)
     a = ap.parse_args(argv)
+    from .session import recording
+    with recording(a.cmd, sys.argv[1:] if argv is None else argv, getattr(a, "file", None)):
+        _command(a)
+
+
+def _command(a) -> None:
+    """Load the program, if the sub-command takes one, and run it."""
+    from .session import note
     if a.cmd in STANDALONE:                      # commands that do not start from a program
         if a.cmd in LONG_RUNNING:
             _stop_cleanly_on_sigterm()
@@ -197,6 +205,7 @@ def main(argv=None) -> None:
                   events=Events.none() if a.no_events else None,
                   log=(lambda *_: None) if a.quiet or a.json else print)
         rep = sim.run(wire_path=a.wire)
+        note("report", rep)
         if a.plot:
             sim.plot(a.plot, f"{model.site['name']} ({rep['mode']})")
         if a.json:
@@ -556,6 +565,18 @@ def add_field_commands(sub) -> None:
     p.add_argument("files", nargs="*", help="bridge.log, drive.log, stops.jsonl, marks.jsonl, the program ...")
     p.add_argument("--vehicle", metavar="URL", help="also read every parameter of the autopilot on this port (one "
                    "the bridge does not use, or with the bridge stopped): it only asks and listens")
+    p = sub.add_parser("learn", help="gather a run into one dated folder: the records dirtlathe keeps of its own "
+                                     "sessions, and the logs, messages, stops and videos given; and report what in "
+                                     "them is worth improving. It changes no program, setting or limit, and sends "
+                                     "nothing anywhere")
+    p.add_argument("folder", help="where the run's folder is made; earlier runs in it are compared with")
+    p.add_argument("files", nargs="*", help="wire.jsonl, stops.jsonl, bridge.log, a video, or a whole folder, such as "
+                   "the one `learn` made on the machine's computer")
+    p.add_argument("--label", default="", metavar="TEXT", help="what this run was (\"run 3 RC kill\")")
+    p.add_argument("--since", type=float, default=24.0, metavar="H", help="take the sessions of this computer that "
+                   "were still going in the last H hours (default 24; 0: none of them)")
+    p.add_argument("--vehicle", metavar="URL", help="also read every parameter of the autopilot on this port, as for "
+                   "`dirtlathe fieldlog`")
     p = sub.add_parser("fieldkit", help="write the files a first field test starts from into a folder: the program "
                                         "for a first drive, the autopilot's settings and the engine kill watchdog "
                                         "script (docs/FIELD_SETUP.md says what to do with them)")
@@ -1078,6 +1099,8 @@ def cmd_run(model, a) -> None:
                        wait_for_clock=not a.real_time, status_dir=a.status_dir, program=a.file,
                        expect_sensors=tuple(a.expect_sensor or ()))
     r.pop("log", None)
+    from .session import note
+    note("report", r)
     if a.json:
         print(json.dumps(r, indent=2))
 
@@ -1290,6 +1313,12 @@ def cmd_fieldlog(a) -> None:
     bundle(a.folder, a.files, a.vehicle)
 
 
+def cmd_learn(a) -> None:
+    """`dirtlathe learn`: gather what a run left behind and report what in it is worth improving."""
+    from .learn import learn
+    learn(a.folder, a.files, a.label, a.since, a.vehicle)
+
+
 def cmd_fieldkit(a) -> None:
     """`dirtlathe fieldkit`: write the first field test's files into a folder."""
     from . import fieldkit
@@ -1307,6 +1336,8 @@ def cmd_stoptime(a) -> None:
     if a.standing is not None and not 5 <= a.standing <= 1800:
         raise ValueError("--standing is 5 to 1800 seconds")
     r = run_stoptime(a.vehicle, a.name, a.do, a.standing, a.record, a.limit, a.watch, a.kill_relay)
+    from .session import note
+    note("stop", r)
     if a.standing is not None:
         _show(r, False)
         print("the bridge would take this for standing still" if r["ok"] else
@@ -1594,7 +1625,7 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
 # Sub-commands that take something other than a program.
 STANDALONE = {"plan": cmd_plan, "inspect": cmd_inspect, "level": cmd_level, "swale": cmd_swale,
               "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime, "fieldkit": cmd_fieldkit,
-              "fieldlog": cmd_fieldlog}
+              "fieldlog": cmd_fieldlog, "learn": cmd_learn}
 
 
 def print_report(r: dict) -> None:
