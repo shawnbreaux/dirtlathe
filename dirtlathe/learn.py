@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -115,7 +116,10 @@ def _rows(path: str, found: Findings) -> Iterator[tuple[str, dict]]:
 
 def _clock(at: float) -> str:
     """The time of day, on this computer's clock, as the programs' logs have it."""
-    return time.strftime("%H:%M:%S", time.localtime(at)) + f".{int(at % 1 * 1000):03d}"
+    try:
+        return time.strftime("%H:%M:%S", time.localtime(at)) + f".{int(at % 1 * 1000):03d}"
+    except (ValueError, OverflowError, OSError):    # a damaged file can hold a number that is no time
+        return "an unreadable time"
 
 
 # -- reading each kind of file ---------------------------------------------------------------------------------
@@ -151,7 +155,7 @@ def read_session(path: str, found: Findings, stops: dict) -> dict:
 def _stop(r: dict, where: str, stops: dict) -> None:
     """One result of `stoptime`. The same one is in the session's record and in the `--record` file: kept once."""
     if "stop" in r:
-        stops.setdefault((r.get("when"), r["stop"]), (where, r))
+        stops.setdefault((str(r.get("when")), str(r["stop"])), (where, r))
 
 
 def judge_stops(stops: dict, found: Findings) -> None:
@@ -171,7 +175,7 @@ def read_wire(path: str, found: Findings) -> dict:
     pressed = False
     for where, r in _rows(path, found):
         at, topic, p = r.get("at"), str(r.get("topic", "")).split("/"), r.get("payload")
-        if not isinstance(at, (int, float)) or not isinstance(p, dict):
+        if not isinstance(at, (int, float)) or not math.isfinite(at) or not isinstance(p, dict):
             found.add("unreadable", "message", "a message that is not one of dirtlathe Wire", where)
             continue
         n, first, last = n + 1, first if n else at, at
@@ -189,7 +193,9 @@ def read_wire(path: str, found: Findings) -> dict:
             pressed = p.get("pressed") is True
         elif topic[-1] == "state" and len(topic) >= 2:
             name, gnss = topic[-2], p.get("gnss")
-            codes = sorted({str(e.get("code")) for e in p.get("errors") or [] if isinstance(e, dict)})
+            errors = p.get("errors")
+            codes = sorted({str(e.get("code")) for e in errors if isinstance(e, dict)}
+                           if isinstance(errors, list) else ())
             now = {"at": at, "stopped": codes if p.get("safetyState") == "stopped" else None,
                    "fix": gnss.get("fix") if isinstance(gnss, dict) else None}
             was = seen.get(name)
@@ -316,6 +322,11 @@ def _cell(value: Any) -> str:
     return "" if value is None else str(value).replace("|", "/").replace("\n", " ")
 
 
+def _began(s: dict) -> float:
+    """When a session began, to sort by; a damaged record that says no time comes first."""
+    return s["at"] if isinstance(s["at"], (int, float)) else 0.0
+
+
 def _table(head: str, rows: Iterable[Iterable[Any]]) -> list[str]:
     """A Markdown table; `head` is its headings, with bars between."""
     return [f"| {head} |", "|" + " --- |" * (head.count("|") + 1),
@@ -345,7 +356,7 @@ def report(label: str, sessions: list[dict], stops: dict, wires: list[dict], row
     out += ["## Sessions", ""]
     out += _table("Command | Version | Began | Seconds | Ended", (
         (s["cmd"], s["version"], _clock(s["at"]) if isinstance(s["at"], (int, float)) else "", s["seconds"], s["ended"])
-        for s in sorted(sessions, key=lambda s: s["at"] or 0))) if sessions else ["None.", ""]
+        for s in sorted(sessions, key=_began))) if sessions else ["None.", ""]
     if len({s["version"] for s in sessions} - {"?"}) > 1:
         out += ["**The sessions are of different versions of dirtlathe.**", ""]
     out += ["## Messages", ""]

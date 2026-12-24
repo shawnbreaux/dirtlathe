@@ -263,3 +263,27 @@ def test_learning_changes_nothing_but_its_own_folder(kept, tmp_path):
     learn(str(tmp_path / "runs"), [DRIVE])
     assert {p: p.read_bytes() for p in kept.iterdir()} == before and open(DRIVE, "rb").read() == program  # noqa: SIM115
     assert sorted(os.listdir(tmp_path)) == ["runs", "sessions"]
+
+
+def test_a_damaged_record_is_no_reason_to_give_up(kept, tmp_path):
+    """Files from a machine that lost its power can hold anything. The report is still made, of what can be read."""
+    kept.mkdir()
+    (kept / "20261224T100000Z_run_1.session.jsonl").write_text('{"session":"start","cmd":"run","at":"noon"}\n')
+    (kept / "20261224T100001Z_run_2.session.jsonl").write_text(
+        '{"session":"start","cmd":"run","at":1e300}\n{"note":"stop","data":{"stop":["x"],"when":{},"ok":false}}\n')
+    odd = [state(100.0), state(1e300), {**state(1e301), "payload": {"errors": 5, "gnss": 3, "safetyState": "stopped"}},
+           beat(float("nan")), {**beat(1.0), "topic": 7}]
+    (tmp_path / "wire.jsonl").write_text("".join(json.dumps(r) + "\n" for r in odd))
+    day = learn(str(tmp_path / "runs"), [str(tmp_path / "wire.jsonl")])
+    assert "machine-stopped: loader: no reason" in {r["key"] for r in findings(day)}
+
+
+def test_a_folder_named_like_a_record_is_left_as_it_is(tmp_path, monkeypatch):
+    """Only the end of the path is changed when a long record is halved."""
+    where = tmp_path / "a.session.jsonl"
+    monkeypatch.setenv("DIRTLATHE_SESSIONS", str(where))
+    monkeypatch.setattr(session, "MAX_FILE", 2_000)
+    with session.recording("run", ["run"]):
+        for i in range(200):
+            print(f"line {i}")
+    assert sorted(".old." in p.name for p in where.iterdir()) == [False, True]

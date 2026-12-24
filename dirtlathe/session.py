@@ -167,7 +167,7 @@ class Session:
         text = json.dumps(row, separators=(",", ":"), default=str) + "\n"
         if self._size and self._size + len(text) > MAX_FILE:
             self._file.close()
-            os.replace(self.path, self.path.replace(".session.jsonl", ".old.session.jsonl"))
+            os.replace(self.path, self.path.removesuffix(".session.jsonl") + ".old.session.jsonl")
             self._open()
         self._file.write(text)
         self._size += len(text)
