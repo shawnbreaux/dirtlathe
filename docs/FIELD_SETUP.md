@@ -48,8 +48,8 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
    the heading. On a Pixhawk 6C load [`loader_pixhawk6c.param`](../examples/field/loader_pixhawk6c.param) alone:
    it holds all of it, the UM982's settings included, with the relay on output 9 (the first FMU output).
 3. Copy `kill_watchdog.lua` to `APM/scripts/` on the SD card, and restart.
-4. The engine's relay has to come up off: `RELAY1_DEFAULT` 0 and `RELAY1_INVERTED` 0 (`loader.param` sets the
-   first). The bridge reads both and does not start otherwise.
+4. The engine's relay has to come up off: `RELAY1_DEFAULT` 0 and `RELAY1_INVERTED` 0 (every settings file
+   of the kit sets both). The bridge reads both and does not start otherwise.
 
 **The UM982 settings have not been tried on a receiver.** They are read from ArduPilot's documentation and its
 Unicore driver: the receiver's port to the autopilot at 230400 baud (`SERIAL3_BAUD` 230), because the driver gives
@@ -70,15 +70,20 @@ pip install "dirtlathe[mavlink]"
 `dirtlathe --version` has to say the same on both, and both need the same copy of the program: a machine does not go
 by the heartbeat of a controller of another version or another program, and its bridge says so once. On the laptop,
 the broker, as [RUNTIME.md](RUNTIME.md) describes ("Securing the broker"):
-`dirtlathe broker first_drive.dirt --host site-server --address ADDRESS`. Copy `ca.crt` and `clients/loader.password`
-to the Pi. Both computers must take their time from the same place, to within a second; `preflight` compares them,
+`dirtlathe broker first_drive.dirt --host site-server --address ADDRESS`. Copy `broker/ca.crt` and
+`broker/clients/loader.password` to the Pi, and no other password. Both computers must take their time from the same place, to within a second; `preflight` compares them,
 once a controller is heard (`dirtlathe drive` waiting for its resume will do).
 The bridge refuses a broker on another computer that is not the secured one.
 
 Every window that talks to the broker needs the site's certificate and the password of the name it logs in under:
 
 ```
-export DIRTLATHE_BROKER_CA=ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=clients/supervisor.password   # or controller, loader
+# the laptop, where `dirtlathe broker` was run: record, resume, estop, delay
+export DIRTLATHE_BROKER_CA=broker/ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=broker/clients/supervisor.password
+# the laptop, in the window of `dirtlathe drive`
+export DIRTLATHE_BROKER_CA=broker/ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=broker/clients/controller.password
+# the Pi, in the folder the two files were copied to: preflight, mavlink
+export DIRTLATHE_BROKER_CA=ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=loader.password
 ```
 
 Only `supervisor` and `controller` may send an e-stop, a stop or a resume. Under a machine's own name the command
@@ -129,6 +134,13 @@ command. Measure a second mark inside the square and write down its site coordin
 
 ## 5. Each time, in this order
 
+**A machine set up from the kit drives, and is not tuned.** The settings files set what is wired to what. How hard
+the autopilot steers and how it holds its speed (`CRUISE_SPEED`, `CRUISE_THROTTLE`, the `ATC_STR_RAT_*` and
+`ATC_SPEED_*` gains, `WP_PIVOT_ANGLE` and `WP_PIVOT_RATE`) are ArduPilot's defaults, made for no machine in
+particular: expect a first line that weaves or stalls, and tune on open ground as
+[ArduPilot describes](https://ardupilot.org/rover/docs/rover-tuning-process.html), at 1 mph, kill in hand. The
+bridge stops a machine that leaves its path by 4 m, or goes faster than its `max_speed` allows.
+
 ```
 # on the laptop
 dirtlathe check first_drive.dirt
@@ -150,7 +162,8 @@ dirtlathe resume first_drive.dirt --broker mqtts://supervisor@site-server       
 dirtlathe stoptime --vehicle /dev/ttyACM1 --record stops.jsonl --name "RC kill"
 ```
 
-The first time, the bridge changes the autopilot's settings and asks for one more restart. The bridge and `drive`
+The first time, the bridge writes the settings it keeps for itself; if `OA_TYPE` was not 2 already (the kit's files
+set it), it asks for one more restart. The bridge and `drive`
 print the time of day before every line. **One bridge for one machine**: a second one started for the same machine
 ends at once. **A resume counts for 3 s**: give it when the site is clear, and if the machine does not set off, look
 at the bridge's output before giving another (one the broker had kept, one that says no time, and one older than 3 s
@@ -172,7 +185,8 @@ after 20 s the bridge stops it (`vehicleNotMoving`): that is expected, and is it
 dirtlathe fieldlog days bridge.log drive.log wire.jsonl stops.jsonl marks.jsonl first_drive.dirt --vehicle /dev/ttyACM1
 ```
 
-makes a folder named for the date and time inside `days`, copies those files into it (it says which were not there),
+(on the Pi, where the autopilot's port is: copy `drive.log` and `wire.jsonl` over from the laptop first, and run it
+before the autopilot is unplugged) makes a folder named for the date and time inside `days`, copies those files into it (it says which were not there),
 and adds `versions.txt` (dirtlathe, Python, every package) and, with `--vehicle`, `autopilot.param`: every setting of
 the autopilot as it stood. It only asks and listens. Add the newest files of `APM/LOGS/` from the autopilot's SD card
 by hand. With them a stop that went wrong can be looked at afterwards; without the autopilot's log it cannot.

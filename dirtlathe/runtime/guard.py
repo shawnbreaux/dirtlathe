@@ -48,6 +48,14 @@ STOP_PROOF_S = 1.5            # told to stop, a machine still moving after this 
 # creeping on a lever that had not come back to neutral was judged neither, for ever.
 STILL_M_S = 0.10
 CREEP_M = 0.5                 # a held machine that has drifted this far is not being held
+# A machine on tracks with one lever stuck does not drive off: it turns on the spot, about the track that stands. An
+# antenna over that track then moves slower than `STILL_M_S` and never leaves a circle smaller than `CREEP_M`, so by
+# its position alone such a machine stood, for ever, with its engine running. So the heading is looked at too: told to
+# stand, a machine that turns the same way through each third of `TURN_S`, at `TURN_RAD_S` or more over the whole of
+# it, and still does so `TURN_AGAIN_S` later, has not stopped. Asked twice, because an autopilot's heading can step
+# once (it is set anew when a receiver's heading arrives), and a step is over before the second look. A turn slower
+# than 5 degrees a second is not found out by this.
+TURN_RAD_S, TURN_S, TURN_AGAIN_S = math.radians(5.0), 1.2, 0.6
 # The speed above is measured over 0.6 s, so for that long it still shows the braking of a machine that has already come
 # to rest. Before the engine is cut the machine must also have moved in the last 0.2 s. Half of `STILL_M_S` is asked
 # there: one late position report (they come every 0.1 s) must not hide a machine that never stopped.
@@ -146,6 +154,9 @@ class Guard:
         self.heard: deque[float] = deque(maxlen=round(SELDOM_HZ * SELDOM_S))     # when the latest reports came
         self.leapt = -math.inf               # when its position last leapt while it was to stand still
         self.going = False
+        self.turn: deque[tuple[float, float]] = deque(maxlen=256)   # when, heading (unwrapped) since it was to stand
+        self.turn_since: float | None = None                         # since when it has been told to stand
+        self.turn_seen: float | None = None                          # since when it has been seen to turn
         self.fast_since: float | None = None # since when it has been driving too fast
         self.moved: tuple[float, float, float] | None = None      # where it was when it was last seen to progress
         self.stop_at: float | None = None    # when it was told to stop, until it is seen to stand still
@@ -270,6 +281,8 @@ class Guard:
         moving = self._motion(now, at, fresh, x, y, go, powered, trusted, known, leap) if self.strict else None
         if moving == NOT_STOPPING:
             return moving
+        if self.strict and self._turns(now, at, fresh, pose, go, powered, known):
+            return NOT_STOPPING
         if self.strict and self._seldom(now, at, fresh):
             return "vehiclePositionSeldom"
         if jumped:
@@ -279,6 +292,44 @@ class Guard:
         if any(_within(z, [(x, y)])[0] for z in self.out):
             return "vehicleInExclusionZone"
         return moving
+
+    def _turns(self, now: float, at: float, fresh: bool, pose: tuple, go: bool, powered: bool, known: bool) -> bool:
+        """Whether a machine that was told to stand turns on the spot (see `TURN_RAD_S`). Its heading is followed
+        from the moment it is to stand; it has `STOP_PROOF_S` to come to rest, as it has for its position."""
+        h = float(pose[2]) if len(pose) > 2 and pose[2] is not None else math.nan
+        if go or not powered or not known or not math.isfinite(h):
+            self.turn.clear()
+            self.turn_since = self.turn_seen = None
+            return False
+        if self.turn_since is None:
+            self.turn_since = now
+        if fresh:
+            # Unwrapped: 359 degrees and then 1 is a turn of 2, not of 358 the other way.
+            was = self.turn[-1][1] if self.turn else h
+            self.turn.append((at, was + (h - was + math.pi) % (2 * math.pi) - math.pi))
+            while self.turn and at - self.turn[0][0] > TURN_S:
+                self.turn.popleft()
+        if now - self.turn_since <= STOP_PROOF_S or not self.turn or self.turn[-1][0] - self.turn[0][0] < TURN_S * 0.75:
+            self.turn_seen = None
+            return False
+        # The mean heading in each third of the time looked at: one report off by a degree makes no turn.
+        newest = self.turn[-1][0]
+        thirds: tuple[list[float], list[float], list[float]] = ([], [], [])
+        for t, a in self.turn:
+            thirds[min(int((TURN_S - (newest - t)) / (TURN_S / 3)), 2)].append(a)
+        if not all(thirds):
+            self.turn_seen = None
+            return False
+        a0, a1, a2 = (sum(v) / len(v) for v in thirds)
+        step = TURN_RAD_S * TURN_S / 3
+        turning = (a1 - a0) * (a2 - a1) > 0 and min(abs(a1 - a0), abs(a2 - a1)) >= step / 2 \
+            and abs(a2 - a0) >= 2 * step
+        if not turning:
+            self.turn_seen = None
+            return False
+        if self.turn_seen is None:
+            self.turn_seen = now
+        return now - self.turn_seen >= TURN_AGAIN_S
 
     def _seldom(self, now: float, at: float, fresh: bool) -> bool:
         """Whether positions come too seldom to judge the machine by: fewer than `SELDOM_HZ` a second, over the last

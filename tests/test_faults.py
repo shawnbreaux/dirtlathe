@@ -535,6 +535,19 @@ def test_after_an_e_stop_the_bridge_falls_silent_so_the_watchdog_cuts_the_engine
         _done(rover, v)
 
 
+def test_without_its_watchdog_the_engine_does_not_run(rig, capfd):
+    """The script on the autopilot that cuts the engine when the bridge dies falls silent while the machine drives
+    (ArduPilot takes away a script that runs out of memory, and that one drops nothing). The machine was held and its
+    engine ran on, with nothing left to stop it had the bridge crashed next. It gets the hardest stop."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    r.rover.dog = None
+    assert until(lambda: r.rover.relays.get(0) is False and r.rover.mode == 4 and not r.rover.armed, timeout=8)
+    assert "WATCHDOG IS NOT HEARD" in capfd.readouterr().err
+    r.stopped("killWatchdogLost")
+
+
 def test_another_vehicle_on_the_link_is_ignored():
     """Positions and fixes from another MAVLink system on the same radio are not this vehicle's."""
     rover, v = _vehicle()

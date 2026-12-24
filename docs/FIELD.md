@@ -124,8 +124,9 @@ the relay when the bridge falls silent:
    in the repository, `dirtlathe/kill_watchdog.lua`) to `APM/scripts/` on the autopilot's SD card.
 2. Set `SCR_ENABLE` to 1 and restart the autopilot.
 
-Restart it once more after the bridge has been started for the first time: the bridge switches on route planning round
-the fences (`OA_TYPE`), and ArduPilot will not arm until it has restarted with that. The bridge says so.
+Route planning round the fences (`OA_TYPE` 2) counts only from a restart of the autopilot, and ArduPilot will not arm
+before. The kit's settings files set it; where it was not set, the bridge sets it when it first starts and says
+`RESTART THE AUTOPILOT`.
 
 The bridge checks for it: with `--kill-relay` it refuses to start unless the script is running, and it tells the
 script which relay to watch (the script's `DLK_RELAY` parameter). The script drops the relay once the bridge has

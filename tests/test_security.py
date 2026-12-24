@@ -247,6 +247,13 @@ def test_a_stop_the_broker_drops_is_not_said_to_be_given(secure_broker, monkeypa
         assert "pressed" in capsys.readouterr().out
         assert [m["pressed"] for m in got(ears, wire.topic("pad_north", None, "estop"))] == [True]
         main(["estop", program, "--release", "--broker", f"mqtts://supervisor@localhost:{port}"])
+        # The e-stop radio logs in as `sensors`, which may press it: it has to hear it come back, or its own press
+        # would be called undelivered.
+        monkeypatch.setenv("DIRTLATHE_BROKER_PASSWORD_FILE", os.path.join(out, "clients", "sensors.password"))
+        main(["estop", program, "--broker", f"mqtts://sensors@localhost:{port}"])
+        assert "pressed" in capsys.readouterr().out
+        monkeypatch.setenv("DIRTLATHE_BROKER_PASSWORD_FILE", os.path.join(out, "clients", "supervisor.password"))
+        main(["estop", program, "--release", "--broker", f"mqtts://supervisor@localhost:{port}"])
         main(["resume", program, "--broker", f"mqtts://supervisor@localhost:{port}"])
         assert "resumed" in capsys.readouterr().out
     finally:

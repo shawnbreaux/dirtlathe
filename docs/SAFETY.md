@@ -46,7 +46,7 @@ review)*, each with a test that fails on the code as it was.
 | Vehicle not heard from while it drives or is stopping | Bridge, 3 s after its last heartbeat → e-stop and relay off (the vehicle may still hear) | Bridge, autopilot's receiving side |
 | Fewer than 3 positions a second from the vehicle | Bridge → HOLD within 3 s (`vehiclePositionSeldom`). The checks need them; ten a second are asked for | Bridge, autopilot |
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
-| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. The engine keeps running: the bridge is there to stop it. (A script that fails cuts the engine itself, before it falls silent.) At the start the relay stays off until the script is heard | Bridge, autopilot |
+| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. With the script silent the bridge also gives the e-stop and the relay goes off (`THE ENGINE'S WATCHDOG IS NOT HEARD`): the script was all that would stop the engine if the bridge crashed next. (A script that fails in its own protected calls cuts the engine itself, before it falls silent; one that ArduPilot takes away, out of memory for one, cuts nothing.) At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Told to stop (or stopped by losing its position), not yet seen to stand, and no position for 2 s | Bridge → e-stop and relay off (`NO POSITION`). One that stood when the position went keeps its engine | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
@@ -102,6 +102,9 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | An e-stop the broker never got | Printed `pressed` | Fails: `WAS NOT DELIVERED` |
 | An e-stop, a stop or a resume sent under a name that may not send it (a machine's own, the only password the machine's computer has) *(readiness review, 24 Dec)* | The secured broker confirmed it and dropped it: **`dirtlathe estop` printed `pressed`, ended with 0, and nobody was sent it** (tried on Mosquitto 2.1) | The command listens for its own message and counts it given only when it comes back from the broker; otherwise `WAS NOT DELIVERED` (`cli._heard`) |
 | Every relay-off command of an e-stop is lost or refused *(readiness review, 24 Dec)* | Sent again every half second, with the bridge's heartbeat going on meanwhile: the watchdog had nothing to act on, and **the relay stayed on** for as long as that lasted | With an engine relay the bridge's heartbeat ends with the e-stop, so the autopilot's watchdog cuts the engine within 0.8 s whatever is lost. Tried on the stand-in vehicle, not on a machine |
+| One lever stuck after a stop, the receiver's antenna over the track that stands *(final review, 24 Dec)* | The machine turns on the spot about that track. Its position moves slower than 0.10 m/s and never leaves half a metre: **it counted as standing, for ever, engine running** | The heading is looked at too: told to stand, a machine that still turns at 5 degrees a second or more, the same way, 1.5 s after the stop, and still does 0.6 s later, gets the e-stop (`guard._turns`). Simulated at 3.4 to 10 reports a second: found out 1.5 to 3.5 s after the stop. A heading that steps once, or is a degree off with every report, cuts nothing |
+| The watchdog script is taken away by ArduPilot while the machine works *(final review, 24 Dec)* | Held after 3 s, **engine running, and nothing left to cut it** if the bridge then crashed | E-stop and relay off, as above |
+| The e-stop radio's own name (`sensors`) presses the e-stop *(final review, 24 Dec)* | It may send it and could not hear it back, so the new check would have called its own press undelivered | It may read the e-stop too: **set the broker up again** (`dirtlathe broker`) |
 | `dirtlathe stoptime` started by itself *(readiness review, 24 Dec)* | Spoke MAVLink 1: no relay time in its table, and a port set to MAVLink 2 not heard (the tests loaded the bridge first, which asks for 2) | Asks for MAVLink 2 itself |
 | A garbled stop or e-stop message | Ignored | Is a stop |
 | An e-stop message that is no JSON object at all (`garbage`, nothing, `true`) *(outside audit)* | **Dropped before the machine saw it**, whatever the row above said | Is an e-stop, on the machines, in the controller and on the dashboard (`bus.Bus._on_message`). So **clearing the kept e-stop with an empty message presses it**: release it with `dirtlathe estop --release` |
@@ -134,7 +137,7 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 
 | A resume the broker had kept, one that says no time, or one given up to 10 s ago *(readiness review, 23 Dec)* | **Set the machine going.** A retained resume would do so at every start of the bridge; 10 s is long enough for somebody to have walked in | Refused on a real machine, with the reason printed: kept, untimed, or older than 3 s (`machine.RESUME_MAX_AGE_S`). The clocks have to agree to a second |
 | An order that says no time, or one the broker had kept *(readiness review, 23 Dec)* | Its age could not be asked, so it was **not asked** | Refused (`orderInvalid`); a kept one is not taken by a real machine's bridge |
-| Two bridges are started for one machine *(readiness review, 23 Dec)* | Both ran. Each sent the autopilot the heartbeat its watchdog waits for, so **one that crashed left the engine running on the other's**, and each undid the other's commands | The second hears the first report the machine's state within a second of starting, and ends there, the vehicle held |
+| Two bridges are started for one machine *(readiness review, 23 Dec)* | Both ran. Each sent the autopilot the heartbeat its watchdog waits for, so **one that crashed left the engine running on the other's**, and each undid the other's commands | The second hears the first report the machine's state within a second of starting, and ends there without touching the vehicle |
 | The engine's relay is set to come up on when the autopilot starts (`RELAY1_DEFAULT` 1), or inverted *(readiness review, 23 Dec)* | `preflight` said so; **the bridge started** | The bridge reads both and does not start |
 | A lever is jammed, the machine is told to stop, and its position is gone while the autopilot is still heard *(readiness review, 23 Dec; "Still open" 15)* | Held, **engine running**, for as long as the position stayed away | Engine cut 2 s after the position went (`bridge.BLIND_S`). The cost: a receiver that dies while the machine drives cuts the engine too |
 | The bridge is ended (Ctrl-C, SIGTERM) and its relay-off command is lost on the way *(readiness review, 23 Dec)* | It went on sending its heartbeat while it waited up to 2 s for the answer, so **the watchdog had no silence to act on** | No heartbeat from the moment it lets go, and the command five times a second: the watchdog cuts at 0.8 s whatever becomes of it |
@@ -172,7 +175,7 @@ The table is one run. Over the 26 CI runs looked at on 23 December the rover was
 the bridge was killed (1.79 s at most), 1.67 s when a whole site's bridge was (1.89 s at most), 1.66 s after the
 controller and 1.62 s after the broker: 0.6 to 0.9 s until the autopilot holds, then about 0.9 s of braking.
 
-Measured again for 0.0.19, on the code that was released (one run, 23 December): at rest 1.75 s and 1.68 m after the
+Measured for 0.0.19, on the code that was released (one run, 23 December): at rest 1.75 s and 1.68 m after the
 bridge was killed, 1.64 s and 1.55 m after the controller went silent, 1.21 s and 1.13 m after GPS was lost, 1.31 s and
 1.15 m after a jump of 11 m, 1.14 s and 0.78 m for a person near, and 4.75 s and 5.59 m for a people sensor that froze.
 The relay was off 1.55 s after a stop with the levers stuck. Each is within 0.3 s of the table.
@@ -213,7 +216,7 @@ dropped.
    actuator cannot be seen.
 6. **Actuators report nothing to dirtlathe.** A wrong position is noticed only by what the machine then does.
 7. **The watchdog script is heard, not proved.** It says twice a second that it runs, which copy it is and which relay
-   it watches, and the bridge stops the machine 3 s after the last time (`killWatchdogLost`). That it would cut the
+   it watches, and the bridge gives the e-stop 3 s after the last time (`killWatchdogLost`). That it would cut the
    engine is shown only by the checklist's `kill -9`.
 8. **The fence has a margin** for turning: 10 m unless `--fence-margin` says less.
 9. **`slow` rules** change the next order, not the one being driven.
@@ -286,3 +289,10 @@ dropped.
     the bridge does not watch for its loss. A second antenna that drops out while the first keeps its RTK fix leaves
     the autopilot to carry the heading on its gyros: the path error limit and the fence are what act then. Antenna
     offsets entered the wrong way round give a heading 180 degrees out, which only the checklist's line finds.
+
+27. **A turn on the spot slower than 5 degrees a second is not found out**, and none is where the autopilot has no
+    heading to report. The heading is the autopilot's: with a receiver that gives one it is measured, otherwise it
+    is carried on the gyros. The stop button and the RC kill are the stop for a machine that turns and should not.
+28. **A stop command that the broker took and then could not pass on is called undelivered**, and so is one whose
+    echo is lost when the broker dies in that moment: `WAS NOT DELIVERED` then means "not known to be", and the
+    stop on the machine is the answer either way.

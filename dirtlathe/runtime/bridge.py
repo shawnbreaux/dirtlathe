@@ -203,6 +203,16 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,
                       flush=True)
                 adapter.estop()
+            if fault == "killWatchdogLost" and not escalated:
+                # The script on the autopilot that cuts the engine when this bridge dies has not been heard for
+                # seconds. One that fails in its own protected calls drops the relay itself; one that ArduPilot has
+                # taken away (out of memory, an error outside those calls) drops nothing, and the engine then ran
+                # on, held, with nothing left to stop it if this bridge crashed next. Without its watchdog the
+                # engine does not run: the hardest stop.
+                escalated = True
+                print(f"dirtlathe: {name}: THE ENGINE'S WATCHDOG IS NOT HEARD: emergency stop", file=sys.stderr,
+                      flush=True)
+                adapter.estop()
             if fault == "vehicleLinkLost" and guard.strict and not guard.standing and not escalated:
                 # Nothing has been heard from the vehicle for seconds, and when it was last seen it was driving, or
                 # had been told to stop and was not yet standing. Whether it has stopped cannot be known, and this

@@ -2,7 +2,7 @@
 
 **What it is:** An open language (CC BY 4.0) + reference implementation (Apache 2.0) for programmable, closed-loop earthmoving. A `.dirt` program states the finished ground, machines, sensors, and safety rules; a runtime turns it into passes and checks real ground from overhead until the site is in tolerance. Think G-code for a CNC machine — but soil moves.
 
-**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.19 · **Branch:** `main`; work goes on a branch off it and in through a pull request
+**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.20 · **Branch:** `main`; work goes on a branch off it and in through a pull request
 
 ## Tech stack
 
@@ -47,7 +47,7 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   guard.py / probe.py       # Safety guard, lidar probe
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,064 tests (conftest, 40 test_*.py)
+tests/                      # 1,093 tests (conftest, 40 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -62,7 +62,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,064 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,093 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns
@@ -97,10 +97,10 @@ dirtlathe ui                              # one-page console on :8090
 - **Simulator (`sim.py`):** Grid-based height model (design/actual/residual per cell). Closed-loop: surveys every N min, replans passes. ~1400 lines, self-contained.
 - **Runtime (`runtime/`):** Controller loop over MQTT. World simulation, machine models, vehicle bridges (MAVLink, VDA 5050, OPERA/ROS2). Safety guard is central.
 - **Wire protocol:** JSON messages over MQTT. Schema in `schemas/wire/`. Every message validated against the schema in soak tests.
-- **Safety model:** E-stop rules, heartbeat checks, machine guards. Recent releases (v0.0.15→0.0.19) focused heavily on safety margins and fail-safes.
+- **Safety model:** E-stop rules, heartbeat checks, machine guards. Recent releases (v0.0.15→0.0.20) focused heavily on safety margins and fail-safes.
 
 ## Git notes
 
 - `main` is the current branch; `safety-followup` was merged into it (PR #4) and is no longer worked on.
 - No TODO/FIXME comments found in the codebase.
-- Versions v0.0.15-v0.0.19 focused on safety margins, heartbeat enforcement, and engine kill watchdogs. Pre-alpha: language/wire subject to change.
+- Versions v0.0.15-v0.0.20 focused on safety margins, heartbeat enforcement, and engine kill watchdogs. Pre-alpha: language/wire subject to change.
