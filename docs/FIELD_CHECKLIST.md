@@ -27,7 +27,8 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] Clocks of the site computer and the machine's computer are within **1 s** (a resume counts for 3 s by the
       machine's clock, and an order that says no time is refused)
 - [ ] `dirtlathe preflight site.dirt --machine dz1 --vehicle PORT --origin LAT,LON --kill-relay 0` says `NOT OK` to
-      nothing but the fix (indoors there is none), and every `look` has been looked at. It reads the autopilot's
+      nothing but the fix, the autopilot's position and the receiver's heading (indoors there are none), and every
+      `look` has been looked at. It reads the autopilot's
       settings and changes nothing; the wiring is B's to prove
 
 ## B. Wiring, engine off, with a meter
@@ -148,9 +149,11 @@ Longest time ______ s. Longest distance ______. **Keep people at least five time
 
 ## G. Afterwards
 
-- [ ] Engine off, button pressed, autopilot unplugged, bucket on the ground
-- [ ] Logs saved: the bridge's and controller's output, the `--record` files, the autopilot's SD card
+- [ ] Engine off, button pressed, bucket on the ground
+- [ ] Logs saved, **before the autopilot is unplugged** (`--vehicle` reads its settings): the bridge's and
+      controller's output, the `--record` files, the autopilot's SD card
       (`dirtlathe fieldlog DAYS bridge.log drive.log wire.jsonl stops.jsonl marks.jsonl first_drive.dirt --vehicle PORT`
       puts them in one dated folder, with the versions and the autopilot's settings; the SD card's logs are added by hand)
+- [ ] Autopilot unplugged
 
 Signed ____________________  ____________________
