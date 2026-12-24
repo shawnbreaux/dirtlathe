@@ -2,7 +2,7 @@
 
 **What it is:** An open language (CC BY 4.0) + reference implementation (Apache 2.0) for programmable, closed-loop earthmoving. A `.dirt` program states the finished ground, machines, sensors, and safety rules; a runtime turns it into passes and checks real ground from overhead until the site is in tolerance. Think G-code for a CNC machine — but soil moves.
 
-**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.18 (`main` is 0.0.19, not yet released) · **Branch:** `main`; work goes on a branch off it and in through a pull request
+**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.19 · **Branch:** `main`; work goes on a branch off it and in through a pull request
 
 ## Tech stack
 

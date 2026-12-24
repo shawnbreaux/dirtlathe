@@ -5,7 +5,7 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
-## [0.0.19] - not yet released
+## [0.0.19] - 2026-12-24
 
 **For a first field test.** Nothing here has run on a machine. Every computer of a site needs this version: a machine
 does not go by a controller of another.
