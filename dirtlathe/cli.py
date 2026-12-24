@@ -449,7 +449,7 @@ def add_field_commands(sub) -> None:
     p.add_argument("--expect-sensor", action="append", metavar="NAME",
                    help="a people sensor the site relies on (the --name of a `dirtlathe sense`; may be repeated): "
                         "until it has reported it counts as seeing a person everywhere, so one that never starts "
-                        "stops the site")
+                        "stops the site (requires a rule using proximity(...); warns at startup if none)")
     p.add_argument("--max-minutes", type=float, default=48 * 60)
     p.add_argument("--status-dir", metavar="DIR", help="keep the schedule files (MS Project XML, P6 XER, CSV, "
                    "calendar, PDF, JSON) current in DIR, for project managers' software")
