@@ -273,8 +273,10 @@ dropped.
     that reports nothing in that second (it is four reports a second; a broker or link that holds them up) is not
     heard, and both then run. On the secured broker a machine may hear its own state only from 0.0.19 on: **set the
     broker up again with this version** (`dirtlathe broker`), or the second bridge is not found.
-24. **The UM982 settings (`loader_um982.param`) and the notes on the receiver's correction timeout and on the
-    Raspberry Pi are read from documentation.** None has been tried on the hardware.
+24. **The UM982 settings (`loader_um982.param`), the Pixhawk 6C's (`loader_pixhawk6c.param`) and the notes on the
+    receiver's correction timeout and on the Raspberry Pi are read from documentation.** None has been tried on the
+    hardware. On the Pixhawk the relay's output number (9, for the first FMU output) is ArduPilot's usual order and
+    is not on the board's page: `preflight` reads the relay's settings, and only a meter says the pin switches.
 25. **The RC kill and the stop button stop the engine and tell the autopilot nothing.** It goes on pushing the levers
     for up to 20 s, until the bridge stops the machine for not moving. An engine started again in that time drives
     off at once. The checklist says what to do first: `dirtlathe estop`, or stop the bridge.

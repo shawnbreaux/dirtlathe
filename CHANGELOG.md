@@ -16,6 +16,9 @@ on a machine.**
 - **`dirtlathe stoptime` asks for MAVLink 2 itself.** Started by itself it spoke MAVLink 1: no relay time, and a
   port set to MAVLink 2 not heard.
 - **`preflight` holds the clocks to 1 s**, as the checklist does; it passed 2 s.
+- **`loader_pixhawk6c.param`**, in the field kit: the loader's settings for a Holybro Pixhawk 6C with a UM982. Matek
+  says its H743 boards were discontinued in June 2026 and that nearly all sold new since are counterfeit. Read from
+  ArduPilot's and Holybro's pages; not tried on a board.
 - The checklist and the setup guide: what the bridge prints at its start (it never printed `restartNeeded`), a line
   that checks the heading against a staked line, what to do after the RC kill before the engine is started again,
   which name may send an e-stop, the broker on a Mac, the port's speed for `stoptime`, and the install from PyPI.

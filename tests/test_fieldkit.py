@@ -14,12 +14,13 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 
 def test_the_field_kit_is_written_and_is_the_repositorys_own(tmp_path):
-    """`dirtlathe fieldkit DIR` writes the program, both settings files and the watchdog script. They are the files
+    """`dirtlathe fieldkit DIR` writes the program, the settings files and the watchdog script. They are the files
     of examples/field and dirtlathe/, byte for byte: installed with pip, a person had none of them. Files that are
     already there are not written over unasked."""
     main(["fieldkit", str(tmp_path / "kit")])
     got = sorted(os.listdir(tmp_path / "kit"))
-    assert got == ["first_drive.dirt", "kill_watchdog.lua", "loader.param", "loader_um982.param"]
+    assert got == ["first_drive.dirt", "kill_watchdog.lua", "loader.param", "loader_pixhawk6c.param",
+                   "loader_um982.param"]
     for name in fieldkit.FILES:
         with open(tmp_path / "kit" / name, "rb") as a, open(os.path.join(ROOT, "examples", "field", name), "rb") as b:
             assert a.read() == b.read(), name
@@ -46,6 +47,24 @@ def test_the_two_settings_files_differ_only_in_the_receiver():
     assert {k: v for k, v in two.items() if k in alike} == alike
     assert one["GPS1_TYPE"] == "24" and two["GPS1_TYPE"] == "25" and two["EK3_SRC1_YAW"] == "2"
     assert "EK3_SRC1_YAW" not in one and two["GPS1_MB_TYPE"] == "1" and two["SERIAL3_BAUD"] == "230"
+
+
+def test_the_pixhawk_file_differs_only_in_what_the_board_changes():
+    """The file for a Holybro Pixhawk 6C is the two-antenna one with the board's own settings: the relay on the first
+    FMU output (pin 50, output 9 set free for it), no safety switch to wait for, and the second USB port as MAVLink 2.
+    The levers, the watchdog, the failsafe, the receiver and the antenna offsets are set alike, and the relay still
+    comes up off and not inverted: the bridge does not start otherwise."""
+    def settings(name: str) -> dict[str, str]:
+        with open(os.path.join(ROOT, "examples", "field", name), encoding="utf-8") as f:
+            return dict(ln.strip().split(",") for ln in f if ln.strip() and not ln.startswith("#"))
+    matek, pix = settings("loader_um982.param"), settings("loader_pixhawk6c.param")
+    board = {"SERVO11_FUNCTION", "RELAY1_PIN"}
+    assert {k: v for k, v in pix.items() if k in matek and k not in board} == \
+        {k: v for k, v in matek.items() if k not in board}
+    assert {k: v for k, v in pix.items() if k not in matek or k in board} == {
+        "SERVO9_FUNCTION": "-1", "RELAY1_PIN": "50", "BRD_SAFETY_DEFLT": "0", "SERIAL7_PROTOCOL": "2"}
+    assert "SERVO11_FUNCTION" not in pix
+    assert pix["RELAY1_FUNCTION"] == "1" and pix["RELAY1_DEFAULT"] == "0" and pix["RELAY1_INVERTED"] == "0"
 
 
 def test_the_installation_for_a_machine_brings_the_serial_library():
