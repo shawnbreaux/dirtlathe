@@ -94,6 +94,9 @@ engine off, the machine stands, so only "relay off" counts here.
       engine cut
 - [ ] The whole of `dirtlathe preflight`, with `--broker`, and with `dirtlathe drive` already waiting at the site
       computer so that the clocks are compared: nothing `NOT OK`, and `clocks` says `ok`
+- [ ] The machine was brought to its place by hand: bridge stopped, key in MANUAL, actuators unpinned. Now the pins
+      are back in, the key is in **AUTO** and out of the switch, and nobody is on the machine: **before the bridge is
+      started**
 - [ ] The bridge printed the fences it uploaded (`uploaded N fence polygon(s)`) and `kill relay 0 on`, and the
       machine does not go before a person's resume: `drive` says `stopped (...)`, never `ok, driving`. (The bridge
       itself prints `stopped (...); it needs dirtlathe resume` whenever what stops it changes: `heartbeatLost`
@@ -103,8 +106,6 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
-- [ ] The machine was brought to its place by hand: bridge stopped, key in MANUAL, actuators unpinned. Now the pins
-      are back in, the key is in **AUTO** and out of the switch, and nobody is on the machine
 - [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` (on a port the bridge
       does not use, `/dev/ttyACM1` on the boards of the kit) says it would be taken for
       standing still. Longest run at 0.10 m/s or faster ______ s (under 1.0), spread ______ m (under 0.5)
@@ -165,7 +166,8 @@ agree. A row that says "by hand" was not measured (its position was lost).
       the engine;
       end the old `drive` (Ctrl-C) and start a new one; resume
 - [ ] An order to a point outside the fence is refused: `dirtlathe drive site.dirt --machine dz1 --to X,Y` with a
-      point beyond the work area and its `--fence-margin`, and then the resume. The machine does not move, the
+      point beyond the work area and its `--fence-margin`, but within 60 m of the machine (`drive` takes none
+      farther), and then the resume. The machine does not move, the
       bridge prints `order ... failed: orderOutsideWorkArea`, and `drive` says `stopped (orderFailed)` and `THE ORDER
       IS OVER`
 - [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on

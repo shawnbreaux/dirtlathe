@@ -91,6 +91,16 @@ def test_a_machine_that_turns_on_the_spot_after_a_stop_is_found_out(hz, rate):
     assert took is not None and STOP_PROOF_S + 1.0 < took < STOP_PROOF_S + 2.2, took
 
 
+@pytest.mark.parametrize("hz", [3.3, 3.2, 5.8, 8.3, 10.0, 5.0])
+@pytest.mark.parametrize("rate", [5.0, -5.0, 5.2])
+def test_a_turn_of_just_the_limit_is_found_out_at_every_rate_of_reports(hz, rate):
+    """Five degrees a second is the limit, and a turn of just that counts. The means of the reports' headings were
+    held against a fixed span of time; at 3.3 reports a second (and a few other rates) they lie closer together than
+    that, so such a turn stayed a hair under what was asked and was never found out."""
+    took = turned(rate, hz)
+    assert took is not None and took < STOP_PROOF_S + 2.5, took
+
+
 @pytest.mark.parametrize("hz", [10.0, 5.0, 3.4])
 def test_a_machine_that_stood_and_then_turns_is_found_out(hz):
     """It stops and stands for 3 s, and then a lever creeps: found out within 3 s of the turn's beginning."""

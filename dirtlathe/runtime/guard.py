@@ -323,16 +323,19 @@ class Guard:
         self.turn.append((at, was + (h - was + math.pi) % (2 * math.pi) - math.pi))
         while at - self.turn[0][0] > TURN_S:
             self.turn.popleft()
-        # The mean heading in each third of the time looked at: one report off by a degree makes no turn.
-        thirds: tuple[list[float], list[float], list[float]] = ([], [], [])
+        # The mean heading in each third of the time looked at: one report off by a degree makes no turn. Each mean
+        # is held against the mean time of its own reports, not against the third's nominal place: with few reports
+        # the means lie closer together than two thirds of the time looked at, and a turn of just 5 degrees a second
+        # at 3.3 reports a second then fell short of what was asked, for ever.
+        thirds: tuple[list[tuple[float, float]], ...] = ([], [], [])
         for t, a in self.turn:
-            thirds[min(int((TURN_S - (at - t)) / (TURN_S / 3)), 2)].append(a)
+            thirds[min(int((TURN_S - (at - t)) / (TURN_S / 3)), 2)].append((t, a))
         if at - self.turn[0][0] < TURN_S * 0.75 or not all(thirds):
             return False                     # too few reports to tell yet: what was last seen stands
-        a0, a1, a2 = (sum(v) / len(v) for v in thirds)
-        step = TURN_RAD_S * TURN_S / 3
-        self.turning = (a1 - a0) * (a2 - a1) > 0 and min(abs(a1 - a0), abs(a2 - a1)) >= step / 2 \
-            and abs(a2 - a0) >= 2 * step
+        (t0, a0), (t1, a1), (t2, a2) = ((sum(t for t, _ in v) / len(v), sum(a for _, a in v) / len(v)) for v in thirds)
+        self.turning = (a1 - a0) * (a2 - a1) > 0 \
+            and abs(a1 - a0) >= TURN_RAD_S * (t1 - t0) / 2 and abs(a2 - a1) >= TURN_RAD_S * (t2 - t1) / 2 \
+            and abs(a2 - a0) >= TURN_RAD_S * (t2 - t0) - 1e-9
         if not self.turning or now - self.turn_since <= STOP_PROOF_S:
             self.turn_seen = None            # it stands, or still has its time to come to rest
             return False
