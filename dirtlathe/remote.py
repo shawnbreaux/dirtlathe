@@ -37,8 +37,9 @@ import socket
 import ssl
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from typing import Any
+
+from .httpcap import CappedServer
 
 PAIR_TTL_S = 600             # a pairing code works for ten minutes, once
 MAX_CODES = 5                # codes outstanding at once; asking for more drops the oldest
@@ -102,14 +103,12 @@ def tls_context(cert: str, key: str) -> ssl.SSLContext:
     return ctx
 
 
-class TLSServer(ThreadingHTTPServer):
+class TLSServer(CappedServer):
     """An HTTP server whose every connection is TLS.
 
     The handshake is done in each connection's own thread (`finish_request`), not in the thread that accepts
     connections: a phone on a weak signal, or anyone who connects and says nothing, must not hold up everyone else.
     """
-
-    daemon_threads = True                          # a stuck connection never keeps the program from quitting
 
     def __init__(self, address: tuple[str, int], handler: type, context: ssl.SSLContext):
         """Listen on `address`; wrap each accepted connection with `context`."""
@@ -123,7 +122,7 @@ class TLSServer(ThreadingHTTPServer):
             tls = self.context.wrap_socket(request, server_side=True)
         except (ssl.SSLError, OSError):            # not TLS, a refused certificate, or gone: nothing to answer
             return
-        tls.settimeout(60)                         # reads only; the live map's stream writes without reading
+        tls.settimeout(60)                         # for the request; the handler then sets its own (`ui.STALLED_S`)
         try:
             super().finish_request(tls, client_address)
         finally:
@@ -186,8 +185,8 @@ class Devices:
         with contextlib.suppress(OSError, ValueError, AttributeError), open(path, encoding="utf-8") as f:
             self.devices = dict(json.load(f).get("devices") or {})
         self.by_hash = {d["hash"]: i for i, d in self.devices.items()}
-        self._expire(time.time())
         self.written: dict[str, float] = {}         # device id: when its "seen" was last written
+        self._expire(time.time())
 
     def _save(self) -> None:
         """Write the device list atomically (a crash mid-write leaves the old file), readable by this user only."""
@@ -203,6 +202,7 @@ class Devices:
         old = [i for i, d in self.devices.items() if now - d.get("seen", d.get("paired", 0)) > SESSION_S]
         for i in old:
             self.by_hash.pop(self.devices.pop(i)["hash"], None)
+            self.written.pop(i, None)                 # with the device, what was kept about it
 
     def new_code(self) -> str:
         """A pairing code for one device, good once for `PAIR_TTL_S` seconds."""
@@ -217,7 +217,7 @@ class Devices:
 
     def redeem(self, code: str, name: str) -> str | None:
         """Pair a device with a code: returns the new session's secret (for its cookie), or None if the code is not
-        one outstanding. The code is used up either way it is matched."""
+        one outstanding. A code works once: it is used up as soon as it is matched."""
         with self.lock:
             now = time.time()
             self._expire(now)
@@ -226,6 +226,7 @@ class Devices:
             if len(self.devices) >= MAX_DEVICES:      # bounded: replace the device unused the longest
                 stale = min(self.devices, key=lambda i: self.devices[i].get("seen", 0))
                 self.by_hash.pop(self.devices.pop(stale)["hash"], None)
+                self.written.pop(stale, None)
             secret = secrets.token_urlsafe(32)
             dev_id = secrets.token_hex(4)
             self.devices[dev_id] = {"hash": _hash(secret), "name": name[:60], "paired": now, "seen": now}
@@ -261,6 +262,7 @@ class Devices:
             if d is None:
                 return False
             self.by_hash.pop(d["hash"], None)
+            self.written.pop(dev_id, None)
             self._save()
             return True
 

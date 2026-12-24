@@ -2,7 +2,7 @@
 
 **What it is:** An open language (CC BY 4.0) + reference implementation (Apache 2.0) for programmable, closed-loop earthmoving. A `.dirt` program states the finished ground, machines, sensors, and safety rules; a runtime turns it into passes and checks real ground from overhead until the site is in tolerance. Think G-code for a CNC machine — but soil moves.
 
-**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.18 · **Branch:** `main`; work goes on a branch off it and in through a pull request
+**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.19 · **Branch:** `main`; work goes on a branch off it and in through a pull request
 
 ## Tech stack
 
@@ -19,13 +19,13 @@
 ## Folder map
 
 ```
-dirtlathe/                  # Core package (~20k loc)
+dirtlathe/                  # Core package (~16k loc)
   lexer.py / parser.py      # Tokenizer + recursive-descent parser
   checker.py                # Units, refs, cycles, capability coverage
   evaluate.py               # when/until condition evaluation
   compiler.py               # JSON manifest + plain-English explain
   sim.py                    # Closed-loop reference simulator
-  cli.py                    # `dirtlathe` CLI entrypoint (1435 loc)
+  cli.py                    # `dirtlathe` CLI entrypoint (~1600 loc)
   plan.py / fill.py         # LandXML → program, auto-fill logic
   materials.py              # Soils, aggregates, riprap catalogue
   pipes.py / stages.py      # Trenching stages, topsoil/subgrade/layer build
@@ -33,12 +33,13 @@ dirtlathe/                  # Core package (~20k loc)
   pointcloud.py             # LAS/LAZ/PCD readers
   monitor.py / ui.py        # Live map UI + one-page web console
   broker.py                 # Secured Mosquitto setup
+  fieldkit/ / fieldlog.py   # First-drive files; timestamps, message recorder, the day's log folder
   conform.py                # Machine conformance checks
   sensors.py / tags.py      # People detection (Frigate, phone, Wi-Fi)
   schedule.py               # MS Project XML, P6 XER, CSV, iCal, PDF
   ...
-dirtlathe/runtime/          # Runtime engine (~7k loc)
-  controller.py             # MQTT controller loop (754 loc)
+dirtlathe/runtime/          # Runtime engine (~8k loc)
+  controller.py             # MQTT controller loop (~990 loc)
   world.py / machine.py     # Simulated world & machine models
   blade.py / gradebox.py    # Grade box for AgOpenGPS
   mavlink.py / vda5050.py / opera.py  # Vehicle bridges
@@ -46,7 +47,7 @@ dirtlathe/runtime/          # Runtime engine (~7k loc)
   guard.py / probe.py       # Safety guard, lidar probe
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 794 tests (conftest, 33 test_*.py)
+tests/                      # 1,064 tests (conftest, 40 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -61,7 +62,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (794 tests, ~8 min; MQTT tests need mosquitto installed)
+# Run tests (1,064 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns
@@ -93,13 +94,13 @@ dirtlathe ui                              # one-page console on :8090
 
 - **Parser:** Hand-written recursive-descent (`parser.py`), errors carry line:column. Uses `lexer.py` tokenizer.
 - **Checker (`checker.py`):** Validates units/dimensions, cross-references, dependency cycles, capability coverage for tasks.
-- **Simulator (`sim.py`):** Grid-based height model (design/actual/residual per cell). Closed-loop: surveys every N min, replans passes. ~1200 lines, self-contained.
+- **Simulator (`sim.py`):** Grid-based height model (design/actual/residual per cell). Closed-loop: surveys every N min, replans passes. ~1400 lines, self-contained.
 - **Runtime (`runtime/`):** Controller loop over MQTT. World simulation, machine models, vehicle bridges (MAVLink, VDA 5050, OPERA/ROS2). Safety guard is central.
 - **Wire protocol:** JSON messages over MQTT. Schema in `schemas/wire/`. Every message validated against the schema in soak tests.
-- **Safety model:** E-stop rules, heartbeat checks, machine guards. Recent releases (v0.0.15→0.0.18) focused heavily on safety margins and fail-safes.
+- **Safety model:** E-stop rules, heartbeat checks, machine guards. Recent releases (v0.0.15→0.0.19) focused heavily on safety margins and fail-safes.
 
 ## Git notes
 
 - `main` is the current branch; `safety-followup` was merged into it (PR #4) and is no longer worked on.
 - No TODO/FIXME comments found in the codebase.
-- Versions v0.0.15-v0.0.18 focused on safety margins, heartbeat enforcement, and engine kill watchdogs. Pre-alpha: language/wire subject to change.
+- Versions v0.0.15-v0.0.19 focused on safety margins, heartbeat enforcement, and engine kill watchdogs. Pre-alpha: language/wire subject to change.

@@ -2,7 +2,8 @@
 
 Print it. One person reads, one does. **Any box that cannot be ticked ends the test for the day.**
 
-From parts to here: [FIELD_SETUP.md](FIELD_SETUP.md).
+From parts to here: [FIELD_SETUP.md](FIELD_SETUP.md). In the commands below `site.dirt` stands for your program and `dz1`
+for the machine's name in it: `first_drive.dirt` and `loader` if you come from there.
 
 Date ____________  Place ____________________________  Machine ____________________
 
@@ -14,12 +15,17 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
 - [ ] Boundary and exclusion zones drawn on the map match the real field
 - [ ] Every `BY HAND` patch the program names (`dirtlathe sim site.dirt` prints them first) has somebody to cut,
-      fill and compact it: no machine will
+      fill and compact it: no machine will. (`first_drive.dirt` names no ground surfaces, so `sim` cannot run on it,
+      and it has nothing to cut by hand: tick it)
 - [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card, copied again after **every** update of
-      dirtlathe (the bridge refuses an older one), autopilot restarted
+      dirtlathe (the bridge refuses any other version), autopilot restarted
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
-- [ ] The broker is the secured one (`dirtlathe broker`), not an open one
-- [ ] Clocks of the site computer and the machine's computer are within 2 s
+- [ ] The broker is the secured one, set up by this version (`dirtlathe broker`), not an open one (the bridge refuses an open one on another
+      computer unless `--allow-open-broker` is given: do not give it)
+- [ ] `dirtlathe --version` says the same on the site computer and the machine's computer, and both have the same
+      copy of the program (a machine does not go by a controller of another version or program, and says so)
+- [ ] Clocks of the site computer and the machine's computer are within **1 s** (a resume counts for 3 s by the
+      machine's clock, and an order that says no time is refused)
 - [ ] `dirtlathe preflight site.dirt --machine dz1 --vehicle PORT --origin LAT,LON --kill-relay 0` says `NOT OK` to
       nothing but the fix (indoors there is none), and every `look` has been looked at. It reads the autopilot's
       settings and changes nothing; the wiring is B's to prove
@@ -30,7 +36,7 @@ For each line: do it, and see that the circuit goes to "engine stops".
 
 - [ ] Stop button on the machine pressed
 - [ ] RC kill thrown
-- [ ] RC transmitter switched off
+- [ ] The kill's own transmitter switched off (the RC kill's, not one that steers through the autopilot)
 - [ ] Relay's signal wire pulled off
 - [ ] Autopilot unplugged
 - [ ] Machine computer unplugged: within 2 s. Measured ______ s
@@ -45,12 +51,15 @@ engine off, the machine stands, so only "relay off" counts here.
 
 ## C. Tracks off the ground on rated stands, engine running, nobody within 10 m but at the button
 
-- [ ] Every row of B that stops the engine does so with it running: button, RC kill, transmitter off, `estop`
+- [ ] Every row of B that stops the engine does so with it running: button, RC kill, the kill's transmitter off, `estop`
 - [ ] Levers go to neutral and the tracks stand still when the autopilot is in HOLD, and when it is disarmed
 - [ ] Left is left, right is right, forward is forward
-- [ ] GPS antenna unplugged while the tracks run on an order: they stop within 2 s. Measured ______ s
+- [ ] GPS antenna unplugged while the tracks run on an order: they stop within 2 s. Measured ______ s. About 2 s
+      after that the bridge says `NO POSITION` and **cuts the engine** (it cannot see the machine stand): expected
+- [ ] A second `dirtlathe mavlink` for the same machine, started while the first runs, ends at once ("another bridge
+      already reports"), and the first is undisturbed
 - [ ] An actuator unplugged with its lever pushed: the **button** stops the tracks
-- [ ] On an order, `dirtlathe delay safety` five times: the tracks stop each time and the engine **keeps running**
+- [ ] On an order, `dirtlathe delay site.dirt safety` five times: the tracks stop each time and the engine **keeps running**
       (if it is cut, the bridge says `STILL MOVING`: the position wanders, or the levers do not return. Find out which)
 - [ ] The operator-presence switch and the parking brake still work, or it is written down here why not: ______________
 
@@ -70,7 +79,7 @@ engine off, the machine stands, so only "relay off" counts here.
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
 - [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` says it would be taken for
-      standing still. Fastest ______ m/s (0.10 at most), spread ______ m
+      standing still. Longest run at 0.10 m/s or faster ______ s (under 1.0), spread ______ m (under 0.5)
 
 ## E. First movement: open ground, 1 mph, 10 m straight, no digging
 
@@ -84,11 +93,17 @@ where the track is when the stop is given, and measure to where it ends once the
 |---|---|---|---|
 | RC kill | | | [ ] |
 | `dirtlathe estop` | | | [ ] |
-| `dirtlathe delay safety` | | | [ ] |
+| `dirtlathe delay site.dirt safety` | | | [ ] |
 | Broker stopped | | | [ ] |
 | Bridge killed with `kill -9` | | | [ ] |
-| RTK corrections switched off at the base | | | [ ] |
-| Transmitter switched to MANUAL | | | [ ] |
+| RTK corrections switched off at the base (see below: not 2 s) | | | [ ] |
+| Transmitter switched to MANUAL (only with a receiver on the autopilot) | | | [ ] |
+
+**Corrections switched off** is not a 2 s stop. The bridge holds when the receiver stops saying "RTK fixed", and a
+receiver goes on saying it for a time of its own after the corrections end (on a Unicore receiver the time set with
+`CONFIG RTK TIMEOUT`). Write down what the receiver is set to: ______ s. The row is passed when the machine is held
+within that time plus 2 s. **Transmitter to MANUAL** applies only where an RC receiver is wired to the autopilot;
+with the RC kill as the only radio, strike the row out.
 
 The computer can take the times and distances, from the autopilot's own reports, on a telemetry port the bridge does
 not use. It only listens, and nothing it prints replaces looking at the machine:
@@ -103,8 +118,11 @@ Measure the first two stops with a tape and a stopwatch as well, and go on with 
 agree. A row that says "by hand" was not measured (its position was lost).
 
 - [ ] After **every** one of these, put right what was wrong and wait a minute: the machine does **not** move
-- [ ] It moves again only after `dirtlathe resume` (after an e-stop: bridge, engine, then resume)
-- [ ] Driven by hand toward the fence, then given an order outside it: the order is refused
+- [ ] It moves again only after `dirtlathe resume` (after an e-stop: `dirtlathe estop site.dirt --release`,
+      then bridge, engine, resume)
+- [ ] Driven by hand toward the fence, then given an order outside it: the order is refused. "By hand" is a person
+      on the machine at its own levers, **with the bridge stopped** and the actuators let go, and the bridge started
+      again afterwards; not the transmitter
 - [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on
 
 Longest time ______ s. Longest distance ______. **Keep people at least five times that distance away.**
@@ -119,5 +137,7 @@ Longest time ______ s. Longest distance ______. **Keep people at least five time
 
 - [ ] Engine off, button pressed, autopilot unplugged, bucket on the ground
 - [ ] Logs saved: the bridge's and controller's output, the `--record` files, the autopilot's SD card
+      (`dirtlathe fieldlog DAYS bridge.log drive.log wire.jsonl stops.jsonl marks.jsonl first_drive.dirt --vehicle PORT`
+      puts them in one dated folder, with the versions and the autopilot's settings; the SD card's logs are added by hand)
 
 Signed ____________________  ____________________

@@ -88,7 +88,8 @@ topic write owntracks/#
 topic write wifi/#
 topic write msh/#
 
-# Every machine: read its own orders and the site-wide safety topics, report its own state.
+# Every machine: read its own orders and the site-wide safety topics, report its own state, and hear its own state (a
+# bridge that is started listens first for one already reporting for the machine: two on one vehicle is a fault).
 # A machine cannot publish an order, not even to itself, and cannot speak for another machine.
 """
 
@@ -97,7 +98,7 @@ topic read dirtlathe/v0/+/{name}/order
 topic read dirtlathe/v0/+/{name}/instantAction
 topic read dirtlathe/v0/+/safety
 topic read dirtlathe/v0/+/estop
-topic write dirtlathe/v0/+/{name}/state
+topic readwrite dirtlathe/v0/+/{name}/state
 topic write dirtlathe/v0/+/{name}/connection
 topic write dirtlathe/v0/+/{name}/obstacle
 """

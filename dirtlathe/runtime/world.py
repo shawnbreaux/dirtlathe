@@ -28,9 +28,10 @@ from ..materials import find
 from ..sim import Soil, soil_of
 from .bus import Bus, Clock, tolerant
 
-# Site minutes. Machines read their own entries; the world runs the site-level ones.
 SENSOR_REPEAT_S = 5.0        # a simulated sensor repeats an unchanged "clear" this often (wall seconds)
 
+# What goes wrong on a simulated site unless told otherwise. `from` and `to` are site minutes. Machines read their own
+# entries; the world runs the site-level ones.
 DEFAULT_FAULTS: dict[str, Any] = {
     "person": [{"from": 42, "to": 45, "near": "dz1", "distance_m": 9.0}],
     "probe_outage": [{"from": 95, "to": 118}],
@@ -347,7 +348,8 @@ def run_world(model: Model, base_dir: str, broker: str, speed: float, faults: di
                     if topic == f"sim/{site}/end":
                         return
                     if topic.endswith("/state"):
-                        poses[msg["machine"]] = (msg["pose"]["x"], msg["pose"]["y"])
+                        if msg["machine"] in model.machines:       # one place per machine of the program, no more
+                            poses[msg["machine"]] = (msg["pose"]["x"], msg["pose"]["y"])
                     elif topic == f"sim/{site}/world/apply":
                         res = w.apply(msg["order"])
                         res["t"] = t

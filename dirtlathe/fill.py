@@ -15,8 +15,9 @@ Stockpiles are where fill is kept: one or more areas a truck tips into. A fill t
 site, the nearest to its zone first. What a stockpile holds is counted by the controller: the program's `available`
 to begin with, less each load ordered out of it, plus each delivery reported with `dirtlathe deliver`.
 
-All stockpile volumes are bank volume: the room the earth takes once it is back in the ground. That is the
-measure a design's cut and fill are worked out in.
+A stockpile of soil is counted in bank volume: the room the earth takes once it is back in the ground. That is the
+measure a design's cut and fill are worked out in. A stockpile of aggregate or riprap is counted as placed volume,
+the room it takes once laid and rolled (`is_stone`, `counted`).
 """
 from __future__ import annotations
 
@@ -37,7 +38,7 @@ from .units import Quantity
 MIN_FILL_M3 = 5.0
 # A fill task is reported short of earth when its stockpiles hold this much less than its zone still needs.
 SHORT_M3 = 1.0
-FILLS = ("fill", "spread")
+FILLS = ("fill", "spread")    # the operations that place earth from a stockpile in a zone
 
 
 def is_stone(model: Model, stockpile: str) -> bool:
@@ -78,15 +79,25 @@ def counted(model: Model, stockpile: str, value_si: float, measure: str = "bank"
 
 
 def holds(model: Model, stockpile: str, swell: float = 1.25) -> float:
-    """What a stockpile holds at the start, from its `available` (or, without one, its `capacity`), in cubic
-    metres as it is counted (see `counted`). A stone pile's volume is as it lies, loose."""
+    """What a stockpile holds at the start: its `available`, in cubic metres as it is counted (see `counted`), and
+    nothing if it states none. A stone pile's volume is as it lies, loose. (A pile that stated only a `capacity`
+    used to start full of it: a place made for spoil began as a pile of fill.)"""
     sp = model.stockpiles[stockpile]
-    q = sp.get("available") or sp.get("capacity")
+    q = sp.get("available")
     if q is None:
         return 0.0
     if q.dim == "mass":
         return counted(model, stockpile, q.si, "mass", swell)
     return counted(model, stockpile, q.si, "loose" if is_stone(model, stockpile) else "bank", swell)
+
+
+def room(model: Model, stockpile: str, swell: float = 1.25) -> float:
+    """How much a stockpile may hold at most: its `capacity`, in cubic metres as the pile is counted, or no limit
+    (infinity) if it states none. The capacity is the room the pile takes as it lies, loose."""
+    q = model.stockpiles[stockpile].get("capacity")
+    if q is None or q.dim == "mass":
+        return float("inf")
+    return counted(model, stockpile, q.si, "loose", swell)
 
 
 def fits(model: Model, task: dict[str, Any], stockpile: str) -> bool:
@@ -227,9 +238,9 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
             log(f"{what}: no machine of the fleet can spread")
             continue
         name = _free(model, f"fill_{zn}")
-        # The program's tasks that work this ground: cuts and fills by their zone, and cuts by where their spoil
-        # goes. The new fill goes after those that place earth here (`first`), and the finishing and rolling of
-        # this ground go after it.
+        # The program's tasks that work this ground: fills, finishing and rolling by their zone, and cuts by where
+        # their spoil goes. The new fill goes after those that place earth here (`first`), and the finishing and
+        # rolling of this ground go after it.
         near = [n for n, t in tasks.items() if any(
             (other := masks.get(z)) is not None and (other & mk).any()
             for z in ([t.get("zone")] if t.get("op") in (*FILLS, "finish", "compact") else t.get("spoil") or []))]

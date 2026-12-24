@@ -1,0 +1,34 @@
+dirtlathe 0.0.2
+
+# The first movement of a stand-on mini track loader with actuators on its levers: a 60 x 60 ft square of open, level
+# ground. For `dirtlathe drive`, `preflight` and `mavlink`, with docs/FIELD_SETUP.md and docs/FIELD_CHECKLIST.md.
+#
+# (0, 0) is the square's south-west corner, +x is east and +y north. Give every command the same --origin: the latitude
+# and longitude of that corner, read with the RTK receiver standing on it.
+#
+# CHANGE BEFORE USE: the boundary, to the ground that is really clear; and add an exclusion zone for anything inside or
+# near it that must not be hit. The bridge stops the machine outside the boundary plus --fence-margin (10 metres unless
+# you say less), so that much ground around the square has to be clear too.
+
+site first_drive {
+  crs      "LOCAL:ft"
+  units    ft
+  design   "plot_design.xml"        # only `dirtlathe run` reads it: none is needed to drive
+  boundary rect (0, 0) (60, 60)
+  grid     1 ft
+}
+
+# `dirtlathe drive` asks for no survey, but a program has to name where measured ground would come from.
+probe pole { kind rover; rate 60 min; accuracy 0.1 ft; stale_after 120 min }
+
+# 1 mph: the checklist's speed for the first movements. The autopilot, the bridge and the order all keep to it.
+machine loader { class ctl; bucket_width 3.5 ft; lift 500 lb; max_speed 1 mph }
+
+# An example of something to keep away from. Move it to where yours is, and take out the #.
+# zone pole_east { role exclusion; area rect (50, 20) (54, 24); buffer 6 ft }
+
+# `dirtlathe drive` runs no task and watches no rule: it is one line for one machine, with people keeping the area
+# clear. A program has at least one task, so here is one.
+zone square { role cut; area rect (0, 0) (60, 60); tolerance ±0.1 ft }
+stockpile side { area rect (0, 50) (10, 60); available 0 yd3 }
+task level { op cut; zone square; by loader; max_cut 0.1 ft per pass; spoil -> side; until in_tolerance(square) }

@@ -1049,6 +1049,89 @@ def test_hostile_traffic_cannot_deafen_or_fill_a_machine(mqtt_broker, monkeypatc
         b.stop()
 
 
+def test_a_heartbeat_flood_does_not_fill_the_inbox_and_stops_still_arrive(mqtt_broker, monkeypatch):
+    """Heartbeats arrive on /safety five times a second: in a frozen program they must not grow the inbox past
+    `MAX_INBOX`, while every stop, e-stop, instantAction and malformed /safety payload sent during the flood still
+    arrives, in order."""
+    from dirtlathe.runtime import bus as rbus
+    monkeypatch.setattr(rbus, "MAX_INBOX", 20)
+    a, b = Bus(mqtt_broker, "hb-a").start(["t/#"]), Bus(mqtt_broker, "hb-b").start([])
+    try:
+        for k in range(60):
+            b.pub("t/safety", wire.safety("s", k, ts=time.time()), qos=1)
+        assert until(lambda: a.lost == 40) and a.inbox.qsize() == 20
+        stop = wire.safety("s", 1000, "stop", "test")
+        estop = wire.estop("s", 1001, True, "test")
+        action = wire.instant_action("s", "dz1", 1002, "stop", "test")
+        seq = 60
+        for send in (lambda: b.pub("t/safety", stop, qos=1), lambda: b.pub("t/estop", estop, qos=1),
+                     lambda: b.pub("t/dz1/instantAction", action, qos=1),
+                     lambda: b.c.publish("t/safety", b"not json", qos=1)):
+            send()
+            for _ in range(30):
+                b.pub("t/safety", wire.safety("s", seq, ts=time.time()), qos=1)
+                seq += 1
+        assert until(lambda: a.lost == 160 and a.inbox.qsize() == 24)
+        got = a.drain(1.0)
+        assert len(got) == 24 and all(m["command"] == "heartbeat" for _, m in got[:20])
+        assert got[20:] == [("t/safety", stop), ("t/estop", estop), ("t/dz1/instantAction", action),
+                            ("t/safety", {"malformed": "not json"})]
+    finally:
+        a.stop()
+        b.stop()
+
+
+def test_full_inbox_drops_only_plain_heartbeats_including_in_raw_mode(monkeypatch):
+    """Once the inbox is full, only a JSON object on /safety whose command is exactly "heartbeat" is dropped: holds,
+    resumes, oddly shaped or unreadable /safety payloads and anything on /estop are kept in order, in raw mode too."""
+    from dirtlathe.runtime import bus as rbus
+    monkeypatch.setattr(rbus, "MAX_INBOX", 4)
+
+    def deliver(bus: Bus, topic: str, payload: bytes) -> None:
+        """Hand raw bytes to the bus as paho's network thread would."""
+        bus._on_message(None, None, types.SimpleNamespace(topic=topic, payload=payload))
+
+    bus = Bus("127.0.0.1:1", "hb-unit")
+    raw_bus = Bus("127.0.0.1:1", "hb-unit-raw", raw=True)
+    try:
+        for _ in range(10):
+            deliver(bus, "t/safety", b'{"command":"heartbeat"}')
+        assert bus.inbox.qsize() == 4 and bus.lost == 6
+        kept = [
+            ("t/safety", b'{"command":"hold"}', {"command": "hold"}),
+            ("t/safety", b'{"command":"resume"}', {"command": "resume"}),
+            ("t/safety", b"{}", {}),
+            ("t/safety", b'{"command":1}', {"command": 1}),
+            ("t/safety", b'{"command":"HEARTBEAT"}', {"command": "HEARTBEAT"}),
+            ("t/safety", b'"heartbeat"', {"malformed": '"heartbeat"'}),
+            ("t/safety", b"[1]", {"malformed": "[1]"}),
+            ("t/safety", b"", {"malformed": ""}),
+            ("t/safety", b"\xff\xfe", {"malformed": "\ufffd\ufffd"}),
+            ("t/safety", b"[" * 50_000, {"malformed": "[" * 40}),
+            ("t/estop", b'{"command":"heartbeat"}', {"command": "heartbeat"}),
+        ]
+        for topic, data, _ in kept:
+            deliver(bus, topic, data)
+        assert bus.lost == 6
+        assert bus.drain()[4:] == [(topic, expect) for topic, _, expect in kept]
+
+        for _ in range(10):
+            deliver(raw_bus, "t/safety", b'{"command":"heartbeat"}')
+        assert raw_bus.inbox.qsize() == 4 and raw_bus.lost == 6
+        raw_kept = [
+            ("t/safety", b'{"command":"stop"}', {"command": "stop"}),
+            ("t/safety", b"heartbeat", "heartbeat"),
+            ("t/estop", b'{"pressed":true}', {"pressed": True}),
+        ]
+        for topic, data, _ in raw_kept:
+            deliver(raw_bus, topic, data)
+        assert raw_bus.lost == 6
+        assert raw_bus.drain()[4:] == [(topic, expect) for topic, _, expect in raw_kept]
+    finally:
+        bus._close_wakeup()
+        raw_bus._close_wakeup()
+
+
 @pytest.mark.parametrize("line", ["max_speed -3 mph", "max_speed 0 mph", "max_speed 300 mph", "max_speed 1e999 mph",
                                   "blade -10 ft", "max_cut -1 ft per pass", "max_cut 50 ft per pass", "buffer -5 ft",
                                   "lift 8 yd", "grid 0 ft"])
@@ -1269,3 +1352,261 @@ def test_a_blade_is_not_measured_on_a_poor_fix():
     finally:
         rover.running = False
         rover.join(5)
+
+
+def test_the_firmware_tests_time_a_stop_by_the_simulators_clock():
+    """The real-firmware tests time each stop. They used to take the moment a message was read, so a reader that was
+    held up (a busy runner) wrote a stop down later than it was. A message read on time keeps its time; one read late
+    gets the time the simulator sent it; and none is ever moved later, or earlier than it was sent."""
+    from test_sitl_faults import SimClock
+    c = SimClock()
+    assert c.when(100.0) == 100.0                                              # nothing heard yet
+    c.heard(50.00, 1050.02)                                                    # 20 ms on the way: the quickest so far
+    c.heard(50.05, 1050.30)                                                    # this one was read a quarter second late
+    assert c.lead == pytest.approx(1000.02)
+    assert c.when(1050.30) == pytest.approx(1050.07 + SimClock.SLACK_S)        # held up: when sent, and the slack
+    c.heard(50.10, 1050.125)
+    assert c.when(1050.13) == pytest.approx(1050.13)                           # on time: as it was read
+    assert c.when(1050.11) == pytest.approx(1050.11)                           # never later than it was read
+    c.heard(50.20, 1050.21)                                                    # a quicker one: the clocks stand closer
+    assert c.lead == pytest.approx(1000.01) and c.when(1052.0) == pytest.approx(1050.21 + SimClock.SLACK_S)
+
+# -- what must not grow in a run of days -------------------------------------------------------------------------
+def test_people_sensors_are_kept_track_of_only_up_to_a_number():
+    """Something is kept for every people sensor heard from, by the name its message gives, for good. Under a new name
+    every time that was memory without limit. Past the limit a new name is not kept: it counts as a sensor that cannot
+    tell, a person everywhere, so the site stops, and a person's resume lifts that. The sensors known before go on
+    being listened to, and one the program was told to expect is never one too many."""
+    logs: list[str] = []
+    c = rc.Controller(load(EXAMPLE), EXAMPLES, Out(), rc.Clock(), log=logs.append, live=True,
+                      expect_sensors=("gate",))
+    for k in range(rc.MAX_SENSORS):
+        c.handle("dirtlathe/v0/s/detection", wire.detection("s", f"cam{k}", k, "clear", 0, 0))
+    assert len(c.sensor_seen) == rc.MAX_SENSORS and rc.MORE_SENSORS not in c.people
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", rc.MORE_SENSORS, 1, "clear", 0, 0))
+    assert c.people.pop(rc.MORE_SENSORS)[2] == float("inf")                    # that name is nobody's to clear
+    logs.clear()
+    for k in range(5000):
+        c.handle("dirtlathe/v0/s/detection", wire.detection("s", f"new{k}", k, "clear", 0, 0))
+    kept = c.sensor_seen.keys() | c.people.keys() | c.sensor_beat.keys() | c.garbled | c.silent
+    assert len(kept) == rc.MAX_SENSORS + 1 and c.people[rc.MORE_SENSORS][2] == float("inf")
+    assert c.proximity("person", "machine") == 0.0                             # a person everywhere: the site stops
+    assert sum("more than" in line for line in logs) == 1                      # said once, not five thousand times
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "gate", 1, "clear", 0, 0))   # expected: always kept
+    assert "gate" in c.sensor_seen
+    c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam3", 2, "person", 40.0, 40.0))
+    assert c.people["cam3"][:2] == (40.0, 40.0)                                # the known ones are still heard
+    c.handle("dirtlathe/v0/s/safety", wire.safety("s", 1, "resume", "looked"))
+    assert rc.MORE_SENSORS not in c.people
+
+
+def test_rule_stops_are_kept_by_name_only_up_to_a_number():
+    """A machine keeps the name of every rule that stops or holds it, as the message gives it. Past the limit a name
+    that is not one of the program's rules still stops the machine, under one name for all such, and nothing more is
+    kept; one of the program's own is kept by name whatever the count. A rule's resume also drops what was kept to
+    hear its stop again."""
+    ms = machine()
+    ms.human_restart = True
+    own = next(iter(ms.m.rules))
+    for k in range(5000):
+        ms.control("instantAction", act("stop", f"rule{k}"))
+    assert len(ms.rule_stops) == rm.MAX_RULES + 1 and rm.OTHER_RULES in ms.rule_stops
+    assert len(ms.rule_heard) == rm.MAX_RULES + 1 and ms.stop_reason() == "stop"
+    ms.control("instantAction", act("resume", "rule3"))
+    assert "rule3" not in ms.rule_stops and "rule3" not in ms.rule_heard
+    ms.control("instantAction", act("hold", "yet another"))                    # past the limit a hold holds, too
+    assert ms.rule_holds == {rm.OTHER_RULES}
+    ms.control("instantAction", act("stop", own))                              # the program's own rule: by its name
+    assert own in ms.rule_stops
+    ms.control("instantAction", act("resume", own))
+    assert own not in ms.rule_stops and rm.OTHER_RULES in ms.rule_stops        # and its end lifts only its own stop
+
+
+def test_replans_are_counted_and_only_the_latest_kept(monkeypatch):
+    """A time was kept for every replan, for ever, and only their number was ever used. The number is counted; the
+    times kept are the latest."""
+    from dirtlathe import sim as dsim
+    monkeypatch.setattr(dsim, "REPLANS_MAX", 5)
+    s = dsim.Sim(load(EXAMPLE), EXAMPLES, events=dsim.Events.none(), log=lambda x: None)
+    for _ in range(12):
+        s.replan(reason="test")
+    assert s.replan_count == 12 and len(s.replans) == 5 and s.report()["replans"] == 12
+
+
+def test_a_machine_does_not_go_by_a_controller_of_another_version_or_program(capsys):
+    """The machine's computer and the site's are installed apart and each has its own copy of the program. A
+    heartbeat from another version of dirtlathe, or from a controller with another program, does not count: the machine
+    stays stopped for want of one, and says why once. The same version and program count, and so does a sender that
+    names neither."""
+    from dirtlathe import __version__
+
+    def beats(sender: str) -> bool:
+        """Whether a real machine counts three heartbeats from `sender`."""
+        ms = machine()
+        ms.human_restart, ms.m.digest = True, "11111111"
+        ms.last_hb = -1.0e9
+        for k in range(3):
+            ms.control("safety", wire.safety("s", k, ts=time.time(), sender=sender))
+        return ms.last_hb > 0
+    assert beats(f"aaaaaaaa@{__version__}+11111111") and beats(f"aaaaaaaa@{__version__}") and beats("aaaaaaaa")
+    capsys.readouterr()
+    assert not beats("aaaaaaaa@0.0.1+11111111")
+    err = capsys.readouterr().err
+    assert err.count("runs dirtlathe 0.0.1") == 1 and "install the same on both" in err       # said once, not thrice
+    assert not beats(f"aaaaaaaa@{__version__}+22222222")
+    assert "another copy of the program" in capsys.readouterr().err
+    # A second controller stops the machine whatever it runs: one of another version beside the first used to be
+    # passed over before it was counted, and could then send its orders unnoticed.
+    ms = machine()
+    ms.human_restart, ms.m.digest = True, "11111111"
+    for k in range(3):
+        ms.control("safety", wire.safety("s", k, ts=time.time(), sender=f"aaaaaaaa@{__version__}+11111111"))
+        ms.control("safety", wire.safety("s", k, ts=time.time(), sender="bbbbbbbb@0.0.1+11111111"))
+    assert ms.stop_reason() == "twoControllers"
+
+
+# -- for a first drive: what sets a machine going, and what cuts its engine -------------------------------------------
+def test_all_clear_holds_only_for_the_moment_it_is_given():
+    """A person's resume sets a real machine going. One the broker had kept from earlier, one that says no time, and one
+    more than 3 s old (it was 10) are each somebody having looked at the site as it was: refused, and the machine
+    stays stopped. One given now is taken. A simulated machine takes them all, as before."""
+    from dirtlathe.runtime.bus import Kept
+
+    def real() -> rm.MachineSim:
+        """A real machine that a person has stopped."""
+        ms = machine()
+        ms.human_restart = True
+        ms.control("instantAction", act("stop"))
+        return ms
+    fresh = wire.safety("yard", 1, "resume", ts=time.time())
+    for what, msg in (("kept", Kept(fresh)), ("does not say when", wire.safety("yard", 1, "resume")),
+                      ("stamped", wire.safety("yard", 1, "resume", ts=time.time() - rm.RESUME_MAX_AGE_S - 1))):
+        ms = real()
+        with pytest.raises(ValueError, match=f"resume refused.*{what}"):
+            ms.control("safety", msg)
+        with pytest.raises(ValueError, match="resume refused"):
+            ms.control("instantAction", Kept(act("resume")) if what == "kept" else {**act("resume"),
+                                                                                   "timestamp": msg["timestamp"]})
+        assert ms.stopped, what
+    ms = real()
+    ms.control("safety", fresh)
+    assert not ms.stopped and rm.RESUME_MAX_AGE_S == 3.0
+    sim = machine()
+    sim.control("instantAction", act("stop"))
+    sim.control("safety", wire.safety("yard", 1, "resume"))
+    assert not sim.stopped
+
+
+def test_what_the_broker_had_kept_is_told_from_what_is_sent_now():
+    """The bus marks a message the broker had kept: it is the same message, and can be told from one sent now."""
+    from dirtlathe.runtime.bus import Kept
+    bus = Bus("127.0.0.1:1", "never-connected")
+    try:
+        for retain in (True, False):
+            bus._on_message(None, None, types.SimpleNamespace(topic="t/estop", payload=b'{"pressed":true}',
+                                                              retain=retain))
+        (_, kept), (_, now) = bus.drain()
+        assert kept == now == {"pressed": True} and isinstance(kept, Kept) and not isinstance(now, Kept)
+    finally:
+        bus._close_wakeup()
+
+
+def test_an_order_that_states_no_time_is_refused():
+    """Whether an order is too old to drive is asked of its time. One that stated none was not asked."""
+    g = Guard(program(), "dz1", 10.0, strict=True)
+    window = [[40, 45], [100, 45], [100, 55], [40, 55]]
+    assert "does not say when" in (g.check_order(wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", window, {}, {}),
+                                                 None) or "")
+    assert g.check_order(wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", window, {}, {}, ts=time.time()),
+                         None) is None
+
+
+def test_a_second_bridge_for_one_machine_does_not_start(rig, mqtt_broker):
+    """Two bridges on one autopilot each send it the heartbeat its engine's watchdog waits for: when one crashes, the
+    other keeps the engine running. A bridge that is started while one already reports for the machine ends there,
+    before it has connected to the vehicle: connecting holds the vehicle and switches its relay off, and that would
+    stop the first one's machine. The first is left as it was, and is not said to be offline."""
+    from dirtlathe.runtime.mavlink import run_mavlink
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    n_modes, n_cmds, relays = len(r.rover.modes), len(r.rover.commands), dict(r.rover.relays)
+    with pytest.raises(ValueError, match="another bridge already reports for machine 'dz1'"):
+        run_mavlink(program(), "dz1", mqtt_broker, f"udpin:127.0.0.1:{free_port()}", Frame(0.3048, 0.0, LAT, LON),
+                    max_wall_s=5, kill_relay=0)
+    time.sleep(0.5)
+    # The first bridge goes on giving its speed limit; nothing holds, disarms or touches the relay.
+    assert r.rover.modes[n_modes:] == [] and r.rover.relays == relays == {0: True}
+    assert not [c for c in r.rover.commands[n_cmds:] if c[0] in (181, 400)]
+    assert r.rover.mode == 10 and r.ctl.states[-1]["driving"]
+    assert not [s for s in r.ctl.states[-8:] if s.get("connectionState") == "offline"]
+
+
+def test_an_order_the_broker_had_kept_is_not_taken(monkeypatch):
+    """No program of dirtlathe has the broker keep an order. One that was kept is from another day, and would wait in
+    a real machine's bridge for the next resume."""
+    from dirtlathe.runtime.bus import Kept
+    bus = Bus("127.0.0.1:1", "never-connected")
+    monkeypatch.setattr(rm.MachineSim, "connect", lambda self, also=(): bus)
+
+    class Parked:
+        """A vehicle that stands there, and notes what it is given."""
+        pose, fix_ok, fix_name, fault, order_error, blocked = (50.0, 50.0, 0.0), True, "rtk", None, None, None
+        started, closed = 0, False
+
+        def poll(self):
+            """Nothing comes."""
+
+        def estop(self):
+            """The hardest stop."""
+
+        def pause(self, on):
+            """It stands anyway."""
+
+        def start(self, path, order, speed):
+            """An order to drive."""
+            self.started += 1
+
+        def fraction(self):
+            """Nothing done."""
+            return 0.0
+
+        def done(self):
+            """Not yet."""
+            return False
+
+        def close(self):
+            """Let go of the vehicle."""
+            self.closed = True
+    v = Parked()
+    window = [[40, 45], [100, 45], [100, 55], [40, 55]]
+    bus.inbox.put((wire.topic("yard", "dz1", "order"),
+                   Kept(wire.order("yard", "dz1", 1, "old", 0, "cut", "cut", window, {}, {}, ts=time.time()))))
+    rb.run_bridge(program(), "dz1", "x", v, max_wall_s=0.6)
+    assert v.started == 0 and v.closed
+
+
+def test_a_machine_told_to_stop_that_cannot_be_seen_has_its_engine_cut(rig):
+    """A lever is jammed, the machine is told to stop, and its position stops coming (the receiver's cable): the
+    autopilot is still heard, so the machine was held, and the engine ran on for as long as the position stayed away.
+    Two seconds without a position, and not seen to stand: the hardest stop."""
+    r = rig(speed=1.5)
+    r.ctl.ready()
+    r.order()
+    r.rover.stuck = True
+    r.ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "stop", "test", ts=time.time()))
+    r.rover.pos_on = r.rover.gps_on = False                  # its heartbeat goes on
+    t0 = time.time()
+    assert until(lambda: r.rover.relays == {0: False}, timeout=8)
+    assert 1.5 < time.time() - t0 < 5.0 and (400, 0.0, 21196.0) in r.rover.commands
+
+
+def test_a_standing_machine_that_cannot_be_seen_keeps_its_engine(rig):
+    """The other side: a machine that stood, nothing asked of it, when its position stopped coming owes nothing. It is
+    held, and its engine is left running."""
+    standing = rig()
+    standing.ctl.ready()
+    assert until(lambda: standing.rover.relays == {0: True}, timeout=5)
+    standing.rover.pos_on = standing.rover.gps_on = False
+    time.sleep(rb.BLIND_S + 2.0)
+    assert standing.rover.relays == {0: True} and (400, 0.0, 21196.0) not in standing.rover.commands

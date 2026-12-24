@@ -156,16 +156,16 @@ def test_tls_and_passwords(secure_broker):
 
 
 def lanes(port, out, host="localhost"):
-    """Check the access rules on a running broker: a machine can report its own state and read its own orders,
-    and nothing more. It cannot order another machine (or itself), speak for another machine, or read another
+    """Check the access rules on a running broker: a machine can report and hear its own state and read its own
+    orders, and nothing more. It cannot order another machine (or itself), speak for another machine, or read another
     machine's orders. The supervisor can stop and resume but not order; sensors can report but not command;
     the camera system cannot pose as a machine. Phones and access points can say where a device is and nothing
     else: only the site's own sensors can publish what a lidar or camera saw.
     """
     t = lambda machine, kind: wire.topic("s", machine, kind)                 # noqa: E731
     ctl = client(port, out, "controller", ["dirtlathe/v0/#"], host=host)
-    dz1 = client(port, out, "dz1", [t("dz1", "order"), t("dz2", "order"), t(None, "safety"), t(None, "estop")],
-                 host=host)
+    dz1 = client(port, out, "dz1", [t("dz1", "order"), t("dz2", "order"), t(None, "safety"), t(None, "estop"),
+                                    t("dz1", "state"), t("dz2", "state")], host=host)
     dz2 = client(port, out, "dz2", [t("dz2", "order")], host=host)
     sup, sen = client(port, out, "supervisor", host=host), client(port, out, "sensors", host=host)
     cam = client(port, out, "frigate", [t(None, "estop"), "frigate/#"], host=host)
@@ -176,6 +176,10 @@ def lanes(port, out, host="localhost"):
         # what must work
         dz1.pub(t("dz1", "state"), {"ok": 1}, qos=1)
         assert got(ctl, t("dz1", "state")) == [{"ok": 1}]
+        # It hears its own state (a bridge that starts listens for one already reporting), and no other machine's.
+        assert got(dz1, t("dz1", "state")) == [{"ok": 1}]
+        dz2.pub(t("dz2", "state"), {"ok": 2}, qos=1)
+        assert got(ctl, t("dz2", "state")) == [{"ok": 2}]
         ctl.pub(t("dz1", "order"), {"order": 1}, qos=1)
         ctl.pub(t(None, "safety"), {"hb": 1}, qos=1)
         assert got(dz1, t("dz1", "order")) == [{"order": 1}]
@@ -203,7 +207,9 @@ def lanes(port, out, host="localhost"):
         ctl.pub(t("dz2", "order"), {"order": 2}, qos=1)                      # the one genuine order
         assert got(dz2, t("dz2", "order")) == [{"order": 2}]
         time.sleep(0.5)
-        seen = ctl.drain() + dz2.drain() + dz1.drain() + ears.drain()
+        own = dz1.drain()
+        assert not [tp for tp, _ in own if tp == t("dz2", "state")]         # another machine's state is not for it
+        seen = ctl.drain() + dz2.drain() + own + ears.drain()
         assert not trk.drain()                                               # and it is told nothing at all
         # it was sent the e-stop above: not for it
         assert not [tp for tp, _ in cam.drain() if tp.startswith("dirtlathe/")]

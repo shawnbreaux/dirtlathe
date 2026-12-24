@@ -164,15 +164,18 @@ def read_project(path: str) -> dict:
 
 
 def tin_boundary(pts: np.ndarray, faces: np.ndarray) -> list[tuple[float, float]]:
-    """Outer boundary of a TIN as a polygon: the longest closed loop of edges used by one face."""
+    """Outer boundary of a TIN as a polygon: of the closed loops of edges used by one face only, the one that
+    encloses the largest area (the others are holes, or separate smaller pieces)."""
     e = np.sort(np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]), axis=1)
     uniq, count = np.unique(e, axis=0, return_counts=True)
     # An edge used by exactly one triangle lies on the boundary; interior edges are shared by two.
     edges = uniq[count == 1]
-    nxt: dict[int, list[int]] = {}
+    nxt: dict[int, list[int]] = {}              # each boundary point to the points it shares a boundary edge with
     for a, b in edges:
         nxt.setdefault(int(a), []).append(int(b))
         nxt.setdefault(int(b), []).append(int(a))
+    # Walk from every point along every edge not yet walked, until the walk is back where it began. An edge is marked
+    # in the direction it was walked, so each loop is found at most once each way round.
     seen: set[tuple[int, int]] = set()
     best: list[int] = []
     for start in list(nxt):
@@ -183,6 +186,7 @@ def tin_boundary(pts: np.ndarray, faces: np.ndarray) -> list[tuple[float, float]
             seen.add((start, first))
             while cur != start and len(loop) <= len(edges):
                 loop.append(cur)
+                # Go on to a point other than the one just left; back along the same edge only if nothing else is open.
                 cand = [v for v in nxt[cur] if v != prev and (cur, v) not in seen] or \
                        [v for v in nxt[cur] if (cur, v) not in seen]
                 if not cand:

@@ -238,3 +238,16 @@ def test_a_hole_in_the_scan_does_not_hold_a_task_back(tmp_path):
     assert s.reached("trench_sd1")
     s.meas[cells] = np.nan
     assert not s.reached("trench_sd1")
+
+
+def test_a_rigid_pipe_takes_the_embedment_it_is_given():
+    """Rigid pipe is haunched to its springline unless the program says otherwise. With `crown` it did; with a height
+    over the crown the height was read and the pipe stayed at its springline, where a flexible pipe took it."""
+    m, _ = check(parse(HEAD + 'pipe a { along [(0,0), (40,0)]; invert 95 ft; diameter 15 in; material RCP; '
+                              'embedment "No. 57" 12 in }\n'
+                              'pipe b { along [(0,10), (40,10)]; invert 95 ft; diameter 15 in; material RCP; '
+                              'embedment "No. 57" crown }\n'
+                              'pipe c { along [(0,20), (40,20)]; invert 95 ft; diameter 15 in; material RCP }'))
+    a, b, c = (pipes.resolve(m, n) for n in "abc")
+    assert a.embed == pytest.approx(a.od + 12 * IN) and b.embed == pytest.approx(b.od)
+    assert c.embed == pytest.approx(c.od / 2)

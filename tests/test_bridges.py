@@ -209,7 +209,10 @@ class Controller:
         self.bus.stop()
 
     def send(self, kind, m, topic_machine=True):
-        """Publish a message on the machine's topic of that kind (or the site's, with `topic_machine=False`)."""
+        """Publish a message on the machine's topic of that kind (or the site's, with `topic_machine=False`). An
+        order made without a time is given now's, as a controller gives it: a real machine takes none without."""
+        if kind == "order" and wire.parse_ts(m["timestamp"]) <= wire.UNSTAMPED:
+            m = {**m, "timestamp": wire.header(0, time.time())["timestamp"]}
         self.bus.pub(wire.topic(self.site, self.machine if topic_machine else None, kind), m, qos=1)
 
     def latest(self, settle=0.5):
@@ -304,7 +307,7 @@ def test_vda5050_robot_runs_dirtlathe_orders(model, mqtt_broker, monkeypatch):
         x_paused = robot.x
         time.sleep(0.5)
         assert robot.x == x_paused
-        ctl.send("instantAction", wire.instant_action("yard", "dz1", 3, "resume", "test"))
+        ctl.send("instantAction", wire.instant_action("yard", "dz1", 3, "resume", "test", ts=time.time()))
         ctl.wait(lambda m: m["driving"])
         time.sleep(0.3)
         assert not robot.paused and robot.x > x_paused

@@ -382,3 +382,70 @@ def test_a_condition_is_not_a_number(example_src):
     for text in ("(0 / 0 > 1) + 1", "1 - done(strip_A)", "2 * (elapsed() > 1 min) > 1", "(elapsed() > 1 min) / 2 > 0"):
         _, diags = check(parse(example_src + f"\nrule r {{ when {text}; do stop all }}\n"))
         assert any("not on a true/false condition" in d.msg for d in diags if has_errors([d])), text
+
+
+def test_in_tolerance_of_a_stockpile_does_not_end_the_run(example_src):
+    """The conditions take a stockpile where they take a zone. `in_tolerance(sp1)` passed the check and then ended
+    the run with a KeyError: a stockpile has no tolerance of its own. It gets the 0.1 ft of a zone that states none."""
+    model, diags = check(parse(example_src.replace("until in_tolerance(pad)", "until in_tolerance(sp1)")))
+    assert not has_errors(diags)
+    s = quiet(model, events=Events.none())
+    assert s.tolerance("sp1") == pytest.approx(0.1 * 0.3048) and s.tolerance("pad") == pytest.approx(0.1 * 0.3048)
+    until = model.tasks["finish_pad"]["until"]
+    assert evaluate(until, s) in (True, False)                 # the condition itself can be worked out
+
+
+def test_area_where_compares_for_equal_and_unequal(example_src):
+    """`==` and `!=` are comparisons like the other four, and passed the check; in `area where` they ended the run
+    with KeyError('=='). They compare cell by cell, to within the rounding a change of units leaves."""
+    from dirtlathe import ast as A
+    from dirtlathe.grid import cell_eval
+    actual, design = np.array([[1.0, 2.0, 3.0]]), np.array([[1.0, 2.5, 3.0]])
+    tree = parse("dirtlathe 0.0.1\nzone z { role cut; area where residual == 0 ft }\n")
+    where = next(s for d in tree.decls for s in d.stmts if s.key == "area").args[1]
+    assert cell_eval(where, actual, design, 0.3048).tolist() == [[True, False, True]]
+    unequal = A.BinOp("!=", where.left, where.right, where.pos)
+    assert cell_eval(unequal, actual, design, 0.3048).tolist() == [[False, True, False]]
+    # Rounding noise is not a difference, a tenth of a millimetre is, and a cell with no height is neither.
+    noisy = np.array([[1.0 + 1e-13, 2.5 + 1e-4 / 0.3048, np.nan]])
+    assert cell_eval(where, noisy, design, 0.3048).tolist() == [[True, False, False]]
+    assert cell_eval(unequal, noisy, design, 0.3048).tolist() == [[False, True, False]]
+    # Two conditions compared, and a condition of numbers alone: each ended the run in its own way.
+    def cond(text):
+        tree = parse(f"dirtlathe 0.0.1\nzone z {{ role cut; area where {text} }}\n")
+        return next(s for d in tree.decls for s in d.stmts if s.key == "area").args[1]
+    both = cell_eval(cond("(residual > -1 ft) == (design > 2.2 ft)"), actual, design, 1.0)
+    assert both.tolist() == [[True, False, True]]             # (0, -0.5, 0 over -0.3 m) against (1, 2.5, 3 over 0.67 m)
+    assert bool(cell_eval(cond("1 / 0 > 0"), actual, design, 1.0)) is True
+    # An infinity is the same as itself and as nothing else; and what is no number is neither the same nor different.
+    assert bool(cell_eval(cond("1 / 0 == 1 / 0"), actual, design, 1.0)) is True
+    assert bool(cell_eval(cond("1 / 0 != 1 / 0"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("1 / 0 == 5"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("1 / 0 != 5"), actual, design, 1.0)) is True
+    assert bool(cell_eval(cond("0 / 0 == 0 / 0"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("0 / 0 != 5"), actual, design, 1.0)) is False
+    assert bool(cell_eval(cond("not (1 < 2)"), actual, design, 1.0)) is False
+
+
+def test_a_task_no_passes_are_planned_for_is_said_at_the_start(example_src):
+    """`op haul`: the planner makes no pass for it. The run used to say nothing and wait; it says so once, at the
+    start, and the task is done when its `until` holds."""
+    src = example_src.replace("machine dz1 {", "machine dz1 { caps [cut, push, spread, finish, haul];", 1)
+    i = src.index("task finish_pad")
+    src = src[:i] + src[i:].replace("op    finish", "op    haul", 1)
+    model, diags = check(parse(src))
+    assert not has_errors(diags), [d.msg for d in diags if d.level == "error"]
+    lines: list[str] = []
+    Sim(model, base_dir=EXAMPLES, log=lines.append, events=Events.none())
+    assert sum("NOT PLANNED: task finish_pad" in ln for ln in lines) == 1
+
+
+def test_a_bucket_is_as_wide_as_the_program_says(example_src):
+    """A machine works as wide as its blade, drum or bucket. A loader's `bucket_width` was passed over, and it was
+    taken to be 8 ft wide."""
+    src = example_src.replace("machine dz1 {",
+                              "machine ld1 { class ctl; bucket_width 3.5 ft; lift 500 lb }\nmachine dz1 {")
+    model, diags = check(parse(src))
+    assert not has_errors(diags), [d.msg for d in diags if d.level == "error"]
+    s = quiet(model, events=Events.none())
+    assert s.machines["ld1"].width == pytest.approx(3.5) and s.machines["dz1"].width == pytest.approx(12.0)

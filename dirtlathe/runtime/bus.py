@@ -199,8 +199,11 @@ class Bus:
 
         What cannot be read is dropped, except on the topics of `NEVER_DROPPED`: there it is passed on as
         {"malformed": how it began}, which every reader of those topics takes as a stop. Somebody wanted to say
-        something about stopping, and what is unclear is a stop."""
-        if self.inbox.qsize() >= MAX_INBOX and not msg.topic.endswith(NEVER_DROPPED):
+        something about stopping, and what is unclear is a stop. Past `MAX_INBOX`, plain heartbeats on `/safety` are
+        dropped too so a frozen program does not grow without limit; every stop, hold, resume and unreadable message on
+        `NEVER_DROPPED` is still kept."""
+        full = self.inbox.qsize() >= MAX_INBOX
+        if full and not msg.topic.endswith(NEVER_DROPPED):
             self.lost += 1                            # bounded memory: the program is hung, or someone floods it
             return
         # Not ours: ignore malformed traffic. JSON nested thousands deep raises RecursionError; nothing a stranger
@@ -213,11 +216,23 @@ class Bus:
             except ValueError:
                 if self.raw:
                     payload = data.decode("utf-8")
+            # The controller's heartbeat comes five times a second on /safety, and a program that has frozen reads
+            # none: the inbox grew without limit. Once it is full, what is certainly a plain heartbeat is dropped, and
+            # nothing else on these topics: every stop, hold, resume and unreadable message is kept, in its order.
+            # It is the newest that go, not the oldest. A program that wakes then finds only heartbeats from before it
+            # froze, which a real machine does not count as fresh (`guard.Beat`), so it stops for want of one. Had the
+            # newest been kept, it would have woken to a fresh one and driven on, with all it missed still unread.
+            if (full and msg.topic.endswith("/safety") and isinstance(payload, dict)
+                    and payload.get("command") == "heartbeat"):
+                self.lost += 1
+                return
             if self.raw:
                 self.inbox.put((msg.topic, payload))
                 return
         if isinstance(payload, dict):                               # every dirtlathe message is a JSON object
-            self.inbox.put((msg.topic, payload))
+            # One the broker had kept (retained) is marked as such: it says what was so when it was sent, which may be
+            # hours ago. An e-stop or a stop that was kept still holds; a "go on" that was kept is nobody saying so now.
+            self.inbox.put((msg.topic, Kept(payload) if getattr(msg, "retain", False) else payload))
         elif msg.topic.endswith(NEVER_DROPPED) and not self.raw:
             self.inbox.put((msg.topic, {"malformed": bytes(data[:40]).decode("utf-8", "replace")}))
 
@@ -230,6 +245,7 @@ class Bus:
         """
         self.subs = subs
         try:
+            # Seconds. The broker gives a silent client up after 1.5 times this (7.5 s) and publishes its last will.
             self.c.connect(self.host, self.port, keepalive=5)
         except OSError as e:                          # refused, unreachable, unknown host, TLS handshake failed
             # paho does not close the socket when the TLS handshake fails; it is left to the garbage collector.
@@ -330,7 +346,15 @@ def tolerant(topic: str) -> Iterator[None]:
     try:
         yield
     except (KeyError, TypeError, ValueError, AttributeError, IndexError, ArithmeticError, RecursionError) as e:
-        print(f"dirtlathe: ignored a malformed message on {topic}: {e!r}", file=sys.stderr, flush=True)
+        # Saying so must not do what the message could not: with the output going to a full disk, or to a pipe nobody
+        # reads any more, the print itself fails, and that ended the program that had just survived the message.
+        with contextlib.suppress(OSError, ValueError):
+            print(f"dirtlathe: ignored a malformed message on {topic}: {e!r}", file=sys.stderr, flush=True)
+
+
+class Kept(dict):
+    """A message the broker had kept and handed over when this program subscribed, and not one sent just now. It is
+    the message, and can be told from a fresh one with `isinstance`."""
 
 
 class Clock:

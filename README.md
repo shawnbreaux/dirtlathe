@@ -193,6 +193,9 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe drive` | One machine, one straight line, nothing dug: a real machine's first movement |
 | `dirtlathe preflight` | Before an ArduPilot machine is started: its settings, position, a known mark, the broker |
 | `dirtlathe stoptime` | Time a stop of an ArduPilot machine and measure how far it goes, from its own reports |
+| `dirtlathe fieldkit` | Write the first drive's program, the autopilot's settings files and the watchdog script into a folder |
+| `dirtlathe record` | Write every message of a site to a file as it arrives; needs no ground surfaces |
+| `dirtlathe fieldlog` | Gather a day's logs, the versions and the autopilot's settings into one dated folder |
 | `dirtlathe nmea` | Publish an RTK receiver's position as a machine's state (GGA, or an AgOpenGPS GPS board's `$PANDA` and `$PAOGI`) |
 | `dirtlathe blade` | A grade box beside AgOpenGPS: hold a blade, and its tilt, to the next-pass surface through OpenGrade valve boards; tune a board by measuring its valve |
 | `dirtlathe terrain` | Grid a lidar scan onto the site; publish scans as they are written (`--watch`), with the person-sized things in them (`--objects`) |
@@ -382,7 +385,7 @@ is done.
 task ditch {
   op      cut
   zone    strip
-  by      class grader
+  by      class dozer
   max_cut 0.4 ft per pass
   along   [(20, 20), (60, 50), (100, 100)]
   spoil   -> sp1
@@ -486,7 +489,8 @@ dirtlathe deliver job.dirt sp1 12 --loose             --broker mqtts://superviso
   phone heard where nobody is seen stops the machines. Wi-Fi alone places nobody: its circle is about 170 m
   across a site. See "People on foot" in [docs/FIELD.md](https://github.com/shawnbreaux/dirtlathe/blob/main/docs/FIELD.md).
 - **Nothing depends on one message.** A machine announces itself again after every reconnect, sensors repeat
-  what they see, and the e-stop is retained, so a dropped radio link or a restarted broker heals by itself.
+  what they see, and the e-stop is retained, so after a dropped radio link or a restarted broker everyone knows again
+  where things stand. A real machine that stopped meanwhile stays stopped until a person resumes it.
 
 dirtlathe works with the equipment through files and simple streams, with no vendor SDKs: LandXML next-pass
 surfaces for **Cat Grade with 3D** (and Trimble, Topcon, Leica), `.agd` design grids for **OpenGrade3D**,
@@ -606,13 +610,13 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/photo.py` | An aerial photo under the map: PNG or JPEG with a world file, or a GeoTIFF |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 794 tests: the console on a phone over HTTPS, paired by QR code (in a real browser too), pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 1,064 tests: the console on a phone over HTTPS, paired by QR code (in a real browser too), pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 794 tests, about 8 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 1,064 tests, about 25 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe
@@ -624,7 +628,7 @@ tests against it, and runs lint, type checks and a reproducibility check of the 
 
 ## Status and safety
 
-v0.0.18 is an early draft; the language and wire format will change. Releases are pre-releases on
+v0.0.19 is an early draft; the language and wire format will change. Releases are pre-releases on
 [GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](https://github.com/shawnbreaux/dirtlathe/blob/main/CHANGELOG.md) says what each one changed. **dirtlathe does not make a
 machine safe.** Machines directed by dirtlathe need their own certified safety systems and a site risk
 assessment (ISO 17757). The reference simulator is a test tool, not a planner for real equipment.

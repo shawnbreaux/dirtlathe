@@ -65,9 +65,12 @@ CARRY_FT = 0.5               # how far above the ground the edge is carried wher
 MAX_SLOPE = 0.35             # the steepest cross slope asked of the tilt (rise over run; about 19 degrees)
 MOVE_M = 0.2                 # with one antenna, the heading is the direction of the last move this long
 PERIOD_S = 0.1               # how often the boards are written to; the Nano stops its valve after 0.28 s of silence
+MAX_SENDERS = 8              # addresses remembered as having sent sentences: two is already one too many (see `run`)
 AOG_FRESH_S = 2.0            # AgOpenGPS is taken to be steering only if it said so this recently
 SIDE_BY_SIDE = 0.7           # two antennas count as side by side if the line between them is within 45 degrees
                              # of square to the direction of travel (the sine of the angle between the two)
+# Two pieces of advice that several error messages end with: what else may be wrong when the tilt valve seems to work
+# the wrong way round, and where a blade's roll can come from.
 WRONG_ROLL = ("; or the roll is read the wrong way round: for a receiver's own $GNHPR give --heading-offset 90 in "
               "place of -90 or -90 in place of 90, for a board's roll give or drop --roll-invert")
 NO_ROLL = ("the blade's roll: two antennas side by side on the blade, read from a board ($PAOGI, the Teensy valve "
@@ -200,6 +203,8 @@ class GradeBox:
 
 # -- tuning by measurement -------------------------------------------------------------------------
 LEVELS = tuple(range(30, 256, 15))       # the valve duties tried, in 255ths, from gentle to full
+# One trial of a valve duty, in seconds: the blade is left to settle, the valve is pulsed, then rested; and the start
+# of the pulse, while the blade is still getting under way, is left out of the speed measured.
 SETTLE_S, PULSE_S, REST_S, SKIP_S = 2.0, 1.0, 0.5, 0.3
 FAST_MM_S = 150.0                        # once both directions move this fast, no stronger duty is tried
 MIN_TAU_S = 0.3                          # the quickest response asked of the loop
@@ -444,7 +449,8 @@ class Link:
         self.buf = b""
 
     def read(self) -> list[bytes]:
-        """Everything that has arrived: whole datagrams from a UDP socket, one chunk from a stream."""
+        """Everything that has arrived: whole datagrams from a UDP socket, one chunk from a serial port, and from a
+        TCP stream as many chunks as have come, up to 65 a call."""
         out: list[bytes] = []
         try:
             if self.serial is not None:
@@ -452,7 +458,7 @@ class Link:
                 return [chunk] if chunk else []
             while self.sock is not None and self.datagrams:
                 chunk, sender = self.sock.recvfrom(4096)
-                if chunk.startswith(b"$"):
+                if chunk.startswith(b"$") and len(self.senders) < MAX_SENDERS:
                     self.senders.add(sender[0])
                 if self.only is None or sender[0] == self.only:
                     out.append(chunk)

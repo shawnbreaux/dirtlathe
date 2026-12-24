@@ -252,6 +252,7 @@ async function importFiles(files) {
   files = [...files];
   if (!files.length || busy) return;
   busy = true;
+  // Programs first, then zips, then the files they name, so a new site exists before its files are sent.
   const rank = (f) => /\.dirt$/i.test(f.name) ? 0 : /\.zip$/i.test(f.name) ? 1 : 2;
   files.sort((a, b) => rank(a) - rank(b));
   const fresh = files.some((f) => rank(f) < 2);
@@ -355,6 +356,7 @@ $("pair").onclick = async () => {
       `link on it:<br><span style="word-break:break-all">${esc(r.link)}</span></p>`;
   } catch (e) { toast(e.message, 7000); }
 };
+// The card for pairing phones: the address, its fingerprint and the paired devices. Hidden without --remote.
 function drawDevices(s) {
   $("phoneCard").style.display = s.remote ? "" : "none";
   if (!s.remote) return;
@@ -402,6 +404,7 @@ function drawProgram(s) {
 // A finished simulation: headline numbers, each task's passes and times, and the before/after plot.
 function drawResult(sim) {
   const r = sim.report, tg = r.true_ground;
+  // One headline figure: its value over its label.
   const k = (v, l) => `<div class="kpi"><div class="v">${v}</div><div class="l">${l}</div></div>`;
   let h = `<h2 style="margin:0 0 12px">Simulation of ${esc(sim.site)}: ${r.finished ? "finished" : "not finished"}</h2>` +
     `<div class="kpis">` + k(`${tg.within_tolerance_pct}%`, "of the finish zone in tolerance") +

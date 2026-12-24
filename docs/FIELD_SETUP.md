@@ -14,13 +14,16 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
   machine is, not which way it faces. A machine on tracks turns on the spot, so this matters. Either
   - a receiver with two antennas (a Unicore **UM982**, both antennas on the machine a fixed distance apart): `GPS1_TYPE`
     25 and `EK3_SRC1_YAW` 2, with the antennas' offsets as
-    [ArduPilot describes](https://ardupilot.org/copter/docs/common-gps-for-yaw.html); or
+    [ArduPilot describes](https://ardupilot.org/copter/docs/common-gps-for-yaw.html).
+    `loader_um982.param` (below) holds these settings; or
   - a compass on the autopilot's I2C port, on a mast well away from the engine and the steel, calibrated on the machine
     with the engine running; or
   - neither (`EK3_SRC1_YAW` 8): ArduPilot then works the heading out from movement. It has none until the machine has been
     driven by hand, and at 1 mph there is little movement to work with. **Do not count on it.**
 
-  `dirtlathe preflight` says which one the autopilot is set to, and says `NOT OK` to a compass that is not there.
+  `dirtlathe preflight` says which one the autopilot is set to, and says `NOT OK` to a compass that is not there, to
+  the receiver's heading with a one-antenna receiver set up (`GPS1_TYPE` 24), and to a receiver that reports none
+  (an antenna without sky, or its offsets not set).
 - **How the actuator's controller behaves when its signal stops.** dirtlathe keeps the autopilot sending the neutral pulse
   when it is disarmed. If the autopilot loses power there is no pulse, and a Pololu Jrk then stops its actuator **where it
   is**, lever pushed. Set the controller to return to neutral on a lost signal if it can; the engine's relay is what
@@ -28,10 +31,24 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
 
 ## 1. The autopilot
 
+`dirtlathe fieldkit DIR` writes the files named here into a folder: `first_drive.dirt`, `loader.param`,
+`loader_um982.param` and this version's `kill_watchdog.lua`. Installed with pip there is no `examples/` folder.
+
 1. Load **ArduPilot Rover 4.7.3** (the version SAFETY.md was measured on) for your board.
-2. Load [`examples/field/loader.param`](../examples/field/loader.param), and read its comments: outputs 1 and 3 are the
-   levers, 11 the engine's relay.
+2. Load [`loader.param`](../examples/field/loader.param), and read its comments: outputs 1 and 3 are the
+   levers, 11 the engine's relay. It sets no heading source, because that is the choice above. For a UM982 with two
+   antennas load [`loader_um982.param`](../examples/field/loader_um982.param) after it, and **measure the antenna
+   offsets on the machine**: the file's are placeholders. Until a heading source is set, `preflight` says `NOT OK` to
+   the heading.
 3. Copy `kill_watchdog.lua` to `APM/scripts/` on the SD card, and restart.
+4. The engine's relay has to come up off: `RELAY1_DEFAULT` 0 and `RELAY1_INVERTED` 0 (`loader.param` sets the
+   first). The bridge reads both and does not start otherwise.
+
+**The UM982 settings have not been tried on a receiver.** They are read from ArduPilot's documentation and its
+Unicore driver: the receiver's port to the autopilot at 230400 baud (`SERIAL3_BAUD` 230), because the driver gives
+up the heading when the receiver's heading message is late, and a slower port can fall behind. Whether ArduPilot sets
+the receiver's messages up by itself or the receiver needs its maker's commands first is one of the things to find
+out on the bench: `preflight` says whether a heading arrives.
 
 ## 2. The computers
 
@@ -42,10 +59,17 @@ python3 -m venv ~/dirtlathe && . ~/dirtlathe/bin/activate
 pip install "dirtlathe[mavlink] @ git+https://github.com/shawnbreaux/dirtlathe"
 ```
 
-The same version on both (`preflight`, `drive` and `stoptime` are new in 0.0.18), and the same copy of the program. On the laptop, the broker, as [RUNTIME.md](RUNTIME.md)
-describes ("Securing the broker"): `dirtlathe broker first_drive.dirt --host site-server --address ADDRESS`. Copy
-`ca.crt` and `clients/loader.password` to the Pi. Both computers must take their time from the same place; `preflight`
-compares them.
+`[mavlink]` brings pymavlink, the MQTT client and pyserial, which a serial port such as `/dev/ttyACM0` needs.
+`dirtlathe --version` has to say the same on both, and both need the same copy of the program: a machine does not go
+by the heartbeat of a controller of another version or another program, and its bridge says so once. On the laptop,
+the broker, as [RUNTIME.md](RUNTIME.md) describes ("Securing the broker"):
+`dirtlathe broker first_drive.dirt --host site-server --address ADDRESS`. Copy `ca.crt` and `clients/loader.password`
+to the Pi. Both computers must take their time from the same place, to within a second; `preflight` compares them.
+The bridge refuses a broker on another computer that is not the secured one.
+
+On a Raspberry Pi (**read, not tried**): the user that runs the bridge has to be in the group `dialout` to open the
+serial port, and a Pi without a network at the field has no time source: give it one (the laptop as its NTP server,
+or a clock module) before trusting `preflight`'s comparison.
 
 **Do not have the Pi start the bridge by itself** (a systemd service, a line in cron): starting the bridge switches the
 engine's relay on. A person starts it, standing at the machine or having it in sight.
@@ -63,6 +87,12 @@ str2str -in tcpcli://BASE-ADDRESS:2101 -out serial://ttyUSB0:115200             
 (The password can be seen in the Pi's list of programs.) Set the receiver to take RTCM on that port and to send the
 autopilot its position on the other; its maker's guide has the commands. Without corrections the fix drops from
 `rtk-fixed`, and the bridge holds the machine: that is a line of the checklist.
+
+**How soon it drops is the receiver's setting, not dirtlathe's.** A Unicore receiver goes on reporting an RTK
+solution for a set time after the corrections stop (`CONFIG RTK TIMEOUT`, in seconds; its commands manual gives a
+range of 1 to 1800, and states no default). Set it short, a few seconds, save it, and write the number
+on the checklist: until it has run out, a machine whose corrections have ended drives on with a position that is
+getting worse. Read from the manual, not tried on a receiver.
 
 ## 4. The program
 
@@ -85,6 +115,7 @@ dirtlathe mavlink first_drive.dirt --machine loader --vehicle /dev/ttyACM0 --ori
      --fence-margin 5 --broker mqtts://loader@site-server 2>&1 | tee -a bridge.log
 
 # on the laptop: one straight line, 30 ft, nothing dug. It waits for the resume, and THEN DRIVES AT ONCE
+dirtlathe record first_drive.dirt -o wire.jsonl --broker mqtts://supervisor@site-server   # another window: every message
 dirtlathe drive first_drive.dirt --machine loader --to 45,30 --broker mqtts://controller@site-server | tee -a drive.log
 dirtlathe resume first_drive.dirt --broker mqtts://supervisor@site-server        # in another window, all clear
 
@@ -92,17 +123,27 @@ dirtlathe resume first_drive.dirt --broker mqtts://supervisor@site-server       
 dirtlathe stoptime --vehicle /dev/ttyACM1 --record stops.jsonl --name "RC kill"
 ```
 
-The first time, the bridge changes the autopilot's settings and asks for one more restart.
+The first time, the bridge changes the autopilot's settings and asks for one more restart. The bridge and `drive`
+print the time of day before every line. **One bridge for one machine**: a second one started for the same machine
+ends at once. **A resume counts for 3 s**: give it when the site is clear, and if the machine does not set off, look
+at the bridge's output before giving another (one the broker had kept, one that says no time, and one older than 3 s
+by the machine's clock are refused, and so is an order that says no time).
 
 ArduPilot's port list for the Matek H743 has a second USB port on the same cable (`OTG2`, the last in its list, which
-makes it `SERIAL8`). If it shows on the Pi as `/dev/ttyACM1`, that is the port for `stoptime`; `SERIAL8_PROTOCOL` 2 is
-MAVLink. Otherwise use a telemetry port with a USB adapter.
+makes it `SERIAL8`). If it shows on the Pi as `/dev/ttyACM1`, that is the port for `stoptime`. `SERIAL8_PROTOCOL` has
+to be 2 (MAVLink 2) for that, which ArduPilot's parameter list gives as its default: look, `loader.param` does not set
+it. Otherwise use a telemetry port with a USB adapter.
 
 On stands (the checklist's part C) `drive` pushes the levers as it would on the ground. The machine does not move, so
 after 20 s the bridge stops it (`vehicleNotMoving`): that is expected, and is itself one of the checks.
 
 ## 6. Keep
 
-`bridge.log`, `drive.log`, `stops.jsonl`, `marks.jsonl`, the program, `pip freeze > versions.txt`, and the newest files
-of `APM/LOGS/` on the autopilot's SD card, in one folder with the day's date. With them a stop that went wrong can be
-looked at afterwards; without the autopilot's log it cannot.
+```
+dirtlathe fieldlog days bridge.log drive.log wire.jsonl stops.jsonl marks.jsonl first_drive.dirt --vehicle /dev/ttyACM1
+```
+
+makes a folder named for the date and time inside `days`, copies those files into it (it says which were not there),
+and adds `versions.txt` (dirtlathe, Python, every package) and, with `--vehicle`, `autopilot.param`: every setting of
+the autopilot as it stood. It only asks and listens. Add the newest files of `APM/LOGS/` from the autopilot's SD card
+by hand. With them a stop that went wrong can be looked at afterwards; without the autopilot's log it cannot.

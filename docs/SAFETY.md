@@ -21,7 +21,7 @@ review)*, each with a test that fails on the code as it was.
 |---|---|---|
 | Orders | `dirtlathe run` → order → bridge → mission → HOLD to AUTO (`runtime/mavlink.py`, `pause`) | The bridge's `go` (`runtime/bridge.py`): no stop in force, no latch, good fix, no fault, fresh heartbeat |
 | Arming | `Vehicle.arm`, only from `pause(False)` | The same; never after an e-stop |
-| `resume` | `dirtlathe resume`, the console's button, or any client allowed to publish it | A person. A rule's own resume never starts a real machine |
+| `resume` | `dirtlathe resume`, the console's button, or any client allowed to publish it | A person. A rule's own resume never starts a real machine. A real machine takes one only if it says when it was given, that was at most 3 s ago by the machine's clock, and the broker had not kept it from earlier |
 | The blade's actuator | `runtime/blade.py` → `implement` → servo output | Moves only while the machine may; frozen while it is stopped |
 | `--blade-zero` | Lowers the blade at once when the command is run | **Nothing: stand clear before running it** |
 | `dirtlathe conform` | Drives short passes, and sends its own resume | The person who runs it |
@@ -46,7 +46,8 @@ review)*, each with a test that fails on the code as it was.
 | Vehicle not heard from while it drives or is stopping | Bridge, 3 s after its last heartbeat → e-stop and relay off (the vehicle may still hear) | Bridge, autopilot's receiving side |
 | Fewer than 3 positions a second from the vehicle | Bridge → HOLD within 3 s (`vehiclePositionSeldom`). The checks need them; ten a second are asked for | Bridge, autopilot |
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
-| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. The engine keeps running: the bridge is there to stop it. At the start the relay stays off until the script is heard | Bridge, autopilot |
+| The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. The engine keeps running: the bridge is there to stop it. (A script that fails cuts the engine itself, before it falls silent.) At the start the relay stays off until the script is heard | Bridge, autopilot |
+| Told to stop (or stopped by losing its position), not yet seen to stand, and no position for 2 s | Bridge → e-stop and relay off (`NO POSITION`). One that stood when the position went keeps its engine | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
@@ -83,6 +84,8 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | Nothing is heard from the vehicle (its radio's sending side, a cable) while it drives or before it was seen to stand *(audit, 21 Dec)* | Held and latched (`vehicleLinkLost`), but **the bridge's own heartbeat kept the engine's relay on** for as long as it ran, with nobody able to see whether the machine had stopped | E-stop and relay off 3 s after the last heartbeat (`bridge.check`, `guard.standing`). **The engine and the bridge then have to be started again.** A vehicle that was standing, nothing asked of it, keeps its engine. A position that has stopped coming is no longer read as "it stands" (`mavlink.position_known`) |
 | A vehicle is disarmed by somebody after the bridge armed it and before it was seen in AUTO *(audit, 21 Dec)* | **Armed again a second later**: only one already seen in AUTO counted as stopped by somebody | Not armed again until a resume (`vehicleStoppedItself`). An autopilot that refuses to arm is asked once a second, not fifty times |
 | `--no-vehicle-setup` with `--kill-relay`, the autopilot's ground station still an operator's laptop *(audit, 21 Dec)* | Started. **The watchdog then watched the laptop**: a crashed bridge left the engine running while the laptop was connected | The bridge reads `MAV_GCS_SYSID` and will not start unless it is 254 (`mavlink.Vehicle._watched`) |
+| The autopilot takes a range of ground stations for its own (`MAV_GCS_SYSID_HI` 255, ArduPilot 4.7), the bridge being 254 *(readiness review, 23 Dec)* | **Not looked at.** An operator's laptop then counted as well: left connected, its heartbeat kept the failsafe from holding and the watchdog from cutting the engine after the bridge had crashed | The bridge sets it to 0 and says so; with `--no-vehicle-setup` it will not start (`mavlink.Vehicle._one_station`). `preflight` names it among what the bridge will set |
+| The autopilot is set to take its heading from the receiver (`EK3_SRC1_YAW` 2 or 3), and the receiver has one antenna *(readiness review, 23 Dec)* | `dirtlathe preflight` said **ok, "from a receiver with two antennas"**, by that one setting | It reads which receiver is set up: one with two antennas is ok, the one-antenna Unicore (`GPS1_TYPE` 24) is `NOT OK`, any other is to be looked at. And it reads the receiver's reports: no heading coming is `NOT OK` (`preflight._heading`, `yaw_check`). **Only `preflight` looks: the bridge does not check where the heading comes from** |
 | The site e-stop is pressed when the bridge starts *(audit, 21 Dec)* | The engine's relay was **switched on**, then off about 0.1 s later when the e-stop was read | What the broker has kept is read before the vehicle is touched: the relay is never switched on (`run_bridge`) |
 | A people sensor's messages are held up on the way and delivered together *(audit, 21 Dec)* | Each counted as hearing from the sensor **now**, so a "nobody" seconds old stood, and the 4 s limit started again | Over 1 s later than the quickest from that sensor does not count (`controller.SENSOR_LATE_S`): a late "nobody" is not believed, a late person is. **A sensor whose clock is set back looks late until a person's resume** |
 | A people sensor sends a message that cannot be read *(audit, 21 Dec)* | Counted as hearing from it, **its last "nobody" left standing** | Taken as "cannot tell": a person everywhere, until one that can be read comes |
@@ -120,6 +123,20 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | The broker refuses a subscription, or never confirms it *(second review)* | The program ran on, **deaf to that topic**, and said nothing | It does not start, and names the topic. After a reconnect it leaves the broker, so a machine hears no heartbeat and stops |
 | A phone, tracker or scanner stamps its message with a time that is no time (NaN, Infinity, `true`) *(second review)* | Infinity counted as **this very moment**; the others gave a fix whose age was no number | Refused; the last good fix goes on growing (`tags.Tags._when`) |
 | Memory in long runs | The inbox had no limit | 10,000 messages, stops never dropped. A whole bridge at work for 6 minutes, 180 orders and 60 GPS faults: 69.0 MB throughout, threads and open files constant. A run of hours has not been made |
+| The controller's disk is full: its `--record` file, its log or its schedule files cannot be written *(long-run check, 23 Dec)* | The record was written before each order and each rule's stop was sent: the write failed, **the stop was never sent and the controller ended**, and the machines stopped only when its heartbeat ran out, 0.8 s later. A log line or a schedule save that failed ended it the same way | Sent first, then recorded. A record that cannot be written is closed and said so once; nothing reads it back, so nothing is forgotten by it. A log line that cannot be printed, a schedule save that fails and the report of a malformed message end nothing (`controller.Controller.emit`, `run_controller`, `StatusFiles`, `bus.tolerant`). **Tried with a file that refuses every write, not on a disk that is really full** |
+| The schedule files are large (thousands of stoppages) or their disk is slow *(long-run check, 23 Dec)* | They were written in the controller's loop, between two heartbeats: about 0.12 s at the 2,000-stoppage limit on the computer it was measured on, more on a slower one, of the 0.8 s the machines allow | Written by a thread of their own. Only the newest save that waits is made, never an older one after a newer one, and the last one of a run is waited for 5 s at most (`StatusFiles`). **The 0.12 s was not measured again** |
+| A program has frozen and reads no messages *(long-run check, 23 Dec)* | Heartbeats were exempt from the inbox's limit with everything else on the safety topic: **its memory grew for as long as it hung** | Past the limit a plain heartbeat is dropped, and nothing else on the stop topics: every stop, hold, resume, e-stop, instant action and unreadable message is kept, in order. It is the newest heartbeats that go, so a program that wakes finds none it may count as fresh, and stops (`bus.Bus._on_message`). A flood of real stops or of unreadable messages still grows it: those are never dropped |
+| Many connections to the live map or the console are opened and left open, or a viewer stops reading *(long-run check, 23 Dec)* | Each held a thread for as long as it stayed: 200 stalled viewers, 200 threads | 64 at a time on each listener, 503 past that; one that sends no request or takes nothing of what is written to it is dropped after 30 s (the map) or 60 s (the console) (`httpcap.CappedServer`). A recording that cannot be written ends the recording, not the map |
+| People sensors report under more names than a site has sensors (one that restarts under a new name each time, or anybody who may publish detections) *(review for long runs, 23 Dec)* | Something was kept for every name, for good: 20,000 names, 4.8 MB, measured | 1,024 are kept track of by name (`controller.MAX_SENSORS`; `dirtlathe sense` uses one for each camera zone, tag and sighting). One more is not kept and is not ignored: it counts as a sensor that cannot tell, a person everywhere, so **the site stops until a person's resume, and again for as long as such a sensor goes on reporting**. One named with `--expect-sensor` is never one too many. A machine keeps the stops of rules that are not the program's own by name up to 64 in the same way, and one more still stops it (`machine.MAX_RULES`) |
+
+| A resume the broker had kept, one that says no time, or one given up to 10 s ago *(readiness review, 23 Dec)* | **Set the machine going.** A retained resume would do so at every start of the bridge; 10 s is long enough for somebody to have walked in | Refused on a real machine, with the reason printed: kept, untimed, or older than 3 s (`machine.RESUME_MAX_AGE_S`). The clocks have to agree to a second |
+| An order that says no time, or one the broker had kept *(readiness review, 23 Dec)* | Its age could not be asked, so it was **not asked** | Refused (`orderInvalid`); a kept one is not taken by a real machine's bridge |
+| Two bridges are started for one machine *(readiness review, 23 Dec)* | Both ran. Each sent the autopilot the heartbeat its watchdog waits for, so **one that crashed left the engine running on the other's**, and each undid the other's commands | The second hears the first report the machine's state within a second of starting, and ends there, the vehicle held |
+| The engine's relay is set to come up on when the autopilot starts (`RELAY1_DEFAULT` 1), or inverted *(readiness review, 23 Dec)* | `preflight` said so; **the bridge started** | The bridge reads both and does not start |
+| A lever is jammed, the machine is told to stop, and its position is gone while the autopilot is still heard *(readiness review, 23 Dec; "Still open" 15)* | Held, **engine running**, for as long as the position stayed away | Engine cut 2 s after the position went (`bridge.BLIND_S`). The cost: a receiver that dies while the machine drives cuts the engine too |
+| The bridge is ended (Ctrl-C, SIGTERM) and its relay-off command is lost on the way *(readiness review, 23 Dec)* | It went on sending its heartbeat while it waited up to 2 s for the answer, so **the watchdog had no silence to act on** | No heartbeat from the moment it lets go, and the command five times a second: the watchdog cuts at 0.8 s whatever becomes of it |
+| The broker is on another computer and open *(readiness review, 23 Dec)* | The bridge started; anybody on that network could resume the machine | Not started, unless `--allow-open-broker` is given |
+| The site computer and the machine's run different versions, or different copies of the program *(readiness review, 23 Dec)* | Not looked at | The controller's heartbeat names its version and the program; a real machine does not go by another's, and says so once |
 
 ## How long a stop takes
 
@@ -147,6 +164,20 @@ reports the site unknown 2.5 s after Frigate's last answer (2.6 s measured again
 A machine that creeps after a stop was tried on the stand-in vehicle only (0.13 m/s with the autopilot in HOLD: relay
 off within 3 s on a quiet computer, within 5 s on CI runners, where position noise sometimes reads the crawl as
 standing and the 0.5 m creep limit trips instead, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
+
+The table is one run. Over the 26 CI runs looked at on 23 December the rover was at rest, at the median, 1.64 s after
+the bridge was killed (1.79 s at most), 1.67 s when a whole site's bridge was (1.89 s at most), 1.66 s after the
+controller and 1.62 s after the broker: 0.6 to 0.9 s until the autopilot holds, then about 0.9 s of braking.
+
+Measured again for 0.0.19, on the code that was released (one run, 23 December): at rest 1.75 s and 1.68 m after the
+bridge was killed, 1.64 s and 1.55 m after the controller went silent, 1.21 s and 1.13 m after GPS was lost, 1.31 s and
+1.15 m after a jump of 11 m, 1.14 s and 0.78 m for a person near, and 4.75 s and 5.59 m for a people sensor that froze.
+The relay was off 1.55 s after a stop with the levers stuck. Each is within 0.3 s of the table.
+
+Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
+`tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
+(between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within
+1.5 s. In the simulator "GPS lost" now ends with the engine's relay off as well, about 2 s after the rover is at rest.
 
 So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
 its actuators have to bring the levers back. Measure it (the checklist says how; `dirtlathe stoptime` takes the times
@@ -185,7 +216,8 @@ dropped.
 9. **`slow` rules** change the next order, not the one being driven.
 10. **`vda5050`, `nav2` and `opera` have weaker checks**: no stuck-lever or off-path check, a VDA 5050 robot may be
     silent for 35 s, and ROS odometry has no fix quality. Not for this test.
-11. **An unsecured broker** lets anybody on the network resume the machine. Use `dirtlathe broker`.
+11. **An unsecured broker** lets anybody on the network resume the machine. Use `dirtlathe broker`. The bridge
+    refuses an open one on another computer; one on the machine's own computer is taken for a bench.
 12. **"Not stopping" is judged at 0.10 m/s, by the autopilot's position.** With an RTK fix a standing machine's
     position moves a centimetre or two, far below that. On a poor fix (float, or 3D only with `--min-fix 3`) the
     estimate can wander faster than 0.10 m/s while the machine stands, and the engine would then be cut 1.5 s after
@@ -201,9 +233,11 @@ dropped.
     is, until the phone's next fix.
 15. **A position that drops out more often than every 0.4 s** leaves no stretch long enough to measure a speed in,
     so a machine that does not stop is not found out by its speed for as long as that lasts (the autopilot's own
-    failsafe and the fence still act). A position that is gone altogether has never been judged: see "Told to stop
-    and still moving" above, which needs a good position. While the vehicle itself is still heard, such a machine is
-    held, and its engine runs on: **the RC kill is the stop for that.**
+    failsafe and the fence still act). A position that is gone altogether, with the vehicle still heard, is not
+    judged either: such a machine has its engine cut 2 s after the position went, unless it had been seen to stand.
+    Until then **the RC kill is the stop for that.** "Seen to stand" asks for good positions: a machine whose fix
+    went poor within about a second of an ordinary stop, and whose position then goes altogether for 2 s, has its
+    engine cut though it stands.
 16. **People sensors the site relies on have to be named** (`dirtlathe run --expect-sensor`), or one that never
     starts is not missed. The program does not say which sensors there are. Naming a sensor on a program with no
     rule about people (`proximity(...)`) prints a warning at startup and stops nothing.
@@ -218,7 +252,9 @@ dropped.
     adds up. So with a fix that flickers a creep is found out later than with a steady one: at 0.2 m/s and a drop every
     1.5 s after about 6.5 s and 1.3 m, not 2.5 s and 0.5 m.
 20. **A controller from before the `sender` name** (0.0.17 and older) sends heartbeats without one. Two of those look
-    like one, so the machine cannot tell them apart. Use the same version on every computer.
+    like one, so the machine cannot tell them apart. Use the same version on every computer. From 0.0.19 the name
+    carries the version and the program, and a real machine does not go by another's; a sender that names neither is
+    still taken.
 21. **Whether a machine stands again is seen later, and a slow or poorly placed set-off is not seen at all**, for the
     one case in which the vehicle falls silent just then. After an ordinary stop from 1 mph the machine counts as
     standing 1.0 to 1.6 s after the stop (it was 0.6 to 1.1 s): heard from no more in the 0.4 to 0.5 s between, it
@@ -229,3 +265,12 @@ dropped.
     "moving" in 20 simulated minutes each at 10, 5 and 3 reports a second with 1 to 2 cm of noise on each position and
     2 cm of slow wander; one spell of 1.3 s with 3 cm on each position at ten a second, and with 4 cm a standing machine
     is said to move a quarter of the time. Simulated, not measured on a receiver.
+22. **A resume counts for 3 s, by two clocks.** The machine compares the time the resume says with its own clock.
+    With the clocks more than 3 s apart no resume is taken at all (the safe way, and `preflight` compares them); with
+    the machine's clock behind, one counts for that much longer.
+23. **The second bridge is found by listening for one second**, before the vehicle is connected to. A first bridge
+    that reports nothing in that second (it is four reports a second; a broker or link that holds them up) is not
+    heard, and both then run. On the secured broker a machine may hear its own state only from 0.0.19 on: **set the
+    broker up again with this version** (`dirtlathe broker`), or the second bridge is not found.
+24. **The UM982 settings (`loader_um982.param`) and the notes on the receiver's correction timeout and on the
+    Raspberry Pi are read from documentation.** None has been tried on the hardware.

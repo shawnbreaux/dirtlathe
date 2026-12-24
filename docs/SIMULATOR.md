@@ -57,6 +57,10 @@ applied when it lands (`busy_until`). Consequences:
 
 * A survey never sees work in progress.
 * A `stop` rule extends `busy_until`, so ground is frozen while stopped (tested).
+* **A rule's target is narrower on the wire than in the plan.** The machines a `stop` or `hold` names are the ones
+  sent the instant action; but in the planner a `stop` stops the whole site and a `hold` (or `pause all`) holds it,
+  whatever the target, and a `slow` lowers the speed of every new order. Only `pause` of a task or a list pauses
+  just those. `resume` and `alert` are logged and change nothing in the plan.
 * The planner plans against `plan_view = pred + plan_dz − (p_loose + plan_dloose)(1 − est_keep)`,
   so concurrent machines do not plan the same fill twice.
 * Work windows of in-flight passes are reserved; two passes never overlap (tested).
@@ -107,7 +111,7 @@ Assembly port. The reference values are pinned in the tests.
 | --- | --- |
 | Volume ledger: every change to `z` is booked; \|booked − actual\| < 1e-6 | `test_volume_ledger_balances` |
 | Same seed gives an identical report | `test_deterministic_for_a_seed` |
-| The program model is not mutated by a run | `test_model_is_not_mutated` |
+| A run changes nothing in the program model it is given, but for the tasks the site adds when it is set up (fill the design needs, stripping, layers: `fill.imply`, `stages.imply`), which are added once however often it is set up | `test_model_is_not_mutated`, `test_setting_up_a_site_twice_adds_the_tasks_once` |
 | In-flight work windows never overlap | `test_inflight_windows_never_overlap` |
 | Ground does not change during a `stop` | `test_ground_is_frozen_during_a_stop` |
 | Exclusion zones plus buffer are never touched | `test_exclusion_zone_is_never_touched` |

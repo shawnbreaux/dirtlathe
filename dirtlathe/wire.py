@@ -5,13 +5,13 @@ orders carry a work window and a target surface instead of a node graph.
 
 Topics (all JSON, UTF-8):
     dirtlathe/v0/<site>/<machine>/order          controller -> machine
-    dirtlathe/v0/<site>/<machine>/instantAction  controller -> machine (stop, hold, resume)
+    dirtlathe/v0/<site>/<machine>/instantAction  controller, supervisor -> machine (stop, hold, resume, slow)
     dirtlathe/v0/<site>/<machine>/state          machine -> controller, at >= 1 Hz
     dirtlathe/v0/<site>/<machine>/connection     machine -> controller (retained, with last will)
     dirtlathe/v0/<site>/terrain                  probe -> controller (surface tile updates)
-    dirtlathe/v0/<site>/safety                   controller -> all (site-wide stop/hold)
+    dirtlathe/v0/<site>/safety                   controller, supervisor -> all (heartbeat, site-wide stop/hold/resume)
     dirtlathe/v0/<site>/estop                    e-stop radio -> all (pressed / released)
-    dirtlathe/v0/<site>/detection                site sensors -> controller (people, vehicles)
+    dirtlathe/v0/<site>/detection                site sensors -> controller (a person, unknown, or clear)
     dirtlathe/v0/<site>/weather                  site sensors -> controller
     dirtlathe/v0/<site>/stockpile                supervisor -> controller (fill delivered to a stockpile)
     dirtlathe/v0/<site>/delay                    supervisor -> controller (work stopped for a cause)
@@ -144,16 +144,34 @@ def error(code: str, text: str = "", level: str = "fatal") -> dict:
     return {"code": code, "level": level, "text": text}
 
 
-def new_sender() -> str:
-    """A name for one run of a program that sends heartbeats, different each time (`sender` in `safety`)."""
-    return secrets.token_hex(4)
+def new_sender(program: str = "") -> str:
+    """A name for one run of a program that sends heartbeats, different each time (`sender` in `safety`).
+
+    After the name it says which dirtlathe sends them and, with `program` (the program's digest, see `cli.load`),
+    from which copy of the program: `1a2b3c4d@0.0.19+9f8e7d6c`. A machine's bridge reads that (`sender_says`) and does
+    not go by a controller of another version or another program: the two computers of a site are set up apart, and
+    nothing else tells one of them that the other was left behind."""
+    from . import __version__
+    return f"{secrets.token_hex(4)}@{__version__}" + (f"+{program}" if program else "")
+
+
+def sender_says(sender: str) -> tuple[str | None, str | None]:
+    """The dirtlathe version and the program digest a heartbeat's `sender` names, each None if it names none (a
+    sender from before 0.0.19, or another program that speaks the Wire)."""
+    _, at, rest = sender.partition("@")
+    if not at:
+        return None, None
+    version, plus, program = rest.partition("+")
+    return version or None, (program or None) if plus else None
 
 
 def safety(site: str, seq: int, command: str = "heartbeat", reason: str = "", ts: float = 0,
            sender: str = "") -> dict:
-    """Site-wide message on dirtlathe/v0/<site>/safety. Machines stop if no message arrives for 2 s; the controller
-    sends one at least twice a second. `sender` names the running program a heartbeat comes from: a real machine goes
-    by one controller, and stops when it hears two."""
+    """Site-wide message on dirtlathe/v0/<site>/safety. The protocol's rule is that a machine stops when none
+    arrives for 2 s, and that the controller sends one at least twice a second. This implementation is stricter: a
+    real machine starts stopping after 0.8 s (`machine.REAL_HEARTBEAT_TIMEOUT_S`) and the controller sends one every
+    0.2 s (`controller.HEARTBEAT_EVERY_S`). `sender` names the running program a heartbeat comes from:
+    a real machine goes by one controller, and stops when it hears two."""
     assert command in ("heartbeat", "stop", "hold", "resume")
     msg = header(seq, ts)
     msg.update({"site": site, "command": command, "reason": reason})

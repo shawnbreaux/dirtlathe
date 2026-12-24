@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import math
 import os
+import sys
 import time
 from collections import deque
 
@@ -25,24 +26,31 @@ import numpy as np
 from .. import wire
 from ..checker import Model
 from ..units import Quantity
-from .bus import Bus, Clock, tolerant, wait_clock
+from .bus import Bus, Clock, Kept, tolerant, wait_clock
 from .guard import Beat
 
-# A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule), and
-# reports its state this often. The controller beats five times a second, so a lost heartbeat never stops a machine and
-# a dead controller stops every machine within 2 s.
+# A machine stops by itself after this long without the controller's safety heartbeat (the dirtlathe Wire rule).
+# The controller beats five times a second, so a lost heartbeat never stops a machine, and a dead controller stops
+# every one. This is the simulated machine's limit; a real one uses the shorter limit below.
 HEARTBEAT_TIMEOUT_S = 2.0
 # A real machine starts stopping sooner, because it must have *stopped* within the 2 s, and coming to rest from 3 mph
 # takes about a second (measured on ArduPilot's simulator). The controller beats five times a second, so three lost
 # heartbeats do not stop it (the longest gap measured with nothing lost is 0.22 s).
 REAL_HEARTBEAT_TIMEOUT_S = 0.8
-RESUME_MAX_AGE_S = 10.0       # a person's resume older than this was given for a site that has changed since
+RESUME_MAX_AGE_S = 3.0        # a person's resume older than this was given for a site that has changed since
 # On a site of real machines the controller sends a rule's stop again every second for as long as the rule holds
 # (`controller.STOP_REPEAT_S`). A rule's stop heard within this long is therefore one that still holds, and a person's
 # resume does not lift it; one not heard again for this long has cleared (the controller does not say so itself: a
 # real machine is not restarted by a rule), and is forgotten.
 RULE_STOP_FRESH_S = 3.0
-STATE_EVERY_S = 0.25
+# The most rules that are not the program's own whose stops and holds are kept by name. The name is the reason a
+# message gives, so without a limit whoever may publish could have a machine remember names for ever. The program's
+# own rules are always kept by name, however many it has. One strange name too many still stops the machine: it is
+# kept under one name for all such (`OTHER_RULES`), which a person's resume lifts, and on a real machine also the
+# silence of whoever sent it (`_forget_cleared_rules`).
+MAX_RULES = 64
+OTHER_RULES = "(more rules)"
+STATE_EVERY_S = 0.25          # a machine reports its state this often; the wire asks for at least once a second
 
 
 def _centre(poly: list) -> tuple[float, float]:
@@ -104,6 +112,7 @@ class MachineSim:
         # (MQTT delivers "at least once") or a controller repeating itself must not send the machine over the
         # same ground a second time.
         self.taken: deque[str] = deque(maxlen=512)
+        self.unlike: str | None = None            # how the controller's software or program differs, once said
         self.max_tilt: float | None = None
         self.rolled = False
         self.stuck = 0
@@ -115,9 +124,10 @@ class MachineSim:
 
     def connect(self, also: tuple[str, ...] = ()) -> Bus:
         """Connect to the broker, subscribe to everything a machine listens to (and the topics in `also`), and
-        announce the machine online. Its
-        last will says `connectionBroken`, so the controller learns of a dropped link from the broker. `online` is
-        announced again after every reconnect: otherwise a machine whose radio dropped for a few seconds would
+        announce the machine online.
+
+        Its last will says `connectionBroken`, so the controller learns of a dropped link from the broker. `online`
+        is announced again after every reconnect: otherwise a machine whose radio dropped for a few seconds would
         stay written off for the rest of the job.
         """
         will = (self.topic("connection"), wire.connection(self.site, self.name, 0, "connectionBroken"))
@@ -145,7 +155,8 @@ class MachineSim:
 
         The work pass follows the order's `path` if it has one. Otherwise it runs down the middle of the order's
         window along its longer side (back and forth for a roller). A cut then hauls to where the spoil goes and
-        returns; a fill runs from the source stockpile to the placement and back.
+        returns. A fill or a spread drives neither: it runs from the source stockpile to the placement and back, and
+        that takes the place of any path or window line.
         """
         self.taken.append(order["orderId"])
         self.order_held = self.held or bool(self.rule_holds)
@@ -185,9 +196,12 @@ class MachineSim:
         if total <= 0:
             return
         d = min(f, 1.0) * total
-        for (a, b), leg in zip(zip(self.path, self.path[1:], strict=False), self.legs, strict=True):
-            if d <= leg or leg == self.legs[-1]:
-                k = d / leg if leg > 0 else 1.0
+        last = len(self.legs) - 1
+        for i, (a, b, leg) in enumerate(zip(self.path[:-1], self.path[1:], self.legs, strict=True)):
+            # The last leg takes whatever is left, which rounding can make a hair longer than the leg. It is known by
+            # its place, not its length: the haul out and the way back are equally long.
+            if d <= leg or i == last:
+                k = min(d / leg, 1.0) if leg > 0 else 1.0
                 nx, ny = a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k
                 if math.hypot(nx - self.x, ny - self.y) > 1e-6:
                     self.heading = math.atan2(ny - self.y, nx - self.x)
@@ -213,7 +227,11 @@ class MachineSim:
                 if a == "resume":
                     self.rule_stops.discard(rule)
                     self.rule_holds.discard(rule)
+                    self.rule_heard.pop(rule, None)       # nothing is left to be heard again
                 else:
+                    if rule not in self.m.rules and rule not in self.rule_stops and rule not in self.rule_holds \
+                            and len(self.rule_stops | self.rule_holds) >= MAX_RULES:
+                        rule = OTHER_RULES                # it stops or holds the machine all the same
                     (self.rule_stops if a == "stop" else self.rule_holds).add(rule)
                     if a == "stop":
                         self.rule_heard[rule] = time.monotonic()
@@ -229,7 +247,11 @@ class MachineSim:
             c = msg.get("command")
             if c == "heartbeat":
                 now = time.monotonic()
+                # Whose it is comes first: a second controller stops the machine whatever it runs. Only then is the
+                # one this machine goes by asked for its version and program.
                 if self.human_restart and not self._ours(str(msg.get("sender") or "")[:64], now):
+                    return
+                if self.human_restart and not self._same_software(str(msg.get("sender") or "")[:64]):
                     return
                 stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
                 if not self.human_restart or self.beat.prompt(stamp, now):
@@ -254,6 +276,27 @@ class MachineSim:
                     late = time.time() - float(msg["wall"])
                     self.stop_latency_s = max(late, self.stop_latency_s or 0.0)
 
+    def _same_software(self, sender: str) -> bool:
+        """Whether a heartbeat's sender runs the dirtlathe this bridge runs, on the program this bridge was given.
+
+        The machine's computer and the site's are set up apart, each with its own installation and its own copy of
+        the program. A controller of another version may mean something else by an order, and one with another
+        program has other fences and another speed: its heartbeat does not count, so the machine stays stopped for
+        want of one, and the reason is printed once. A sender that names neither (from before 0.0.19) is let pass."""
+        from .. import __version__
+        version, program = wire.sender_says(sender)
+        wrong = (f"runs dirtlathe {version}, and this bridge {__version__}: install the same on both"
+                 if version is not None and version != __version__ else
+                 f"has another copy of the program (its text differs, {program} against {self.m.digest}): copy the "
+                 "same file to both" if program is not None and self.m.digest and program != self.m.digest else None)
+        if wrong is None:
+            return True
+        if wrong != self.unlike:
+            self.unlike = wrong
+            print(f"dirtlathe: {self.name}: the controller {wrong}. Its heartbeat does not count",
+                  file=sys.stderr, flush=True)
+        return False
+
     def _ours(self, sender: str, now: float) -> bool:
         """Whether a heartbeat comes from the controller this machine goes by. A second one beside it stops the machine
         (`twoControllers`) and never counts as the first: a `dirtlathe drive` left open in another window used to keep
@@ -277,8 +320,15 @@ class MachineSim:
         once cleared it, and the machine could drive toward the person the rule had seen until the controller sent
         the stop again, up to a second later. It stays stopped, and needs a resume once the rule has cleared."""
         if self.human_restart:
+            # "All clear" holds for the moment it is said. A resume the broker had kept, one that says no time, and one
+            # that took longer than `RESUME_MAX_AGE_S` to arrive are each somebody having looked at the site as it
+            # was, not as it is: refused, and to be given again. (One without a time used to pass unlooked at.)
+            if isinstance(msg, Kept):
+                raise ValueError("resume refused: the broker had kept it from earlier; give it again")
             stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
-            if stamp > wire.UNSTAMPED and abs(time.time() - stamp) > RESUME_MAX_AGE_S:
+            if stamp <= wire.UNSTAMPED:
+                raise ValueError("resume refused: it does not say when it was given")
+            if abs(time.time() - stamp) > RESUME_MAX_AGE_S:
                 raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
             self.beat.best = None                         # the controller's clock may have been set since
         self.stopped = self.held = self.latched = self.order_held = False
@@ -286,6 +336,7 @@ class MachineSim:
             self._forget_cleared_rules()                  # those that still hold stay
         else:
             self.rule_stops.clear()
+            self.rule_heard.clear()
         self.rule_holds.clear()
         self.trip = None
 
@@ -326,9 +377,11 @@ class MachineSim:
     def safety_state(self) -> tuple[str, list]:
         """The machine's safety state and the reasons for it: ("ok" | "degraded" | "stopped", errors).
 
-        Stopped beats degraded. It has tipped over; or something stops it now (see `stop_reason`). Degraded means
-        the GNSS position is not good enough to grade by. With none of these, a real machine that was stopped is
-        still `restartNeeded`, with what stopped it, until a person resumes it.
+        In this order: it has tipped over, or something stops it now (see `stop_reason`): stopped. The GNSS position
+        is not good enough to grade by: degraded. With none of these, a real machine that was stopped is still
+        stopped, as `restartNeeded` with what stopped it, until a person resumes it. So what stops it now beats
+        degraded, and degraded is told before a stop that is only remembered. It drives in none of the three: only
+        "ok" lets it go.
         """
         if self.rolled:
             return "stopped", [wire.error("rollover", f"tilt {math.degrees(self.max_tilt or 0):.0f} deg")]
@@ -346,7 +399,11 @@ class MachineSim:
 
 def run_machine(model: Model, name: str, broker: str, park: tuple[float, float],
                 physics_ground: tuple | None = None) -> None:
-    """physics_ground = (z, x0, y0, cell) drives the machine as a PyBullet body over that ground."""
+    """Run one simulated machine until the site ends: take orders, drive them, obey stops and report its state.
+
+    `park` is where it stands at the start, in site coordinates. `physics_ground`, a tuple (z, x0, y0, cell), drives
+    it as a PyBullet body over that ground; without it the machine moves along its path at its ordered speed.
+    """
     ms = MachineSim(model, name, broker, park)
     body = None
     travelled = 0.0

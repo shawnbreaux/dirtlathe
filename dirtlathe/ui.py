@@ -14,11 +14,13 @@ says otherwise). The page lists what the program names and has not been dropped 
 is this computer and nothing answers on its port, a private Mosquitto is started for a simulated site (never for real
 machines, whose broker must be the secured one). Stopping the run, or quitting `dirtlathe ui`, ends every child.
 
-**Safety of the page itself.** It listens on this computer only (127.0.0.1). Every request that changes anything
-must carry the token written into the page when it was served, and must name this computer in its Host header: a web
-site open in another tab can neither press a button here nor reach the page through a name that points at this
-computer. Uploaded names are reduced to a plain file name, and a zip may not write outside its site's folder. The
-e-stop here is the same software stop as `dirtlathe estop`; it does not replace the hard-wired stop on each machine.
+**Safety of the page itself.** By default it listens on this computer only (127.0.0.1); with `--remote` it also
+serves paired devices on the site network over HTTPS (see `remote.py`). Every request that changes anything must
+carry the token written into the page when it was served, and must name this computer in its Host header or come
+from a paired device: a web site open in another tab can neither press a button here nor reach the page through a
+name that points at this computer. Uploaded names are reduced to a plain file name, and a zip may not write
+outside its site's folder. The e-stop here is the same software stop as `dirtlathe estop`; it does not replace the
+hard-wired stop on each machine.
 """
 from __future__ import annotations
 
@@ -37,11 +39,12 @@ import time
 import zipfile
 from collections import deque
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .checker import Model, check, has_errors
+from .httpcap import CappedServer
 from .lexer import DirtlatheSyntaxError
 from .parser import parse_file
 
@@ -50,6 +53,10 @@ MAX_UNZIPPED = 2 * 2 ** 30        # everything one zip may hold, unpacked
 MAX_MEMBERS = 5000                # files in one zip
 LOG_LINES = 500                   # output lines kept from the children
 LINE_CHARS = 2000                 # characters kept of each line (a child's JSON report can be one very long line)
+# How long a connection to the page may send nothing when something is awaited from it, or take nothing of what is
+# written to it (the live map's stream, a schedule file), before it is dropped. A minute: a phone on a weak signal is
+# slow, not silent.
+STALLED_S = 60.0
 NAME_OK = re.compile(r"^[^/\\:\x00-\x1f]{1,128}$")
 
 
@@ -213,6 +220,7 @@ class Workspace:
         self.broker, self.monitor_port = broker, monitor_port
         self.site: str | None = None
         self.kids = Children()
+        self.planning = threading.Lock()              # held while a schedule is started (see `plan_schedule`)
         self.mode: str | None = None                 # "simulated" or "real" while a run is going
         self.sim: dict[str, Any] = {"state": "idle"}
         self.lock = threading.Lock()
@@ -434,8 +442,13 @@ class Workspace:
         prog = self.program(site)
         if prog is None or not self.inspect(site)["ok"]:
             raise ValueError("the program must check, with every file it names present, first")
-        self.kids.start("schedule", [sys.executable, "-m", "dirtlathe.cli", "schedule", prog, "-o",
-                                     os.path.join(self.folder(site), "plan")], self.folder(site))
+        with self.planning:                       # looked at and started as one step: two presses are two threads
+            if "schedule" in self.kids.running():
+                # One at a time. Each start is a process and a thread, and a second one took the first one's place in
+                # the list of children: the first then ran on unseen, and was not stopped with the others.
+                raise ValueError("the schedule is still being planned: wait until it is done")
+            self.kids.start("schedule", [sys.executable, "-m", "dirtlathe.cli", "schedule", prog, "-o",
+                                         os.path.join(self.folder(site), "plan")], self.folder(site))
 
     def command(self, site: str, argv: list[str]) -> str:
         """Run a short `dirtlathe` command on the site's program (e-stop, resume, deliver) and return what it
@@ -485,7 +498,7 @@ CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 
 
 
 def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
-                ) -> tuple[list[ThreadingHTTPServer], str]:
+                ) -> tuple[list[CappedServer], str]:
     """The page's web servers and its token.
 
     Always one on 127.0.0.1:`port` (0: any free port), for this computer. With `remote` (see `run_ui`), a second on
@@ -500,7 +513,10 @@ def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
     page = _page(token)
 
     class Handler(BaseHTTPRequestHandler):
-        """One request from the page. Each runs in its own thread; `self.server.remote` says which listener."""
+        """One request from the page. Each runs in its own thread, of which each listener has only so many
+        (`CappedServer`); `self.server.remote` says which listener."""
+        timeout = STALLED_S                        # the socket's, for reading the request and for every write
+
         def log_message(self, *a: Any) -> None:
             """Say nothing per request."""
 
@@ -710,9 +726,8 @@ def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
             except (ValueError, KeyError, TypeError, OSError, zipfile.BadZipFile, subprocess.TimeoutExpired) as e:
                 self._json({"error": str(e) or type(e).__name__}, 400)
 
-    local = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    local.daemon_threads = True
-    servers: list[ThreadingHTTPServer] = [local]
+    local = CappedServer(("127.0.0.1", port), Handler)
+    servers: list[CappedServer] = [local]
     if remote is not None:
         far = rm.TLSServer((remote["host"], remote["port"]), Handler, rm.tls_context(remote["cert"], remote["key"]))
         far.remote = True                                            # type: ignore[attr-defined]

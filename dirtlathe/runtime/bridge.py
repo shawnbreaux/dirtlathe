@@ -6,8 +6,8 @@ protocol and the same as the simulated machines:
 
 * an order becomes the same path the simulated machine drives (`MachineSim.take`);
 * `stop`, site stop, no safety heartbeat for 0.8 s on a real machine (2 s on a
-  simulated site), or a bad GNSS fix pause the
-  vehicle; `resume` lets it go on; e-stop calls the adapter's hardest stop;
+  simulated site), or a bad GNSS fix pause the vehicle; `resume` lets it go on;
+  e-stop calls the adapter's hardest stop;
 * on a real machine (not `sim_world`), whatever stopped it keeps it stopped until a person's `resume`: a fault
   that has gone, a link that is back or this program starting again never moves it. After losing the controller
   it also drops its order;
@@ -25,7 +25,7 @@ protocol and the same as the simulated machines:
   controller withdraws the pass and the machine is free for the next one.
 
 An adapter supplies the protocol: `poll()`, `pose` (site x, y, heading),
-`fix_ok`, `fix_name`, `fault`, `order_error`, `start(path, order, max_speed_ms)`,
+`fix_ok`, `fix_name`, `fault`, `order_error`, `blocked`, `start(path, order, max_speed_ms)`,
 `pause(on)`, `estop()`, `fraction()`, `done()`, `close()`.
 
 A vehicle with a blade and nobody aboard can also be given the blade to hold (`blade`, see `blade.py`): the
@@ -41,7 +41,7 @@ from typing import Any, Protocol
 from .. import wire
 from ..checker import Model
 from .blade import Blade, Grader
-from .bus import Bus, Clock, tolerant, wait_clock
+from .bus import Bus, Clock, Kept, tolerant, wait_clock
 from .guard import EMERGENCY_STOPPED, NOT_STOPPING, Guard
 from .machine import STATE_EVERY_S, MachineSim
 
@@ -53,6 +53,14 @@ MAX_LATER = 1000
 # How long a real machine's bridge listens, once its subscriptions are confirmed, to what the broker has kept (a pressed
 # e-stop above all) before it touches the vehicle.
 RETAINED_S = 0.3
+# A bridge reports its machine's state four times a second. Before a real machine's vehicle is connected to, this long
+# is listened for one that is already doing so (`other_bridge`): two bridges on one autopilot both send it the
+# heartbeat its engine's watchdog waits for, so that when one of them crashes the other keeps the engine running, and
+# each undoes the other's commands.
+OTHER_BRIDGE_S = 1.0
+# Told to stop and not seen to stand, with no position to see it by, for this long: the engine is cut. Two seconds is
+# what a stop is given altogether (docs/SAFETY.md). A machine that cannot be seen is not known to have stopped.
+BLIND_S = 2.0
 
 
 class Adapter(Protocol):
@@ -120,6 +128,28 @@ class Adapter(Protocol):
         ...
 
 
+def other_bridge(site: str, name: str, broker: str, listen_s: float = OTHER_BRIDGE_S) -> None:
+    """Raise ValueError if a bridge already reports for machine `name` of `site` on this broker.
+
+    Called before the vehicle is connected to, because connecting is not harmless: it puts the vehicle in HOLD and
+    switches the engine's relay off, which would stop the machine of the bridge that is already running. It listens
+    on a connection of its own, which says nothing and leaves no last will: the machine's own connection would, on
+    its way out, tell the site that the machine had gone offline. A report the broker had kept is nobody's now.
+    The secured broker lets a machine read its own state from 0.0.19 on (`broker.MACHINE_ACL`); one set up by an
+    older version delivers nothing here, and the second bridge is then not found: set the broker up again."""
+    mine = wire.topic(site, name, "state")
+    bus = Bus(broker, f"dirtlathe-{name}-first-{int(time.time() * 1000) % 100_000_000}").start([mine])
+    try:
+        end = time.monotonic() + listen_s
+        while (left := end - time.monotonic()) > 0:
+            if any(topic == mine and not isinstance(msg, Kept) for topic, msg in bus.drain(left)):
+                raise ValueError(f"another bridge already reports for machine {name!r} on this broker: two on one "
+                                 "vehicle would each keep its engine running when the other crashed. Stop it first. "
+                                 "The vehicle has not been touched")
+    finally:
+        bus.stop()
+
+
 def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world: bool = False,
                max_wall_s: float | None = None, blade: tuple[Blade, Grader] | None = None,
                margin_m: float = 10.0) -> MachineSim:
@@ -132,7 +162,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
     arrive meanwhile and returns True when it should give up waiting; `measured_motion` (its position comes many
     times a second, so the machine's movement is judged); `plans_around` (the vehicle finds its own way round
     exclusion zones); `can_drive` (it is armed or its engine may be running); `pose_at` (when `pose` was reported, on
-    the monotonic clock); `position_known` (its position is measured, not guessed).
+    the monotonic clock); `position_known` (its position is measured, not guessed); `in_auto` (the vehicle has been
+    seen driving the mission it was given: one that does not move, and never was, is reported as refusing to start).
     """
     if name not in model.machines:
         adapter.close()
@@ -180,6 +211,17 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 escalated = True
                 print(f"dirtlathe: {name}: NOT HEARD FROM, and not seen to stand: emergency stop", file=sys.stderr,
                       flush=True)
+                adapter.estop()
+            if guard.strict and not escalated and not guard.standing and guard.blind_at is not None \
+                    and getattr(adapter, "can_drive", True) and time.monotonic() - guard.blind_at > BLIND_S:
+                # It was told to stop (or lost its position while it drove, which stops it), and for `BLIND_S` there
+                # has been no position to see it stand by. The vehicle is still heard from, so the case above does
+                # not arise; but a lever that is stuck would go unseen for as long as the position stayed away, with
+                # the engine running. The cost is known: a receiver that drops out while the machine drives cuts the
+                # engine, and bridge and engine are started again.
+                escalated = True
+                print(f"dirtlathe: {name}: NO POSITION for {BLIND_S:g} s, and not seen to stand: emergency stop",
+                      file=sys.stderr, flush=True)
                 adapter.estop()
             ms.gnss_bad = not adapter.fix_ok
             if fault == EMERGENCY_STOPPED and (ms.trip is not None or ms.stop_reason() is not None):
@@ -240,7 +282,12 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                     kind = topic.rsplit("/", 1)[-1]
                     if topic == f"sim/{ms.site}/end":
                         return ms
-                    if kind == "order" and ms.is_new(msg):
+                    if kind == "order" and real and isinstance(msg, Kept):
+                        # No program of dirtlathe has the broker keep an order. One that was kept comes from an
+                        # earlier day or from somewhere else, and would wait here for the next resume.
+                        print(f"dirtlathe: {name}: an order the broker had kept is not taken "
+                              f"({str(msg.get('orderId'))[:60]})", file=sys.stderr, flush=True)
+                    elif kind == "order" and ms.is_new(msg):
                         go = False                   # nothing has been told to drive on this order yet
                         if adapter.pose is not None:
                             # Its path starts from here. Until the first state message the machine was taken to be at

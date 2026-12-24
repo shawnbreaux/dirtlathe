@@ -18,9 +18,10 @@ import contextlib
 import json
 import os
 import queue
+import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 
 import numpy as np
@@ -28,9 +29,11 @@ import numpy as np
 from . import wire
 from .checker import Model
 from .grid import SiteGrid
+from .httpcap import CappedServer
 
 MAX_PX = 160          # longest side of the map sent to browsers
 TRAIL = 400           # points kept of where each machine has been
+MAX_PEOPLE = 1024     # people sensors shown at a time: each is kept until it says "clear", and one may never say it
 PAGE = os.path.join(os.path.dirname(__file__), "monitor.html")
 GUIDE = os.path.join(os.path.dirname(__file__), "guide.html")   # the operator's phone page, served at /guide
 
@@ -117,6 +120,11 @@ class Frames:
             s["map"] = base64.b64encode(q.tobytes()).decode("ascii")
             s["map_t"] = ts
             return "map"
+        if kind in ("state", "order") and msg["machine"] not in self.m.machines:
+            # Not a machine of this program. The map keeps a place, a trail and an order for every machine it has
+            # heard of, for good: under names nobody declared (a typing mistake in a bridge's --machine, or anybody
+            # who may publish) that is memory without limit, sent to every browser with each full frame.
+            return None
         if kind == "state":
             s["machines"][msg["machine"]] = {"x": msg["pose"]["x"], "y": msg["pose"]["y"],
                                              "h": msg["pose"]["heading"], "safety": msg["safetyState"],
@@ -142,7 +150,7 @@ class Frames:
             s["orders"][msg["machine"]] = o
             return "machines"
         if kind == "status":
-            # The controller sends its whole status every few seconds; events come from comparing it with the one
+            # The controller sends its whole status every second; events come from comparing it with the one
             # before (a task newly done, a rule newly active), so each is logged once, not on every status.
             prev = s["status"] or {}
             for name, tk in msg.get("tasks", {}).items():
@@ -183,6 +191,8 @@ class Frames:
                     self.event(ts, "person left the work area")
             else:
                 if msg["sensor"] not in s["people"]:
+                    if len(s["people"]) >= MAX_PEOPLE:
+                        return None                       # no room for a dot, and no event with each repeat of it
                     self.event(ts, f"{msg['kind']} detected by {msg['sensor']}", "critical")
                 s["people"][msg["sensor"]] = [msg["x"], msg["y"]]
             return "machines"
@@ -277,6 +287,9 @@ def page(site_info: dict, frames: list[dict] | None = None, path: str = PAGE) ->
 
 
 KEEPALIVE_S = 15.0    # a live-dashboard connection sends a comment this often, so a vanished browser is noticed
+# How long a connection may send nothing when a request is awaited, or take nothing of what is written to it. A browser
+# that reads takes a frame in milliseconds; one that has stalled, or was only ever opened to hold a place, is dropped.
+STALLED_S = 30.0
 
 
 def serve(model: Model, base_dir: str, broker: str, port: int, record: str | None,
@@ -297,7 +310,9 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
     lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
-        """One browser request. Each runs in its own thread."""
+        """One browser request. Each runs in its own thread, of which there are only so many (`CappedServer`)."""
+        timeout = STALLED_S                        # the socket's, for reading the request and for every write
+
         def log_message(self, *a: Any) -> None:
             """Say nothing: the default prints a line per request."""
             pass
@@ -344,7 +359,9 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
                             break
                         self.wfile.write(f"data: {json.dumps(item, separators=(',', ':'))}\n\n".encode())
                         self.wfile.flush()
-                except (BrokenPipeError, ConnectionResetError):
+                except OSError:
+                    # The browser has gone, or takes nothing any more (a write that timed out, `STALLED_S`): either
+                    # way this connection ends here, and its queue and its thread with it.
                     pass
                 finally:
                     with lock:
@@ -360,14 +377,14 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
 
     bus = Bus(broker, f"dirtlathe-monitor-{site}-{os.getpid()}").start(
         [f"dirtlathe/v0/{site}/#", f"sim/{site}/world/truth", f"sim/{site}/end"])
-    httpd: ThreadingHTTPServer | None = None
+    httpd: CappedServer | None = None
     rec = None
     log = None
     try:
         if mcap:
             from .wirelog import McapLog
             log = McapLog(mcap)
-        httpd = ThreadingHTTPServer((host, port), Handler)
+        httpd = CappedServer((host, port), Handler)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         rec = open(record, "w", encoding="utf-8") if record else None  # noqa: SIM115
         print(f"dirtlathe monitor: http://{host}:{port}/  metrics: /metrics  (site {site})", flush=True)
@@ -385,7 +402,8 @@ def serve(model: Model, base_dir: str, broker: str, port: int, record: str | Non
                 with contextlib.suppress(queue.Full):
                     q.put_nowait(None)
         if rec is not None:
-            rec.close()
+            with contextlib.suppress(OSError, ValueError):     # what it still held may not fit on a full disk
+                rec.close()
         if log is not None:
             log.close()
         bus.stop()
@@ -414,7 +432,19 @@ def _relay(fr: Frames, bus, site: str, rec, clients: list, lock: threading.Lock,
             last_push = now
             f = fr.frame(full=dirty_map)
             if rec is not None:
-                rec.write(json.dumps(f, separators=(",", ":")) + "\n")
+                try:
+                    rec.write(json.dumps(f, separators=(",", ":")) + "\n")
+                except (OSError, ValueError) as e:
+                    # The disk is full (a recording grows by about a gigabyte a day) or gone. The map is for the
+                    # people watching it now: it goes on, without a recording, and says so once.
+                    # The file is closed here and now, and saying so must not fail either: the warning may be going
+                    # to a file on the same full disk.
+                    full, rec = rec, None
+                    with contextlib.suppress(OSError, ValueError):
+                        full.close()
+                    with contextlib.suppress(OSError, ValueError):
+                        print(f"dirtlathe monitor: the recording cannot be written ({e}): it ends here, the live map "
+                              "goes on", file=sys.stderr, flush=True)
             with lock:
                 for q in clients:
                     if not q.full():

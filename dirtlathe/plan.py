@@ -111,6 +111,7 @@ def _poly(poly: list[tuple[float, float]], indent: str) -> str:
     return "[" + (",\n" + indent).join(lines) + "]"
 
 
+# The probe and machines written into a planned program when no --fleet file is given.
 DEFAULT_FLEET = """\
 probe mast {{
   kind        static              # lidar on a mast or tower; use tethered_uav for a tethered drone
@@ -135,7 +136,7 @@ def _layers(project: str, info: dict, unit: str, design: str, existing: str, sub
     The layers are placed only where the file gives their thickness: a subgrade surface (Datum, Subgrade, or one
     a grade model marks as subgrade) under the design, or the typical thickness of each corridor layer. Their
     materials come from the corridor's layers or the grade model's zones, else "dense graded aggregate" (CHECK).
-    Areas the file only marks with a material (LandXML 2.0 textures) are written as commented zones to complete.
+    Areas the file only marks with a material (LandXML 2.0 textures) are handled by `_areas`.
     """
     x0, y0, cell, nx, ny = grid
     out: dict = {"zone": [], "tons": {}, "notes": [], "excavator": False, "layers": []}
@@ -239,7 +240,8 @@ def _areas(data: dict, unit: str, grid: tuple[float, float, float, int, int], fg
            sub: np.ndarray | None, tons: dict[str, float]) -> tuple[list[str], bool]:
     """A zone for each area a surface marks with a material (LandXML 2.0 textures), with its layers: the typical
     section for that material, its bottom layer made up to the thickness between the design and the subgrade
-    surface when the file has one there. Returns the program lines, and whether any needs riprap (an excavator)."""
+    surface when the file has one there. An area whose material has no typical section becomes a comment. Returns the
+    program lines, and False (no typical section calls for riprap, which would need an excavator)."""
     from .grid import polygon_mask
     x0, y0, cell, nx, ny = grid
     xs = (x0 + (np.arange(nx) + 0.5) * cell).astype(np.float64)
@@ -324,8 +326,8 @@ def _pipes(data: dict, unit: str, tons: dict[str, float]) -> tuple[list[str], bo
 def _site_lines(data: dict, soil: str | None, topsoil: str | None, unit: str, corner: tuple[float, float],
                cell: float, area: float) -> tuple[list[str], list[str], list[str]]:
     """The site's soil lines (the soil named, or the corridor's swell and shrink factors), the topsoil depth and
-    its stockpile, and comments on what else the file holds: its own cut and fill, parcels, pipes to trench and
-    areas marked with a material. Returns (site lines, header comments, stockpile lines)."""
+    its stockpile, and comments on what else the file holds: the materials beside the corridor's pavement, its
+    own cut and fill, and parcels. Returns (site lines, header comments, stockpile lines)."""
     site: list[str] = []
     notes: list[str] = []
     pile: list[str] = []
@@ -345,7 +347,7 @@ def _site_lines(data: dict, soil: str | None, topsoil: str | None, unit: str, co
             raise ValueError(f"topsoil depth {topsoil!r}: give a length, e.g. '6 in'")
         site.append(f"  topsoil  {topsoil}          # stripped first and kept apart")
         x, y = corner
-        side = max(4 * cell, math.sqrt(area * q.to(unit) * 1.3 / 2.0))   # piled 2 units high, swollen
+        side = max(4 * cell, math.sqrt(area * q.to(unit) * 1.3 / 2.0))   # piled 2 units high, 1.3: loose volume
         poly = [(x - side - 4 * cell, y + 4 * cell), (x - 4 * cell, y + 4 * cell), (x - 4 * cell, y + 4 * cell + side),
                 (x - side - 4 * cell, y + 4 * cell + side)]
         pile = ["# CHECK: where the topsoil is kept until it is spread back.",
@@ -388,7 +390,8 @@ def plan(project: str, out: str, design: str | None = None, existing: str | None
     design and existing ground; a subgrade surface under the design, with the corridor's or grade model's layers,
     becomes a zone of stone (and paving by others) placed after the earthwork, with a stockpile for each stone
     (`subgrade` names that surface when the file does not make it clear); the corridor's swell and shrink factors
-    become the site's. Parcels, pipes and areas of a known material are written as comments to confirm. `soil` is
+    become the site's. Pipes with inverts become `pipe` declarations and areas of a known material zones with a
+    typical section, marked CHECK where something is assumed; parcels are written as comments. `soil` is
     the site's soil and `topsoil` the depth stripped before the earthwork (with a stockpile to keep it in).
 
     Tasks are given to `class dozer` when the fleet has one. A fleet without dozers (a tractor-drawn scraper and a
@@ -451,8 +454,8 @@ def plan(project: str, out: str, design: str | None = None, existing: str | None
     vu = "yd3" if unit != "m" else "m3"
     to_vu = FT_PER[unit] ** 3 / 27 if unit != "m" else 1.0
     cut_v, fill_v, net_v = cut * to_vu, fill * to_vu, net * to_vu
-    # Stockpile: a square outside the limits' bounding box, on the side with the most room is unknown,
-    # so the east side; sized for the imbalance plus 25 %.
+    # Stockpile: a square outside the limits' bounding box, sized for the imbalance plus 25 %. The file does not say
+    # which side has room for it, so it goes on the east side.
     side = max(4 * cell, math.sqrt(max(abs(net), 1.0) * 1.25 / 2.0))   # piled 2 units high
     gap = 4 * cell
     sp = [(x1 + gap, y0), (x1 + gap + side, y0), (x1 + gap + side, y0 + side), (x1 + gap, y0 + side)]

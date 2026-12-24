@@ -282,3 +282,33 @@ def test_dirtlathe_deliver_tells_the_controller(tmp_path, mqtt_broker, capsys):
         assert not late.drain(0.5)                                # nothing was retained
     finally:
         late.stop()
+
+
+def test_a_stockpile_starts_with_what_is_available_and_takes_no_more_than_its_capacity(tmp_path):
+    """A stockpile that states a `capacity` and nothing `available` began full of it: a place made for spoil was a
+    pile of fill. It begins empty. And the capacity, read and never kept to, is the most the pile is given: what a
+    cut cannot tip there goes to the next place it names, or stays on the cut."""
+    xs, ys = np.arange(0.0, 81.0, 2), np.arange(0.0, 61.0, 2)
+    gx, _ = np.meshgrid(xs, ys)
+    write_grid_tin(str(tmp_path / "fg.xml"), "FG", xs, ys, np.full(gx.shape, 100.0), "ft")
+    write_grid_tin(str(tmp_path / "eg.xml"), "EG", xs, ys, np.full(gx.shape, 101.0), "ft")      # a foot to cut
+    src = """dirtlathe 0.0.2
+site s { crs "LOCAL:ft"; units ft; design "fg.xml"; existing "eg.xml"; grid 2 ft }
+probe p { kind uav; rate 5 min; accuracy 0.02 ft }
+machine d1 { class dozer; blade 10 ft }
+zone pad { role cut; area rect (0, 0) (80, 60) }
+stockpile small { area rect (90, 0) (100, 10); capacity 20 yd3 }
+stockpile big { area rect (90, 20) (100, 30) }
+task cut { op cut; zone pad; by class dozer; max_cut 0.5 ft per pass; spoil -> [small, big];
+           until residual(pad).high < 0.15 ft }
+"""
+    model, diags = check(parse(src))
+    assert not has_errors(diags), [d.msg for d in diags]
+    assert fill.holds(model, "small") == 0.0 and fill.room(model, "big") == float("inf")
+    logs: list[str] = []
+    s = Sim(model, str(tmp_path), log=logs.append, events=Events.none(), max_minutes=600)
+    assert s.stock["small"] == 0.0
+    s.run()
+    most = fill.room(model, "small") / s.u ** 3
+    assert 0.9 * most < s.stock["small"] <= most + 1e-6 and s.stock["big"] > most      # filled, and the rest went on
+    assert sum("stockpile small is full" in ln for ln in logs) == 1

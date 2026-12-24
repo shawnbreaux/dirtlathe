@@ -90,6 +90,10 @@ def soil_of(model: Model) -> Soil:
 
 
 RULE_LOG_MAX = 2000          # rule changes kept for the report
+# The operations the planner makes no passes for (see `Sim.plan_pass`): the language has them, for a task that
+# people or another system carry out, and the check says so (`checker.UNPLANNED`).
+UNPLANNED = ("haul", "load")
+REPLANS_MAX = 2000           # times of the latest replans kept (the count of them all is kept apart)
 
 
 @dataclass(frozen=True)
@@ -111,7 +115,7 @@ class Events:
     person_distance_m: float = 30 * FT
     probe_outage: tuple[float, float] = (95.0, 118.0)
     rain: tuple[float, float] = (150.0, 175.0)
-    rain_m_per_s: float = 0.4 * 0.0254 / 3600
+    rain_m_per_s: float = 0.4 * 0.0254 / 3600        # 0.4 inches an hour
 
     @staticmethod
     def none() -> Events:
@@ -198,14 +202,19 @@ class Sim(Context):
         self.masks: dict[str, Mask | None] = g.masks
         self.stock: dict[str, float] = {}
         self.stock_xy: dict[str, tuple[float, float]] = {}
+        self.stock_room: dict[str, float] = {}       # the most each may hold (its `capacity`), counted as `stock` is
+        self.full: set[str] = set()                  # those already said to be full
         for name, sp in model.stockpiles.items():
             self.stock[name] = fill.holds(model, name, self.bel.swell) / self.u ** 3
+            self.stock_room[name] = fill.room(model, name, self.bel.swell) / self.u ** 3
             poly = np.array(sp["area"]["polygon"]) if "polygon" in sp.get("area", {}) else np.array([[x1, y1]])
             cx, cy = poly.mean(0)
             self.stock_xy[name] = (float(cx), float(cy))
         self.machines: dict[str, Machine] = {}
         for name, md in model.machines.items():
-            w = md.get("blade") or md.get("drum") or md.get("width") or Quantity(8, "ft")
+            # The width it works: its blade, drum or bucket. (A loader's `bucket_width` was passed over, and a machine
+            # that stated nothing else was taken to be 8 ft wide.)
+            w = md.get("blade") or md.get("drum") or md.get("bucket_width") or md.get("width") or Quantity(8, "ft")
             sp = md.get("max_speed") or Quantity(3, "mph")
             self.machines[name] = Machine(name, md["class"], md["caps"], w.to(self.unit), sp.si * 60 / self.u)
         self.inflight: dict[str, Pass] = {}
@@ -254,14 +263,22 @@ class Sim(Context):
         # The latest rule changes, for the report. Bounded: a condition hovering at its threshold can change often.
         self.rule_log: deque[tuple[float, str, bool]] = deque(maxlen=RULE_LOG_MAX)
         self.idle_note: tuple | None = None          # what the site was last reported to be waiting for
-        self.replans: list[float] = []
+        # When the plan was last made anew, and how often it has been in all. Only the latest times are kept: a site
+        # that replans with every survey would otherwise add one for every minute it runs.
+        self.replans: deque[float] = deque(maxlen=REPLANS_MAX)
+        self.replan_count = 0
         self.ledger = 0.0                # booked change of true ground volume, site units^3
-        self.windrow = 0.0               # bank volume cut by finishing passes, not yet reused
+        self.windrow = 0.0               # bank volume cut by finishing, or by a cut with nowhere to tip, not yet reused
         self.cut_bank = self.import_bank = self.export_bank = 0.0
         self.probe_count = self.order_seq = 0
         self.order_tag = ""                          # set by a live controller: makes its order ids its own
         self.design = self.target()                  # the surface the work aims at now (see stages.py)
         self.by_hand = self._by_hand()               # the ground that no machine has room to work
+        for name, t in self.m.tasks.items():
+            if t["op"] in UNPLANNED:
+                # Said once, at the start: such a task got no pass and no word, and a run could wait on it to its end.
+                self.log(f"NOT PLANNED: task {name} is an `op {t['op']}`, for which no passes are planned. It is done "
+                         "when its `until` holds, by the work of other tasks or by hand")
 
     # -- setup -----------------------------------------------------------
     def _exclusion(self) -> Mask:
@@ -366,8 +383,10 @@ class Sim(Context):
         return (self.checked_surface() - self.design)[self.mask(zone)] * self.u
 
     def tolerance(self, zone: str) -> float:
-        """The zone's ± finish tolerance in metres (0.1 ft unless the program says otherwise)."""
-        tol = self.m.zones[zone].get("tolerance") or Quantity(0.1, "ft")
+        """The zone's ± finish tolerance in metres (0.1 ft unless the program says otherwise). A stockpile, which the
+        conditions may name as they may a zone, has none of its own and gets the 0.1 ft: `in_tolerance(sp1)` passed
+        the check and then ended the run here, with a KeyError."""
+        tol = self.m.zones.get(zone, {}).get("tolerance") or Quantity(0.1, "ft")
         return float(tol.si)
 
     def volume_remaining(self, zone: str) -> float:
@@ -515,8 +534,9 @@ class Sim(Context):
         self.pred[:] = self.meas
         self.last_rebase = self.last_probe
         self.replans.append(self.t)
+        self.replan_count += 1
         why = reason or f"measured vs predicted p95 {self.last_dev:.2f} {self.unit}"
-        self.log(f"replan #{len(self.replans)}: {why}" + (f"; {', '.join(notes)}" if notes else ""))
+        self.log(f"replan #{self.replan_count}: {why}" + (f"; {', '.join(notes)}" if notes else ""))
 
     # -- rules -----------------------------------------------------------
     def apply_rules(self) -> dict[str, Any]:
@@ -615,8 +635,9 @@ class Sim(Context):
         return fill.sources(t, self.stock_xy, centre, lambda s: fill.fits(self.m, t, s))
 
     def fill_short(self) -> dict[str, dict[str, float]]:
-        """For each fill task that may run now and whose stockpiles hold less than its zone still needs: the
-        bank volume `need`ed, what its stockpiles `hold` and how much is `short`, in cubic metres.
+        """For each fill task that may run now, and each task that places stone from a stockpile, whose stockpiles
+        hold less than its zone still needs: the volume `need`ed, what its stockpiles `hold` and how much is `short`,
+        in cubic metres (bank volume for soil, placed volume for stone).
 
         The need is worked out from the surface the program's conditions see and the soil factors as estimated so
         far, so it moves a little from survey to survey. Stockpiles shared by two tasks are counted for both.
@@ -907,15 +928,24 @@ class Sim(Context):
                         placed.append((idx, amt))
                         deposit_msg = deposit_msg or {"zone": dest, "lift": round(self._zone_lift(dest) * self.u, 4)}
                 elif dest in self.stock:
+                    # No more than the pile has room for (its `capacity`, which used to be read and never kept to).
+                    # What does not fit goes on to the next place the task names, or stays on the cut.
                     back = loose_pred * scale / self.soil.swell
-                    self.stock[dest] += back
-                    self.export_bank += back
+                    fits = min(back, max(self.stock_room[dest] - self.stock[dest], 0.0))
+                    if fits < back - 1e-9 and dest not in self.full:
+                        self.full.add(dest)
+                        self.log(f"stockpile {dest} is full (its capacity): what does not fit goes to the next place "
+                                 f"task {name} names, or stays where it was cut")
+                    if fits <= 1e-12:
+                        continue
+                    self.stock[dest] += fits
+                    self.export_bank += fits
                     centre = centre or self.stock_xy[dest]
                     if deposit_msg is None:
                         deposit_msg = {"stockpile": dest}
                     else:
                         deposit_msg["overflow"] = dest
-                    loose_pred = 0.0
+                    loose_pred *= 1 - fits / back
             if loose_pred > 1e-12:   # nowhere left to put it: leave it on the cut as a windrow
                 self.windrow += loose_pred * scale / self.soil.swell
             if placed and deposit_msg is not None:
@@ -927,13 +957,17 @@ class Sim(Context):
             limits["maxCut"] = round(max_cut * self.u, 4)
         elif op in ("fill", "spread"):
             lift = (t.get("lift") or Quantity(self._zone_lift(zone), self.unit)).to(self.unit)
-            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.05 * m.width * seg:
+            # Nothing worth a pass left: less than a tenth of a load. A load is half a foot deep over the width and
+            # length of one push. (Both stood here as bare numbers of the site's unit, 0.5 and 0.05: on a site in
+            # metres a load was 3.28 times what it is on one in feet.)
+            deep = 0.5 * FT / self.u
+            if (np.clip(self.design - self.plan_view(), 0, None) * mk).sum() * self.area < 0.1 * deep * m.width * seg:
                 return False
             src = next((s for s in self.sources(name) if self.stock.get(s, 0) > 0), None)
             if src is None:
                 return False
             # One load: what the machine carries per trip, in bank (in-the-ground) volume.
-            load_bank = min(self.stock[src], 0.5 * m.width * seg / self.est_swell)
+            load_bank = min(self.stock[src], deep * m.width * seg / self.est_swell)
             idx, amt = self._place(zone, lift, load_bank * self.est_swell)
             if not idx.size:
                 return False
@@ -965,7 +999,8 @@ class Sim(Context):
             if src is None and not mat.supplied:
                 return False
             per = mat.shrink if mat.kind == "soil" else 1.0
-            load = 0.5 * m.width * seg if src is None else min(self.stock[src] * per, 0.5 * m.width * seg)
+            deep = 0.5 * FT / self.u                      # a load: half a foot over one push, as for earth above
+            load = deep * m.width * seg if src is None else min(self.stock[src] * per, deep * m.width * seg)
             idx, amt = self._place(mk, lift, load, stays=1.0)
             if not idx.size:
                 return False
@@ -1275,7 +1310,7 @@ class Sim(Context):
             "exported_bank_yd3": round(self.export_bank / yd3, 2),
             "placed_yd3": {_label(k): round(v / yd3, 2) for k, v in self.placed.items()},
             "probes": self.probe_count,
-            "replans": len(self.replans),
+            "replans": self.replan_count,
             "material_estimates": {"swell": round(self.est_swell, 4), "keep": round(self.est_keep, 4),
                                    "true_swell": self.soil.swell, "true_keep": self.soil.keep},
             "rule_events": [{"min": round(t, 3), "rule": n, "active": on} for t, n, on in self.rule_log],

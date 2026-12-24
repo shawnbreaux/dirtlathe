@@ -10,6 +10,156 @@ before 1.0 any minor release may change the language.
   were being watched for. Startup now logs a clear warning naming the sensor(s) and explaining why they will not stop
   anything. When machines stop, hold, or resume has not changed.
 
+## [0.0.19] - 2026-12-24
+
+**For a first field test.** Nothing here has run on a machine. Every computer of a site needs this version: a machine
+does not go by a controller of another.
+
+What sets a machine going, and what cuts its engine. **A real machine refuses more than it did: see each line.**
+- **A resume counts for 3 s, and has to say when it was given.** It was 10 s; one that said no time, and one the
+  broker had kept from earlier, set the machine going. All three are refused on a real machine, with the reason
+  printed. The clocks of the two computers have to agree to a second.
+- **An order that says no time is refused**, and a real machine's bridge does not take one the broker had kept.
+- **A second bridge for one machine does not start**, and does not touch the vehicle. Two each sent the autopilot the
+  heartbeat its watchdog waits for: one that crashed left the engine running on the other's. For this a machine may
+  now hear its own state on the secured broker: **run `dirtlathe broker` again** to write the new access rules.
+- **The engine's relay has to come up off.** The bridge reads `RELAYn_DEFAULT` and `RELAYn_INVERTED` itself and does
+  not start otherwise; only `preflight` looked.
+- **Told to stop, not seen to stand, and no position for 2 s: the engine is cut.** Such a machine was held with its
+  engine running for as long as the position stayed away. A receiver that dies while the machine drives now cuts the
+  engine too; one that stood keeps it.
+- **The bridge falls silent as it lets the relay go.** On its way out it went on sending its heartbeat while it
+  waited for the relay's answer, so with the command lost the watchdog had nothing to act on for up to 2 s.
+- **No open broker across a network.** `dirtlathe mavlink` does not start on a broker on another computer that is
+  not the secured one, unless `--allow-open-broker` is given.
+- **A controller of another version, or with another copy of the program, does not count.** The heartbeat's sender
+  names both; a real machine says once whose it does not go by.
+
+What the first day needs.
+- **`dirtlathe fieldkit DIR`** writes `first_drive.dirt`, `loader.param`, the new `loader_um982.param` (a receiver
+  with two antennas; its antenna offsets are placeholders, and it has not been tried on a receiver) and this
+  version's `kill_watchdog.lua`. Installed with pip, a person had none of them.
+- **`pip install dirtlathe[mavlink]` brings pyserial.** Without it the first command on a serial port ended in
+  "No module named 'serial'"; a missing one is now said in a line.
+- **`dirtlathe --version`.**
+- **The bridge and `drive` print the time of day before every line.**
+- **`dirtlathe record FILE -o wire.jsonl`** writes every message of the site as it arrives. `monitor --record`
+  needs ground surfaces, and a first drive's program has none.
+- **`dirtlathe fieldlog DIR files... --vehicle PORT`** gathers the day into one dated folder, with the versions and
+  every setting of the autopilot as it stood.
+- The checklist and the setup guide say what the above changes, and correct five rows: which transmitter is switched
+  off, what "driven by hand" means, that "corrections switched off" is as slow as the receiver's own timeout, that
+  the MANUAL row needs a receiver on the autopilot, and clocks within 1 s.
+
+- **A comparison and its mirror always agree.** With two numbers exactly one rounding allowance apart, `a <= b` could be
+  false and `b >= a` true (found by the random tests, once in many runs). All six comparisons are now asked of the one
+  difference.
+
+- **The real-firmware tests time a stop by the simulator's clock.** They took the moment each message was read, so on a
+  busy runner a rover that stood after 1.7 s was written down at 2.0 s, and about one run in twenty failed the 2 s
+  limit by a few hundredths. A message read late now gets the time the simulator sent it. The limits are as they
+  were. In 18 runs before this, a bridge killed took 1.45 to 1.89 s to bring the rover to rest from 3 mph: 0.6 to 0.9 s
+  until the autopilot holds, then about 0.9 s of braking.
+
+Where SPEC.md and the code said different things. **Some programs plan differently now: see each line.**
+- **An alert may name a target, and `slow` takes its speed before the target or after.** SPEC.md gives every action a
+  target and writes `slow <speed>`; `do alert "x" all` and `do slow 2 mph all` were errors.
+- **A stockpile starts with what is `available`, and nothing if it states none.** One that stated only a `capacity`
+  began full of it. **Its `capacity` is kept to:** what a cut cannot tip there goes to the next place the task names, or
+  stays on the cut, and the run says once that the pile is full. No example states a capacity.
+- **Rigid pipe takes the embedment height it is given.** `embedment "No. 57" 12 in` on concrete pipe was read and the
+  pipe stayed at its springline.
+- **A machine is as wide as its `bucket_width`** when it states no blade or drum. It was taken to be 8 ft wide.
+- **`priority`, `depth` and `speed` on a task are warned of:** read, checked, and acted on by nothing.
+- `docs/SIMULATOR.md` says what a rule's target does in the planner: a `stop`, `hold` or `slow` acts on the whole
+  site there, whatever the target.
+
+Where the check let through what SPEC.md says it refuses. **Programs with these now fail the check, or are warned.**
+- **A bare number in a sum is an error.** `residual(A).high + 0.1 < 0.15 ft` passed, and the 0.1 was taken as 0.1 of
+  the SI unit, metres, whatever the site's. Every quantity carries its unit.
+- **Soil a task brings under a structure from a stockpile is looked at.** A structural zone's own soil was; fat clay
+  or elastic silt from a stockpile the fill task names went in without a word. An error.
+- **A `place` task cannot be written by hand.** The tasks that place a zone's layers are added by the site, with their
+  material and thickness; one written out passed the check and ended the run with a KeyError.
+- **A class that cannot do the task is warned of**, as a machine named outright already was: `by class roller` on a
+  cut passed in silence. A warning and not an error, because the planner gives the task to any machine of the class;
+  SPEC.md's sentence on what a checked program is sure of says so now. The README's ditch is cut by a dozer.
+
+Programs that passed the check and then failed in the run, and pages that said what the code does not. From a
+review of the documents against the code. **None of it has run on a machine.**
+- **`in_tolerance` of a stockpile no longer ends the run.** The conditions take a stockpile where they take a zone;
+  this one passed the check and then ended the simulator with a KeyError. A stockpile gets the 0.1 ft of a zone that
+  states no tolerance.
+- **`area where` compares with `==` and `!=`**, which passed the check and ended the run; and **a function in
+  `area where` is an error in the check**, where it was one in the run: the condition is worked out for each cell
+  from `residual`, `design` and `actual` alone.
+- **`op haul` and `op load` are warned of.** The planner makes no passes for them, and a run waited on such a task
+  without a word. The check warns, and the run says so once at the start.
+- **A load of fill is half a foot deep on every site.** It was half a unit: on a site in metres, 3.28 times as much.
+  Sites in feet plan as before (in US survey feet a load is two parts in a million smaller).
+- `docs/MATERIALS.md` gave four riprap classes a thinnest layer the check refuses (VDOT Class AI 16 in for 16.2, VDOT
+  Type I, ALDOT Class 4 and 5): rounded up. `docs/MACHINES.md` says which class to declare, and that a mini skid
+  steer is a `ctl`, not a `loader`. `docs/SIMULATOR.md` no longer says the model is never changed: the tasks a site
+  adds when it is set up are added to it, once.
+
+What a run of days must not let grow, from a review of the code for it (read by Antigravity and by Claude, the first
+two measured). **None of it has run on a machine.**
+- **People sensors are kept track of by name only up to 1,024.** Something was kept for every name a detection gave,
+  for good: 20,000 names, 4.8 MB. A name past the limit is not kept, and counts as a sensor that cannot tell (a
+  person everywhere), so the site stops until a person's resume. A sensor the program was told to expect
+  (`--expect-sensor`) is never one too many.
+- **The live map draws only the program's machines**, and at most 1,024 people sensors. It kept a place, a trail and an
+  order for any machine name it heard: 20,000 names, 13 MB, sent to every browser.
+- **A machine keeps rule stops by name only up to 64 that are not the program's own**; one more still stops it. A rule's resume drops what was kept
+  to hear its stop again.
+- **Replans are counted**, and only the times of the latest 2,000 kept. This was the one list that grew in an
+  ordinary run: one entry for each replan.
+- **The console plans one schedule at a time.** Each press started a process and a thread, and the one before ran on
+  unseen. Smaller: what was kept about a paired device goes with the device; the simulated world keeps a place only
+  for the program's machines; the grade box remembers 8 senders at most; an MCAP log has 500 channels at most, and
+  one for all the rest.
+
+- **A simulated machine stays on its path.** When a leg was as long as the last one, the machine drove on past that
+  leg's end. The haul to a stockpile and the way back are such a pair, so it overran the stockpile on every haul and
+  ended the pass in the wrong place. Real machines do not use this code.
+- **The field guide and checklist, tried line by line against the code.** `dirtlathe delay` was written without its
+  program, the checklist's `dz1` and `site.dirt` were not said to be `loader` and `first_drive.dirt`, `sim` cannot run
+  on `first_drive.dirt`, and the standing-still line asked for less than `stoptime --standing` does.
+  `examples/field/loader.param` now says that it sets no heading source, with the two lines for a receiver with two
+  antennas (commented out, untried).
+- **The engine kill's description follows 0.0.18.** After an e-stop it has to be released before the bridge is started
+  again; the relay also drops when the watchdog script fails and when the autopilot is not heard for 3 s while the
+  machine drives; the bridge refuses any other version of the script, not only an older one; `RELAYn_INVERTED` 0 is
+  named. The README no longer says a lost link "heals by itself": a real machine waits for a person.
+
+From a review of the stop paths against ArduPilot Rover 4.7.3's source. **None of it has run on a machine.**
+- **The bridge takes away a range of ground stations.** ArduPilot 4.7 takes every system id from `MAV_GCS_SYSID` to
+  `MAV_GCS_SYSID_HI` for its ground station. With the second at 255 an operator's laptop counted beside the bridge
+  (254), and its heartbeat would have kept the failsafe from holding and the watchdog script from cutting the engine
+  after the bridge had crashed. The bridge now sets it to 0 and says so, and with `--no-vehicle-setup` and a kill
+  relay it will not start. Firmware from before 4.7 has no such parameter and is not asked.
+- **`dirtlathe preflight` no longer takes one setting's word for the heading.** `EK3_SRC1_YAW` 2 or 3 passed as "from a
+  receiver with two antennas" whatever receiver was set up. It now reads the receiver's type (two antennas: ok; the
+  one-antenna Unicore, `GPS1_TYPE` 24: `NOT OK`; another: look), and a new line, "receiver's heading", says whether a
+  heading is in the receiver's reports.
+
+For long runs: what could build up or fail after hours, from a memory check on December 23. **None of it has run on a
+machine**, and no real-time run of a day or more has been made.
+- **A full disk no longer keeps a stop from being sent.** The controller wrote each order and each rule's stop to its
+  `--record` file before sending it, and a write that failed ended the controller with the stop unsent: the machines
+  then stopped only when its heartbeat ran out. It now sends first. A record that cannot be written is closed and said
+  so once; nothing reads that file back, so nothing is forgotten by it. A log line that cannot be printed (output sent
+  to a file on a full disk) and schedule files that cannot be written no longer end the controller either.
+- **The schedule files are saved by a thread of their own**, not between two heartbeats. Of the saves that wait only
+  the newest is made, and never an older one after a newer one.
+- **A frozen program's inbox no longer grows without limit.** Heartbeats were exempt from the limit with everything
+  else on the safety topic. Past the limit a plain heartbeat is now dropped, and nothing else there: every stop, hold,
+  resume, e-stop, instant action and unreadable message is kept, in order.
+- **The live map and the console take 64 connections at a time each** and answer 503 past that, and a connection
+  that sends no request or takes nothing of what is written to it is dropped (after 30 s on the map, 60 s on the
+  console). Each used to hold a thread for as long as it stayed. `dirtlathe monitor --record` that cannot be written
+  ends the recording and not the map.
+
 ## [0.0.18] - 2026-12-22
 
 For the first field test. **None of it has run on a machine.**

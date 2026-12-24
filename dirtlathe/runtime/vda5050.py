@@ -28,7 +28,7 @@ from ..units import Quantity
 from .bridge import run_bridge
 from .bus import Bus, tolerant
 
-VERSION = "3.0.0"
+VERSION = "3.0.0"             # the VDA 5050 version written into the header of every message sent
 STATE_STALE_S = 35.0                     # robots publish state on change and at least every 30 s
 ORDER_ACK_S = 10.0                       # a robot whose state does not show a new order by then has not taken it
 
@@ -144,7 +144,10 @@ class Robot:
         self.paused_sent, self.ordered_at = None, time.time()
 
     def pause(self, on: bool) -> None:
-        """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1)."""
+        """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1).
+
+        A release is sent only once the robot has an order of ours: before that there is nothing of ours for it to go
+        on with, and a `stopPause` would let it go on with whatever it was left doing."""
         if on != self.paused_sent and (self.order_id is not None or on):
             self._actions("startPause" if on else "stopPause")
             self.paused_sent = on
@@ -176,7 +179,7 @@ class Robot:
 def vda_order(msg, order: dict, path: list[tuple[float, float]], map_id: str, u: float,
               max_speed_ms: float | None) -> dict:
     """A dirtlathe order and its path (site units) as a VDA 5050 order (metres). Node 0 is where the robot is;
-    the work is an action on the first edge that crosses the work window."""
+    the work is an action on the edge that is the work pass (the second, or the only one)."""
     nodes = [{"nodeId": f"{order['orderId']}-n{i}", "sequenceId": 2 * i, "released": True,
               "nodePosition": {"x": round(x * u, 4), "y": round(y * u, 4), "mapId": map_id}, "actions": []}
              for i, (x, y) in enumerate(path)]

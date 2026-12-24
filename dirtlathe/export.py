@@ -144,6 +144,7 @@ def _curve(frame: Frame, name: str, pts: list) -> list[str]:
     trail = en[-1] + tail * [math.sin(head[-1]), math.cos(head[-1])]
     full = np.concatenate([lead, en, trail])
     head = np.arctan2(*np.gradient(full, axis=0).T) % (2 * math.pi)
+    # After the two end points: nudge distance, mode (4: a curve), visible, and how many curve points follow.
     return [name, f"{mean:.5f}", f"{en[0, 0]:.3f},{en[0, 1]:.3f}", f"{en[-1, 0]:.3f},{en[-1, 1]:.3f}", "0", "4", "True",
             str(len(full)), *(f"{p[0]:.3f},{p[1]:.3f},{h:.5f}" for p, h in zip(full, head, strict=True))]
 
@@ -186,6 +187,7 @@ def agopengps(folder: str, grid: SiteGrid, frame: Frame, name: str | None = None
         ea, na = (float(v) for v in frame.local_to_en(*a))
         eb, nb = (float(v) for v in frame.local_to_en(*b))
         heading = math.atan2(eb - ea, nb - na) % (2 * math.pi)
+        # After the two points: nudge distance, mode (2: a straight AB line), visible, and no curve points.
         trk += [f"dirtlathe {zn}", f"{heading:.5f}", f"{ea:.3f},{na:.3f}", f"{eb:.3f},{nb:.3f}", "0", "2", "True", "0"]
         tracks.append(zn)
     # One curve per line: tasks that share a line (a swale's cut and its finishing) share the track, named for

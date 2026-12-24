@@ -527,7 +527,9 @@ class Tags:
             for mac, c in clients.items():
                 if isinstance(c, dict) and isinstance(c.get("signal"), (int, float)):
                     signal[mac.lower()] = float(c["signal"])
-            for mac, by_ap in self.heard.items():        # a full list: who is not on it is no longer heard here
+            # A full list: who is not on it is no longer heard here. `seen` is still empty at this point, so every
+            # earlier entry for this access point goes, and the loops below put back those that are on the list.
+            for mac, by_ap in self.heard.items():
                 if mac not in seen:
                     by_ap.pop(ap, None)
         elif msg.get("mac"):

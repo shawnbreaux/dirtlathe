@@ -626,6 +626,21 @@ def test_comparisons_are_exact_opposites(a, b):
     assert says("<") is says(">", b, a) and says("<=") is says(">=", b, a)
 
 
+def test_a_comparison_and_its_mirror_agree_at_the_edge_of_the_allowance():
+    """The case the test above found once in many runs: two numbers one allowance apart, where `a <= b` was false
+    and `b >= a` true, because each took a sum of its own and a sum is rounded."""
+    from dirtlathe.evaluate import Context, evaluate
+
+    def says(op: str, x: float, y: float) -> bool:
+        """`x op y`."""
+        return evaluate(A.BinOp(op, A.Num(x, _POS), A.Num(y, _POS), _POS), Context())
+    for a, b in ((7.679816833058235e-136, -1e-09), (-1e-09, 7.679816833058235e-136), (1.0, 1.0 + 1e-9),
+                 (5e-324, -1e-9), (1e9, 1e9 + 1.0)):
+        assert says("<", a, b) is says(">", b, a) and says("<=", a, b) is says(">=", b, a), (a, b)
+        assert says("<", a, b) is not says(">=", a, b) and says("<=", a, b) is not says(">", a, b), (a, b)
+        assert says("==", a, b) is not says("!=", a, b), (a, b)
+
+
 @settings(max_examples=300, deadline=None)
 @given(finite, st.one_of(st.just(0.0), st.just(-0.0)))
 def test_dividing_by_zero_is_not_a_crash(a, zero):
@@ -687,3 +702,87 @@ def test_statistics_leave_out_what_was_not_measured(cells):
     assert got == {a: Stat(real).get(a) for a in got}
     with pytest.raises(KeyError):
         s.get("median")
+
+
+def test_the_machines_page_gives_each_class_what_the_checker_gives_it():
+    """docs/MACHINES.md says which class to declare, with what each can do. It is the checker's own table: a class
+    added or changed there has to be changed here."""
+    import os
+
+    from dirtlathe.checker import DEFAULT_CAPS
+    with open(os.path.join(os.path.dirname(__file__), "..", "docs", "MACHINES.md"), encoding="utf-8") as f:
+        doc = f.read()
+    for name, caps in DEFAULT_CAPS.items():
+        assert f"| `{name}` | {', '.join(caps)} |" in doc, name
+
+
+@pytest.mark.parametrize("where", ["in_tolerance(A)", "residual(A).high > 0.1 ft", "residual > 0.1 ft and done(t)"])
+def test_a_function_in_area_where_is_an_error(where):
+    """`area where` is worked out cell by cell from that cell's own heights, and no function has a value for one cell.
+    One in it passed the check, and the simulator then ended with "unsupported 'area where' expression"."""
+    got = errors(MINI + f"zone B {{ role cut; area where {where} }}\n")
+    assert len(got) == 1 and "'area where' is worked out for each cell" in got[0]
+
+
+def test_a_task_no_passes_are_planned_for_is_warned_of():
+    """`op haul` and `op load` are in the language, and the planner makes no passes for them: such a task got none,
+    and no word of it. The check says so; a task the planner does work is not warned of."""
+    from dirtlathe.checker import check
+    haul = MINI.replace("task t {", 'task carry { op haul; by class dozer; until done(t) }\ntask t {')
+    haul = haul.replace("blade 10 ft", "blade 10 ft; caps [cut, haul]")
+    _, diags = check(parse(haul))
+    assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
+    assert [d.msg for d in diags if "no passes are planned" in d.msg and "'carry'" in d.msg]
+    _, diags = check(parse(haul.replace("op haul", "op load").replace("caps [cut, haul]", "caps [cut, load]")))
+    assert [d.msg for d in diags if "no passes are planned for `op load`" in d.msg]
+    assert not [d for d in check(parse(MINI))[1] if "no passes are planned" in d.msg]
+
+
+def test_a_bare_number_in_a_sum_is_an_error():
+    """Every quantity carries its unit. `residual(A).high + 0.1 < 0.15 ft` passed: the 0.1 was taken for 0.1 of the SI
+    unit, metres, on a site in feet. A sum of two quantities, and a quantity times a number, are as before."""
+    def until(cond):
+        return errors(MINI.replace("until residual(A) < 0.2 ft", f"until {cond}"))
+    assert any("adding a bare number and a length: add a unit" in e for e in until("residual(A).high + 0.1 < 0.15 ft"))
+    assert any("subtracting a bare number and a length" in e for e in until("0.5 - residual(A).high < 0.15 ft"))
+    assert until("residual(A).high + 0.1 ft < 0.15 ft") == []
+    assert until("residual(A).high * 2 < 0.15 ft") == []
+    assert until("progress(t) + progress(t) < 150 %") == []
+
+
+def test_a_class_that_cannot_do_the_task_is_warned_of():
+    """`by class roller` on a cut passed without a word, where a machine named outright that cannot cut is warned
+    of. No machine of the class has the capability: a warning. One that was given it with `caps` is enough."""
+    from dirtlathe.checker import check
+    src = MINI.replace("machine d1 { class dozer; blade 10 ft }",
+                       "machine d1 { class dozer; blade 10 ft }\nmachine r1 { class roller; drum 7 ft }")
+    _, diags = check(parse(src.replace("by class dozer", "by class roller")))
+    assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
+    assert [d.msg for d in diags if "no roller declared has the 'cut' capability for a cut task" in d.msg]
+    for ok in (src, src.replace("by class dozer", "by class roller").replace("drum 7 ft", "drum 7 ft; caps [cut]")):
+        assert not [d.msg for d in check(parse(ok))[1] if "capability for a" in d.msg]
+
+
+@pytest.mark.parametrize("act", ['alert "look" all', 'alert "look" class dozer', 'alert "look" [t, d1]', 'alert "look"',
+                                 "slow 2 mph all", "slow all 2 mph", "slow 2 mph class dozer", "slow d1 2 mph"])
+def test_every_action_takes_a_target_as_the_spec_writes_it(act):
+    """SPEC.md: each action takes a target, and `slow <speed>`. An alert with a target was refused, and a `slow` with
+    its speed before the target, as the spec writes it."""
+    assert errors(MINI + f"rule r {{ when age(p) > 1 min; do {act} }}\n") == []
+
+
+def test_an_action_that_cannot_be_read_is_still_an_error():
+    """What was refused for good reason still is: an alert with no message, a slow with no speed or no target."""
+    for act, msg in (("alert all", "alert needs a message"), ("slow all", "slow needs a speed"),
+                     ("slow 2 mph", "action needs a target")):
+        assert any(msg in e for e in errors(MINI + f"rule r {{ when age(p) > 1 min; do {act} }}\n")), act
+
+
+@pytest.mark.parametrize("field", ["priority 2", "depth 1 ft", "speed 2 mph"])
+def test_a_task_field_nothing_acts_on_is_warned_of(field):
+    """`priority`, `depth` and `speed` on a task are read, checked and used by nothing. The check says so."""
+    from dirtlathe.checker import check
+    _, diags = check(parse(MINI.replace("by class dozer;", f"by class dozer; {field};")))
+    name = field.split()[0]
+    assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
+    assert [d.msg for d in diags if f"`{name}` is read and not yet acted on" in d.msg]

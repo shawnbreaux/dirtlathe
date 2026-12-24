@@ -125,7 +125,8 @@ class Body:
 
 
 def follow(body: Body, path: list[tuple[float, float]], travelled: float, ds: float) -> tuple[float, float]:
-    """Pure-pursuit target: the path point LOOKAHEAD ahead of the distance already travelled (site units)."""
+    """Pure-pursuit target: the path point LOOKAHEAD_M ahead of where the body will be after this step. `travelled` is
+    the distance already covered along the path and `ds` what this step adds, both in site units."""
     look = travelled + ds + LOOKAHEAD_M / body.u
     acc = 0.0
     for a, b in itertools.pairwise(path):

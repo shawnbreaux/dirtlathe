@@ -19,7 +19,7 @@ aims at there. The trench waits for every task that works its ground; the layers
 backfill. Each task ends when its cells are at its target (`reached(task)`).
 
 The grid has one height per cell and cannot hold a round pipe in a square trench. The pipe is counted as an equal
-volume spread over the trench's width (`EQUIV`): what stone and backfill go in is then right, and a survey of the
+volume spread over the trench's width (`Pipe.equiv`): what stone and backfill go in is then right, and a survey of the
 finished trench sees what the real one would.
 """
 from __future__ import annotations
@@ -107,7 +107,9 @@ def resolve(model: Model, name: str) -> Pipe:
     embedment = find(emb.get("material") or (bedding.key if bedding else BEDDING[0]))
     backfill = find((p.get("backfill") or {}).get("material") or "site soil")     # the trench's own spoil
     assert bedding is not None and embedment is not None and backfill is not None
-    to = emb.get("to") or ("springline" if m.rigid else None)
+    # Rigid pipe is haunched to its springline unless the program says otherwise: with the word `crown`, or with a
+    # height over the crown, which used to be read and passed over for rigid pipe.
+    to = emb.get("to") or ("springline" if m.rigid and not emb.get("thickness") else None)
     height = od / 2 if to == "springline" else od if to == "crown" else od + (
         emb["thickness"].si if emb.get("thickness") else FLEX_COVER)
     return Pipe(name, p["along"], (p["invert"][0].si, p["invert"][1].si), d, od,
@@ -136,8 +138,7 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
     """Add each pipe's five tasks to `model` and return, by pipe, the tasks in order with their cells and target
     heights (site units). `base` is the ground the work aims at without the pipe (the subgrade); `touches(task,
     cells)` says whether a task works those cells; `condition` parses an `until`; `free` gives a name nothing else
-    has. `log` is told what was added and of trenches deep enough to
-    need protection.
+    has. `log` is told what was added and of trenches deep enough to need protection.
     """
     out: dict[str, list[tuple[str, np.ndarray, np.ndarray]]] = {}
     stock_xy = {n: tuple(np.mean(sp["area"]["polygon"], axis=0)) for n, sp in model.stockpiles.items()
@@ -205,7 +206,8 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
                 assert mat is not None
                 prior = tasks[-1][2]
                 # How much this step adds: its target over the last step's, at the deepest point. A step that adds
-                # nothing still gets a sliver (1 mm), so the task exists and is seen to be done.
+                # nothing still gets a sliver (a thousandth of the site's unit), so the task exists and is seen to be
+                # done.
                 rise = float(np.nanmax(np.where(mk, height - prior, np.nan)))
                 t.update(material=mat.key, thickness=Quantity(max(rise, 1e-3), unit),
                          source=[] if mat.supplied else [n for n, sp in model.stockpiles.items()

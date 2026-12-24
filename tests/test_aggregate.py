@@ -10,7 +10,7 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
-from conftest import EXAMPLES, wire_valid
+from conftest import EXAMPLES, errors, wire_valid
 from test_schedule import run_site
 
 from dirtlathe import fill, landxml_data, materials, wire
@@ -605,3 +605,44 @@ def test_the_readme_opens_with_the_full_example_and_it_checks_clean():
         assert block == f.read()
     m, ds = check(parse(block))
     assert ds == [] and set(m.pipes) == {"sd1"} and m.version == "0.0.2"
+
+
+def test_the_documented_riprap_layers_are_ones_the_checker_takes():
+    """docs/MATERIALS.md gives each riprap class a thinnest layer in whole inches. Four were rounded down from what the
+    catalogue works out (VDOT Class AI: 16 in for 16.2), so a program written from the page did not pass the check."""
+    import re
+    with open(os.path.join(EXAMPLES, "..", "docs", "MATERIALS.md"), encoding="utf-8") as f:
+        rows = re.findall(r"^\| ([^|]+) \| riprap \|.*layer at least (\d+) in", f.read(), re.M)
+    assert len(rows) >= 20
+    for label, inches in rows:
+        m = materials.find(label.strip())
+        assert m is not None and int(inches) * 0.0254 >= m.min_layer - 1e-9, label
+
+
+FILLED = """dirtlathe 0.0.2
+site s {{ crs "LOCAL:ft"; units ft; design "d.xml" }}
+probe p {{ kind uav; rate 10 min; accuracy 0.1 ft }}
+machine d1 {{ class dozer; blade 10 ft }}
+zone pad {{ role fill; area rect (0, 0) (40, 40); structural{layers} }}
+stockpile sp {{ area rect (50, 0) (60, 10); available 100 yd3; material "{soil}" }}
+task t {{ op {op}; zone pad; by class dozer; source [sp]; until residual(pad) < 0.2 ft }}
+"""
+
+
+@pytest.mark.parametrize("soil, ok", [("fat clay", False), ("elastic silt", False), ("select fill", True),
+                                      ("lean clay", True)])
+def test_what_a_task_brings_under_a_structure_from_a_stockpile_is_looked_at(soil, ok):
+    """A zone that carries a structure is not filled with fat clay or elastic silt. The zone's own soil was looked
+    at; what a fill task brings from the stockpile it names was not."""
+    got = errors(FILLED.format(soil=soil, op="fill", layers=""))
+    assert (got == []) is ok, got
+    assert ok or "is not fill under a structure" in got[0]
+
+
+def test_a_place_task_cannot_be_written_by_hand():
+    """The tasks that place a zone's layers are added by the site, each with its material and thickness. One written
+    by hand has neither: it passed the check and ended the run with KeyError('material')."""
+    src = FILLED.format(soil="select fill", op="place", layers='; layer "No. 57" 6 in')
+    got = errors(src.replace("class dozer; blade 10 ft", "class excavator; bucket_width 3 ft")
+                    .replace("by class dozer", "by class excavator"))
+    assert len(got) == 1 and "cannot be written by hand" in got[0]

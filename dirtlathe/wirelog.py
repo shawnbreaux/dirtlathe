@@ -14,6 +14,8 @@ from typing import Any
 
 from . import __version__, wire
 
+MAX_CHANNELS = 500            # topics given a channel of their own
+OTHER_TOPICS = "dirtlathe/(other topics)"
 
 class McapLog:
     """An MCAP file being written."""
@@ -39,6 +41,10 @@ class McapLog:
         The log time is when it was seen (`now`, seconds since 1970); the publish time is the message's own
         timestamp when it has one. The difference between the two is the delay on the way, or a wrong clock.
         """
+        if topic not in self.channels and len(self.channels) >= MAX_CHANNELS:
+            # A channel is kept, here and in the file, for every topic ever seen. A site has a few dozen; past the
+            # limit a message is still recorded, on one channel for all the rest.
+            topic = OTHER_TOPICS
         if topic not in self.channels:
             self.channels[topic] = self.w.register_channel(topic=topic, message_encoding="json",
                                                            schema_id=self.schema)

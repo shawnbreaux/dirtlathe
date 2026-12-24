@@ -6,12 +6,13 @@ riprap. Earthwork does not dig or fill to that surface but to the subgrade under
 
 1. **Strip.** On a site that declares `topsoil <depth>` and has a stockpile of topsoil, every zone first loses its
    top `depth` of ground to that pile: a `strip_<zone>` task cuts to the ground as it was, less the depth, over
-   the cells of the zone no earlier strip task covers, and nowhere else (it is done when `stripped(task)`: those
-   cells are within 1.5 x the zone's tolerance of that). All other work in the zone waits for it.
+   the cells of the zone no earlier strip task covers, and nowhere else (it is done when `reached(task)`: 95 %
+   of those cells are no more than 1.5 x the zone's tolerance above that). All other work in the zone waits for it.
 2. **Earthwork** aims at the subgrade: the design less the thickness of every layer of the zone (the design itself
    where a zone has no layers). The program's own cut, fill, compact and finish tasks run in this stage.
 3. **Layers.** When every task touching the zone is done, a `layer_<zone>_<n>` task places each layer from the
-   stockpiles holding its material, nearest first: riprap set by a machine that can `place` (an excavator),
+   stockpiles holding its material, in the order the program states them: riprap set by a machine that can
+   `place` (an excavator),
    anything else spread by one that can `spread`. Each layer waits for the one under it, and each aims at the
    top of its own layer. Fabric is laid by hand and gets no task; it is noted on the layer above it. Paving and
    slabs on top are laid by others: the work finishes under them (`finished`).
@@ -134,9 +135,10 @@ def finished(model: Model, design: Grid, masks: dict[str, Mask | None], unit: st
 def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None], unit: str,
           log: Callable[[str], Any] = lambda s: None, xs: Grid | None = None, ys: Grid | None = None,
           u: float = 1.0) -> Stages:
-    """Add the strip and layer tasks the program's `topsoil` and `layer` statements call for, sequence them with
+    """Add the tasks the program's `topsoil`, `layer` and `pipe` statements call for, sequence them with
     the program's tasks, and return the targets. `design` and `ground` are heights in site units on the site grid,
     `masks` the cells of each zone drawn as a polygon (None for `area where` zones), `unit` the site's length unit.
+    `xs` and `ys` are the coordinates of the grid's cells and `u` the metres in a site unit; pipes need them.
     Changes `model` in place; `log` is told what was added and what could not be.
     """
     tasks, zones = model.tasks, model.zones
