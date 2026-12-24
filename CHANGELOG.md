@@ -5,6 +5,11 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **`dirtlathe run --expect-sensor NAME` warns at startup when the program has no rule about people.** Without a
+  rule calling `proximity(...)`, `--expect-sensor` did nothing and printed no warning, so it could look as if people
+  were being watched for. Startup now logs a clear warning naming the sensor(s) and explaining why they will not stop
+  anything. When machines stop, hold, or resume has not changed.
+
 ## [0.0.19] - 2026-12-24
 
 **For a first field test.** Nothing here has run on a machine. Every computer of a site needs this version: a machine
