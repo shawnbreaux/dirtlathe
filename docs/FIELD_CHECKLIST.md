@@ -72,7 +72,11 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] The same mark again after 10 minutes: within 5 cm. Off by ______
       (`dirtlathe preflight ... --mark X,Y --marks marks.jsonl` reads it both times, and is content only with both)
 - [ ] The whole of `dirtlathe preflight`, with `--broker`: nothing `NOT OK`
-- [ ] The bridge printed the fences it uploaded, and says `restartNeeded`, not `ok`
+- [ ] The bridge printed the fences it uploaded (`uploaded N fence polygon(s)`), and then `stopped (startup); it
+      needs dirtlathe resume`: it does not go before a person's resume
+- [ ] With a receiver that gives the heading: the machine standing along a staked line of known bearing,
+      `preflight`'s "receiver's heading" is within 5 degrees of it. Line ______ Read ______ (antenna offsets entered
+      the wrong way round read 180 degrees out, and nothing else finds that)
 - [ ] `--fence-margin` is as small as the machine can turn in: ______ m
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
@@ -88,6 +92,11 @@ engine off, the machine stands, so only "relay off" counts here.
 
 **Nobody walks up to it while it moves**: every stop here is given from a distance (the button was tried in C). Mark
 where the track is when the stop is given, and measure to where it ends once the engine is off.
+
+**The RC kill and the button stop the engine and tell the autopilot nothing.** It goes on pushing the levers for up
+to 20 s, until the bridge stops the machine for not moving (`vehicleNotMoving`). An engine started again in that
+time drives off at once. After either: give `dirtlathe estop`, or stop the bridge, **before** the kill is released,
+the engine is touched or anybody goes to the machine.
 
 | Stop | Time, s (2 at most) | Distance | OK |
 |---|---|---|---|
@@ -113,6 +122,10 @@ dirtlathe stoptime --vehicle PORT --record stops.jsonl --name "RC kill"         
 dirtlathe stoptime --vehicle PORT --record stops.jsonl --name estop --do "dirtlathe estop site.dirt --broker ..."
 dirtlathe stoptime --show stops.jsonl                                                      # this table, filled in
 ```
+
+`--do` runs its command on the computer `stoptime` runs on. On the secured broker a machine's own name may not
+send an e-stop, a stop or a resume (the command then ends with `WAS NOT DELIVERED`), so that computer needs the
+supervisor's password for it; or give the e-stop at the site computer and press Enter here as it is given.
 
 Measure the first two stops with a tape and a stopwatch as well, and go on with the computer's numbers only if they
 agree. A row that says "by hand" was not measured (its position was lost).

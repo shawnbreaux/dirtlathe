@@ -99,6 +99,9 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | Bad numbers in the program | `max_speed -3 mph` and `300 mph` checked | Errors (`checker.SANE`) |
 | A parse error in mid run | The program is read once, at the start, so the run goes on; but **`dirtlathe estop` refused to work** | The e-stop needs only the site's name |
 | An e-stop the broker never got | Printed `pressed` | Fails: `WAS NOT DELIVERED` |
+| An e-stop, a stop or a resume sent under a name that may not send it (a machine's own, the only password the machine's computer has) *(readiness review, 24 Dec)* | The secured broker confirmed it and dropped it: **`dirtlathe estop` printed `pressed`, ended with 0, and nobody was sent it** (tried on Mosquitto 2.1) | The command listens for its own message and counts it given only when it comes back from the broker; otherwise `WAS NOT DELIVERED` (`cli._heard`) |
+| Every relay-off command of an e-stop is lost or refused *(readiness review, 24 Dec)* | Sent again every half second, with the bridge's heartbeat going on meanwhile: the watchdog had nothing to act on, and **the relay stayed on** for as long as that lasted | With an engine relay the bridge's heartbeat ends with the e-stop, so the autopilot's watchdog cuts the engine within 0.8 s whatever is lost. Tried on the stand-in vehicle, not on a machine |
+| `dirtlathe stoptime` started by itself *(readiness review, 24 Dec)* | Spoke MAVLink 1: no relay time in its table, and a port set to MAVLink 2 not heard (the tests loaded the bridge first, which asks for 2) | Asks for MAVLink 2 itself |
 | A garbled stop or e-stop message | Ignored | Is a stop |
 | An e-stop message that is no JSON object at all (`garbage`, nothing, `true`) *(outside audit)* | **Dropped before the machine saw it**, whatever the row above said | Is an e-stop, on the machines, in the controller and on the dashboard (`bus.Bus._on_message`). So **clearing the kept e-stop with an empty message presses it**: release it with `dirtlathe estop --release` |
 | A lever jams while the autopilot is disarmed and the engine runs *(outside audit)* | **Not judged at all**, taken for a machine being towed: the engine ran on | Judged for as long as the kill relay is on (`mavlink.can_drive`): the engine is killed after 0.5 m. Without a kill relay a disarmed machine is still not judged |
@@ -272,3 +275,10 @@ dropped.
     broker up again with this version** (`dirtlathe broker`), or the second bridge is not found.
 24. **The UM982 settings (`loader_um982.param`) and the notes on the receiver's correction timeout and on the
     Raspberry Pi are read from documentation.** None has been tried on the hardware.
+25. **The RC kill and the stop button stop the engine and tell the autopilot nothing.** It goes on pushing the levers
+    for up to 20 s, until the bridge stops the machine for not moving. An engine started again in that time drives
+    off at once. The checklist says what to do first: `dirtlathe estop`, or stop the bridge.
+26. **The heading is looked at before the drive, not during it.** `preflight` says whether the receiver gives one;
+    the bridge does not watch for its loss. A second antenna that drops out while the first keeps its RTK fix leaves
+    the autopilot to carry the heading on its gyros: the path error limit and the fence are what act then. Antenna
+    offsets entered the wrong way round give a heading 180 degrees out, which only the checklist's line finds.

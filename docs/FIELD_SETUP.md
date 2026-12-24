@@ -56,7 +56,7 @@ On the Pi and on the laptop (Python 3.10 or later):
 
 ```
 python3 -m venv ~/dirtlathe && . ~/dirtlathe/bin/activate
-pip install "dirtlathe[mavlink] @ git+https://github.com/shawnbreaux/dirtlathe"
+pip install "dirtlathe[mavlink]"
 ```
 
 `[mavlink]` brings pymavlink, the MQTT client and pyserial, which a serial port such as `/dev/ttyACM0` needs.
@@ -64,8 +64,28 @@ pip install "dirtlathe[mavlink] @ git+https://github.com/shawnbreaux/dirtlathe"
 by the heartbeat of a controller of another version or another program, and its bridge says so once. On the laptop,
 the broker, as [RUNTIME.md](RUNTIME.md) describes ("Securing the broker"):
 `dirtlathe broker first_drive.dirt --host site-server --address ADDRESS`. Copy `ca.crt` and `clients/loader.password`
-to the Pi. Both computers must take their time from the same place, to within a second; `preflight` compares them.
+to the Pi. Both computers must take their time from the same place, to within a second; `preflight` compares them,
+once a controller is heard (`dirtlathe drive` waiting for its resume will do).
 The bridge refuses a broker on another computer that is not the secured one.
+
+Every window that talks to the broker needs the site's certificate and the password of the name it logs in under:
+
+```
+export DIRTLATHE_BROKER_CA=ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=clients/supervisor.password   # or controller, loader
+```
+
+Only `supervisor` and `controller` may send an e-stop, a stop or a resume. Under a machine's own name the command
+ends with `WAS NOT DELIVERED`.
+
+**The site computer is a Mac** (tried on macOS with Homebrew's Mosquitto 2.1; `install.sh` as written is for a Linux
+computer with the packaged Mosquitto): there is no `/etc/mosquitto` and no user `mosquitto`, so name a folder and
+run the broker yourself, without `sudo`:
+
+```
+dirtlathe broker first_drive.dirt --host site-server --address ADDRESS --etc ~/dirtlathe-broker
+sh broker/install.sh $(whoami)
+mosquitto -c ~/dirtlathe-broker/conf.d/dirtlathe.conf        # leave it running in a window of its own
+```
 
 On a Raspberry Pi (**read, not tried**): the user that runs the bridge has to be in the group `dialout` to open the
 serial port, and a Pi without a network at the field has no time source: give it one (the laptop as its NTP server,
@@ -116,7 +136,7 @@ dirtlathe mavlink first_drive.dirt --machine loader --vehicle /dev/ttyACM0 --ori
 
 # on the laptop: one straight line, 30 ft, nothing dug. It waits for the resume, and THEN DRIVES AT ONCE
 dirtlathe record first_drive.dirt -o wire.jsonl --broker mqtts://supervisor@site-server   # another window: every message
-dirtlathe drive first_drive.dirt --machine loader --to 45,30 --broker mqtts://controller@site-server | tee -a drive.log
+dirtlathe drive first_drive.dirt --machine loader --to 45,30 --broker mqtts://controller@site-server 2>&1 | tee -a drive.log
 dirtlathe resume first_drive.dirt --broker mqtts://supervisor@site-server        # in another window, all clear
 
 # a stop, timed, on a port the bridge does not use
@@ -132,7 +152,8 @@ by the machine's clock are refused, and so is an order that says no time).
 ArduPilot's port list for the Matek H743 has a second USB port on the same cable (`OTG2`, the last in its list, which
 makes it `SERIAL8`). If it shows on the Pi as `/dev/ttyACM1`, that is the port for `stoptime`. `SERIAL8_PROTOCOL` has
 to be 2 (MAVLink 2) for that, which ArduPilot's parameter list gives as its default: look, `loader.param` does not set
-it. Otherwise use a telemetry port with a USB adapter.
+it. Otherwise use a telemetry port with a USB adapter, and give the port's speed after a comma if it is not 115200
+(ArduPilot's telemetry ports start at 57600): `--vehicle /dev/ttyUSB1,57600`.
 
 On stands (the checklist's part C) `drive` pushes the levers as it would on the ground. The machine does not move, so
 after 20 s the bridge stops it (`vehicleNotMoving`): that is expected, and is itself one of the checks.

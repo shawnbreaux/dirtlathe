@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import shlex
 import subprocess
 import sys
@@ -32,6 +33,11 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from itertools import pairwise
 from typing import Any
+
+# pymavlink chooses its protocol version when it is first imported, and takes MAVLink 1 unless told otherwise: ask for
+# MAVLink 2 before that can happen. `dirtlathe stoptime` loads this module and not the bridge's, which asks too, so
+# by itself it spoke MAVLink 1: the relay's report (message 376) is not in it, and a port set to MAVLink 2 is not heard.
+os.environ.setdefault("MAVLINK20", "1")
 
 from ..geo import m_per_deg_lat, m_per_deg_lon
 from .guard import CREEP_M, STILL_M_S, STOP_PROOF_S

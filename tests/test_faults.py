@@ -507,6 +507,34 @@ def test_a_relay_on_answer_does_not_confirm_an_e_stop():
         _done(rover, v)
 
 
+def test_after_an_e_stop_the_bridge_falls_silent_so_the_watchdog_cuts_the_engine():
+    """Every relay-off command is lost on the way. The bridge went on sending its heartbeat, which is what the
+    autopilot's watchdog waits for, so the relay stayed on for as long as the commands were lost. With an engine relay
+    the heartbeat now ends with the e-stop, and the watchdog cuts the engine 0.8 s later whatever is lost. Without a
+    relay there is no watchdog to wait for it, and the heartbeat goes on."""
+    rover, v = _vehicle(watchdog=True, kill_relay=0)
+    try:
+        v.poll()
+        assert until(lambda: any(s == 254 for s, _ in rover.gcs_beats), poll=v.poll, timeout=3)
+        rover.drop_relay_off = 10**6
+        v.estop()
+        until(lambda: False, poll=v.poll, timeout=0.3)    # what was on its way has arrived
+        rover.gcs_beats.clear()
+        until(lambda: False, poll=v.poll, timeout=1.5)
+        assert v.relay_unconfirmed and [s for s, _ in rover.gcs_beats if s == 254] == []
+    finally:
+        _done(rover, v)
+    rover, v = _vehicle()
+    try:
+        v.poll()
+        v.estop()
+        until(lambda: False, poll=v.poll, timeout=0.3)
+        rover.gcs_beats.clear()
+        assert until(lambda: any(s == 254 for s, _ in rover.gcs_beats), poll=v.poll, timeout=3)
+    finally:
+        _done(rover, v)
+
+
 def test_another_vehicle_on_the_link_is_ignored():
     """Positions and fixes from another MAVLink system on the same radio are not this vehicle's."""
     rover, v = _vehicle()

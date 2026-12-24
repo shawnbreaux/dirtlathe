@@ -716,6 +716,13 @@ class Vehicle:
         The vehicle's ground-station failsafe watches for it: if this bridge or the radio link dies, the vehicle
         holds by itself (see `setup`).
         """
+        if self.stopped_hard and self.kill_relay is not None:
+            # After an emergency stop the engine's relay is to go off and stay off until this bridge is started again.
+            # The relay-off command is sent until the vehicle confirms it, but one that is lost or refused each time
+            # left the relay on for as long as this heartbeat went on: it is what the autopilot's watchdog waits for.
+            # Silent from here, the watchdog drops the relay within 0.8 s whatever becomes of the commands, and the
+            # autopilot's own failsafe holds, which the e-stop has asked for already.
+            return
         if time.monotonic() - self.beat_at >= BEAT_S:
             self.beat_at = time.monotonic()
             self.m.mav.heartbeat_send(6, 8, 0, 0, 0)
