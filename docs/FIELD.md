@@ -133,18 +133,21 @@ script which relay to watch (the script's `DLK_RELAY` parameter). The script dro
 been silent for `FS_GCS_TIMEOUT` and `FS_TIMEOUT` together (dirtlathe sets 0.5 and 0.3 s), and never later than 0.8 s
 whatever they are. It never switches the relay on. **Copy the script again after updating dirtlathe**: it says
 twice a second which copy it is and which relay it watches, and the bridge starts with nothing but its own version and
-stops the machine when the script falls silent for 3 s.
+gives the e-stop when the script falls silent for 3 s: without its watchdog the engine does not run.
 
 Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, and the engine dies:
 
-- on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it);
+- on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it, and ends
+  its own heartbeat, so that the watchdog cuts the relay 0.8 s later whatever becomes of the commands);
 - when the bridge stops, on Ctrl-C or a normal exit;
 - when the bridge crashes, hangs or loses its radio link (the watchdog, after 0.8 s);
-- when the watchdog script itself fails (it switches the relay off before it says so);
+- when the watchdog script itself fails (it switches the relay off before it says so), or is not heard for 3 s;
 - when the bridge has heard nothing from the autopilot for 3 s, and the machine was driving or had not yet been seen
   to stand (the bridge sends the e-stop: the autopilot may still hear it);
 - when the machine is still moving 1.5 s after it was told to stop, at 0.10 m/s (4 inches a second) or faster, or
   has crept 0.5 m from where it came to rest (a stuck actuator, or a lever that does not quite return);
+- when it still turns on the spot 1.5 s after it was told to stop, at 5 degrees a second or more (one lever stuck);
+- when it was told to stop, was not yet seen to stand, and no position has come for 2 s;
 - when it moves 0.5 m although nobody has sent it off, also with the autopilot disarmed: **stop the bridge before the
   machine is pushed, towed or driven by its own levers**, or the engine is cut and the bridge has to be started again.
   (With the receiver at less than RTK fixed the position wanders, and it takes more: 0.3 m/s or faster for 1.5 s, and
@@ -154,9 +157,9 @@ Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, a
 
 **Starting order.** Power the autopilot, start the bridge (the relay clicks on at its first cycle), then start
 the engine, then `dirtlathe resume`: the machine drives only after that. After an e-stop or a watchdog trip the relay
-stays off. If the site e-stop was pressed, release it first (`dirtlathe estop site.dirt --release`): it is kept by the
-broker, and a bridge that starts while it is pressed leaves the relay off. Then start the bridge again, then the
-engine, then resume.
+stays off. Stop the bridge (Ctrl-C): a second one does not start beside it. If the site e-stop was pressed, release
+it (`dirtlathe estop site.dirt --release`): it is kept by the broker, and a bridge that starts while it is pressed
+leaves the relay off. Then start the bridge again, then the engine, then a new order, then resume.
 
 **Check on the bench, engine off, with a meter** across the kill wire and ground (or across the run circuit):
 the engine would stop with the relay's signal wire unplugged, when the bridge stops, when the bridge is killed

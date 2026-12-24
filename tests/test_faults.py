@@ -548,6 +548,18 @@ def test_without_its_watchdog_the_engine_does_not_run(rig, capfd):
     r.stopped("killWatchdogLost")
 
 
+def test_a_standing_machine_keeps_its_engine_when_the_whole_link_goes_quiet(rig):
+    """The vehicle's link drops while the machine stands: its heartbeat and its watchdog's word end together. The
+    watchdog's silence is noticed half a second before the vehicle's, and must not be taken for a watchdog that has
+    failed: a machine that was seen to stand keeps its engine when it is not heard from."""
+    r = rig()
+    assert until(lambda: r.rover.relays.get(0) is True, timeout=10)
+    time.sleep(1.5)                                       # it stands, and is seen to
+    r.rover.beating, r.rover.dog = False, None
+    time.sleep(5.0)
+    assert r.rover.relays.get(0) is True
+
+
 def test_another_vehicle_on_the_link_is_ignored():
     """Positions and fixes from another MAVLink system on the same radio are not this vehicle's."""
     rover, v = _vehicle()

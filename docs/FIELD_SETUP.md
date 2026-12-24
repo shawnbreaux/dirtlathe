@@ -86,7 +86,7 @@ export DIRTLATHE_BROKER_CA=broker/ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=broker/c
 export DIRTLATHE_BROKER_CA=ca.crt DIRTLATHE_BROKER_PASSWORD_FILE=loader.password
 ```
 
-Only `supervisor` and `controller` may send an e-stop, a stop or a resume. Under a machine's own name the command
+Only `supervisor` and `controller` may send a stop or a resume, and they and `sensors` (the e-stop radio) an e-stop. Under a machine's own name the command
 ends with `WAS NOT DELIVERED`.
 
 **The site computer is a Mac** (tried on macOS with Homebrew's Mosquitto 2.1; `install.sh` as written is for a Linux
@@ -142,8 +142,11 @@ particular: expect a first line that weaves or stalls, and tune on open ground a
 bridge stops a machine that leaves its path by 4 m, or goes faster than its `max_speed` allows.
 
 ```
-# on the laptop
+# on the laptop: the check, then every message recorded, then the line to drive. `drive` waits for a resume;
+# started first, it is also what `preflight` compares the clocks with
 dirtlathe check first_drive.dirt
+dirtlathe record first_drive.dirt -o wire.jsonl --broker mqtts://supervisor@site-server   # a window of its own
+dirtlathe drive first_drive.dirt --machine loader --to 45,30 --broker mqtts://controller@site-server 2>&1 | tee -a drive.log
 
 # on the Pi, bridge not running: reads everything, changes nothing
 dirtlathe preflight first_drive.dirt --machine loader --vehicle /dev/ttyACM0 --origin LAT,LON --kill-relay 0 \
@@ -153,10 +156,8 @@ dirtlathe preflight first_drive.dirt --machine loader --vehicle /dev/ttyACM0 --o
 dirtlathe mavlink first_drive.dirt --machine loader --vehicle /dev/ttyACM0 --origin LAT,LON --kill-relay 0 \
      --fence-margin 5 --broker mqtts://loader@site-server 2>&1 | tee -a bridge.log
 
-# on the laptop: one straight line, 30 ft, nothing dug. It waits for the resume, and THEN DRIVES AT ONCE
-dirtlathe record first_drive.dirt -o wire.jsonl --broker mqtts://supervisor@site-server   # another window: every message
-dirtlathe drive first_drive.dirt --machine loader --to 45,30 --broker mqtts://controller@site-server 2>&1 | tee -a drive.log
-dirtlathe resume first_drive.dirt --broker mqtts://supervisor@site-server        # in another window, all clear
+# on the laptop, all clear: one straight line, 30 ft, nothing dug. IT DRIVES AT ONCE
+dirtlathe resume first_drive.dirt --broker mqtts://supervisor@site-server        # in the supervisor's window
 
 # a stop, timed, on a port the bridge does not use
 dirtlathe stoptime --vehicle /dev/ttyACM1 --record stops.jsonl --name "RC kill"

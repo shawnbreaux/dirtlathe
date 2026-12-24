@@ -170,10 +170,10 @@ class Guard:
     @property
     def standing(self) -> bool:
         """Whether nothing is owed: the machine was not told to drive, and if it was told to stop it has since been
-        seen to stand still. False while it drives, after a stop until it is seen standing, and while its positions
-        show it moving again by itself: a machine that is not heard from any more keeps its engine only if this is
-        true, so it must not be true of one that was last seen under way."""
-        return not self.going and self.stop_at is None and not self.stirs
+        seen to stand still. False while it drives, after a stop until it is seen standing, while its positions
+        show it moving again by itself, and while its heading shows it turning: a machine that is not heard from any
+        more keeps its engine only if this is true, so it must not be true of one that was last seen under way."""
+        return not self.going and self.stop_at is None and not self.stirs and self.turn_seen is None
 
     # -- an order, before it is driven --------------------------------------------------------------
     def check_order(self, order: dict, beat_stamp: float | None) -> str | None:
@@ -297,19 +297,26 @@ class Guard:
         """Whether a machine that was told to stand turns on the spot (see `TURN_RAD_S`). Its heading is followed
         from the moment it is to stand; it has `STOP_PROOF_S` to come to rest, as it has for its position."""
         h = float(pose[2]) if len(pose) > 2 and pose[2] is not None else math.nan
-        if go or not powered or not known or not math.isfinite(h):
+        if go or not powered:
             self.turn.clear()
             self.turn_since = self.turn_seen = None
             return False
         if self.turn_since is None:
             self.turn_since = now
-        if fresh:
-            # Unwrapped: 359 degrees and then 1 is a turn of 2, not of 358 the other way.
-            was = self.turn[-1][1] if self.turn else h
-            self.turn.append((at, was + (h - was + math.pi) % (2 * math.pi) - math.pi))
-            while self.turn and at - self.turn[0][0] > TURN_S:
-                self.turn.popleft()
-        if now - self.turn_since <= STOP_PROOF_S or not self.turn or self.turn[-1][0] - self.turn[0][0] < TURN_S * 0.75:
+        if not known or not math.isfinite(h):
+            # Nothing to judge it by just now. The time it has had to stop is not given again (a position that drops
+            # out every second or two would otherwise hide a turn for ever, as it once hid a machine that drove on),
+            # and what was seen before the gap confirms nothing after it.
+            self.turn_seen = None
+            return False
+        if not fresh:
+            return False                     # the same report looked at again says nothing new: only reports count
+        # Unwrapped: 359 degrees and then 1 is a turn of 2, not of 358 the other way.
+        was = self.turn[-1][1] if self.turn else h
+        self.turn.append((at, was + (h - was + math.pi) % (2 * math.pi) - math.pi))
+        while self.turn and at - self.turn[0][0] > TURN_S:
+            self.turn.popleft()
+        if now - self.turn_since <= STOP_PROOF_S or self.turn[-1][0] - self.turn[0][0] < TURN_S * 0.75:
             self.turn_seen = None
             return False
         # The mean heading in each third of the time looked at: one report off by a degree makes no turn.
@@ -327,9 +334,11 @@ class Guard:
         if not turning:
             self.turn_seen = None
             return False
+        # Counted by the reports' own times: a turn is confirmed by a later report that still shows it, never by the
+        # clock running on while no report comes.
         if self.turn_seen is None:
-            self.turn_seen = now
-        return now - self.turn_seen >= TURN_AGAIN_S
+            self.turn_seen = at
+        return at - self.turn_seen >= TURN_AGAIN_S
 
     def _seldom(self, now: float, at: float, fresh: bool) -> bool:
         """Whether positions come too seldom to judge the machine by: fewer than `SELDOM_HZ` a second, over the last

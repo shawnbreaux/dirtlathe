@@ -8,7 +8,9 @@ for the machine's name in it: `first_drive.dirt` and `loader` if you come from t
 **Every command that talks to the site takes `--broker`**, left out below to keep the lines short: `estop`, `delay`
 and `resume` take `--broker mqtts://supervisor@site-server`, `drive` takes `--broker mqtts://controller@site-server`,
 and `preflight` and `mavlink` on the machine's computer take `--broker mqtts://dz1@site-server` (the machine's own
-name). Without it a command looks for an open broker on its own computer and ends with `cannot reach`.
+name), and `sense`, with cameras, takes `--broker mqtts://sensors@site-server`. Without it `preflight` leaves out its
+broker, e-stop and clock lines, and the others look for an open broker on their own computer and end with
+`cannot reach`.
 
 Date ____________  Place ____________________________  Machine ____________________
 
@@ -26,9 +28,9 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
       and it has nothing to cut by hand: tick it)
 - [ ] This version's `kill_watchdog.lua` is on the autopilot's SD card, copied again after **every** update of
       dirtlathe (the bridge refuses any other version), autopilot restarted
+- [ ] The broker is the secured one, set up by this version (`dirtlathe broker`), not an open one (the bridge
+      refuses an open one on another computer unless `--allow-open-broker` is given: do not give it)
 - [ ] The bridge has been started once and the autopilot restarted after it (it will not arm before)
-- [ ] The broker is the secured one, set up by this version (`dirtlathe broker`), not an open one (the bridge refuses an open one on another
-      computer unless `--allow-open-broker` is given: do not give it)
 - [ ] `dirtlathe --version` says the same on the site computer and the machine's computer, and both have the same
       copy of the program (a machine does not go by a controller of another version or program, and says so)
 - [ ] Clocks of the site computer and the machine's computer are within **1 s** (a resume counts for 3 s by the
@@ -49,8 +51,9 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] Autopilot unplugged
 - [ ] Machine computer unplugged: within 2 s. Measured ______ s
 - [ ] Bridge killed with `kill -9`: within 2 s. Measured ______ s
-- [ ] `dirtlathe estop site.dirt` given. Measured ______ s. Then released (`--release`) and the bridge started again:
-      a pressed e-stop is kept by the broker, and keeps the relay off
+- [ ] `dirtlathe estop site.dirt` given. Measured ______ s. Then: the bridge stopped (Ctrl-C), the e-stop released
+      (`--release`), the bridge started again. A pressed e-stop is kept by the broker and keeps the relay off, and
+      a second bridge does not start beside the first
 - [ ] Ground-to-kill engines: the kill wire itself checked from end to end (broken, it stops **nothing**)
 - [ ] The stop button works with the autopilot's relay held closed by hand (a welded contact)
 - [ ] The relay is not an "active-low" board
@@ -88,15 +91,17 @@ engine off, the machine stands, so only "relay off" counts here.
       engine cut
 - [ ] The whole of `dirtlathe preflight`, with `--broker`, and with `dirtlathe drive` already waiting at the site
       computer so that the clocks are compared: nothing `NOT OK`, and `clocks` says `ok`
-- [ ] The bridge printed the fences it uploaded (`uploaded N fence polygon(s)`), then `kill relay 0 on`, then a
-      line `stopped (...); it needs dirtlathe resume` (it names `heartbeatLost` while no controller is heard, and
-      `stop` once `drive` waits): it does not go before a person's resume
+- [ ] The bridge printed the fences it uploaded (`uploaded N fence polygon(s)`) and `kill relay 0 on`, and the
+      machine does not go before a person's resume: `drive` says `stopped (...)`, never `ok, driving`. (The bridge
+      itself prints `stopped (...); it needs dirtlathe resume` whenever what stops it changes: `heartbeatLost`
+      when it is started before `drive`, and nothing when `drive` was already waiting)
 - [ ] `--fence-margin` is as small as the machine can turn in: ______ m
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
-- [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` says it would be taken for
+- [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` (on a port the bridge
+      does not use, `/dev/ttyACM1` on the boards of the kit) says it would be taken for
       standing still. Longest run at 0.10 m/s or faster ______ s (under 1.0), spread ______ m (under 0.5)
 
 ## E. First movement: open ground, 1 mph, 10 m straight, no digging
@@ -148,9 +153,11 @@ agree. A row that says "by hand" was not measured (its position was lost).
 
 - [ ] After **every** one of these, put right what was wrong and wait a minute: the machine does **not** move
 - [ ] It moves again only after `dirtlathe resume site.dirt`, and after a stop that ended the order only with a new
-      one. An e-stop, a killed bridge and a stopped broker each end the order (`drive` says `THE ORDER IS OVER`):
-      release the e-stop if it was pressed (`dirtlathe estop site.dirt --release`), start the broker and the bridge
-      again, then the engine, then a new `dirtlathe drive`, then the resume
+      one. A work stop (`delay`) keeps the order: the resume is enough. A stopped broker ends it (`drive` says
+      `THE ORDER IS OVER`), and so does the bridge's restart, which an e-stop, a killed bridge and an RC kill
+      each need. Then, in this order: stop the bridge if it still runs (Ctrl-C); release the e-stop if it was
+      pressed (`dirtlathe estop site.dirt --release`); start the broker or the bridge again; start the engine;
+      end the old `drive` (Ctrl-C) and start a new one; resume
 - [ ] Driven by hand toward the fence, then given an order outside it: the order is refused. "By hand" is a person
       on the machine at its own levers, **with the bridge stopped** and the actuators let go, and the bridge started
       again afterwards; not the transmitter
