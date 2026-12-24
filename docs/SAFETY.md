@@ -191,6 +191,15 @@ controller was killed, 1.76 s and 1.41 m after the broker was, 1.41 s and 1.30 m
 people sensor apart, which has its own limit). A machine that turns on the spot is not in the simulator's runs: its
 3 s are from the guard's own tests.
 
+Measured again with the session records (two runs, 24 December, on commit 99ca75f), because everything the bridge and the
+controller print is now copied for them; the site's programs kept their records during the tests. The larger of the
+two: at rest 1.68 s and 1.70 m after the bridge was killed, 1.79 s and 1.55 m after the site's controller was, 1.85 s
+and 1.62 m after the broker was, 1.47 s and 1.20 m after GPS was lost, 1.44 s and 1.20 m after a jump of 11 m, 1.48 s
+and 1.08 m for a person near, 0.69 s and 0.40 m for `dirtlathe estop`, and 4.79 s and 5.50 m for a people sensor that
+froze. The relay was off 1.65 s after a stop with the levers stuck, and 0.88 s after the bridge was killed. All are
+under the 2 s the tests allow (the people sensor apart). None is more than 0.3 s over the table but the broker's, 0.35 s
+over it in one run and 0.18 s in the other. Two runs cannot tell a small change from the spread between runs.
+
 Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
 `tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
 (between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within

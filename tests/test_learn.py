@@ -115,9 +115,10 @@ def test_a_full_disk_ends_the_record_and_not_the_command(kept, monkeypatch, caps
     assert "ok" in said.out and "No space left" in said.err
 
 
-def test_a_long_session_keeps_its_newest_part_and_the_folder_its_newest_records(kept, monkeypatch):
+@pytest.mark.parametrize("limit", [5_000, 4_464, 3_968])
+def test_a_long_session_keeps_its_newest_part_and_the_folder_its_newest_records(kept, monkeypatch, limit):
     """Neither a session of days nor a thousand of them fills the disk; what is no record is never removed."""
-    monkeypatch.setattr(session, "MAX_FILE", 5_000)
+    monkeypatch.setattr(session, "MAX_FILE", limit)
     monkeypatch.setattr(session, "MAX_FOLDER", 20_000)
     kept.mkdir()
     (kept / "notes.txt").write_text("y" * 50_000)
@@ -130,9 +131,11 @@ def test_a_long_session_keeps_its_newest_part_and_the_folder_its_newest_records(
     names = sorted(p.name for p in kept.iterdir())
     assert "notes.txt" in names and old.name not in names and len(names) == 3
     assert all(p.stat().st_size < 6_000 for p in kept.iterdir() if p.name != "notes.txt")
-    new = next(p for p in kept.iterdir() if p.name.endswith(".session.jsonl") and ".old." not in p.name)
-    text = new.read_text()
-    assert '"session":"start"' in text and "line 999" in text and '"status":0' in text
+    older, newer = (next(p.read_text() for p in kept.iterdir() if p != old and p.name.startswith("2")
+                         and (".old." in p.name) == half) for half in (True, False))
+    # Each half says what the session is. The last lines are in the newer half, unless it was begun for the very end.
+    assert all('"session":"start"' in text for text in (older, newer))
+    assert '"line 999"' in older + newer and '"line 0"' not in older + newer and '"status":0' in newer
 
 
 def test_a_killed_program_leaves_what_it_said(kept, tmp_path):

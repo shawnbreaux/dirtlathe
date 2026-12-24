@@ -48,7 +48,7 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   guard.py / probe.py       # Safety guard, lidar probe
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,133 tests (conftest, 41 test_*.py)
+tests/                      # 1,135 tests (conftest, 41 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -63,7 +63,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,133 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,135 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns
