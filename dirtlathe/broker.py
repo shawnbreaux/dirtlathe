@@ -62,6 +62,8 @@ topic write dirtlathe/v0/+/detection
 topic write dirtlathe/v0/+/weather
 topic write dirtlathe/v0/+/terrain
 topic write dirtlathe/v0/+/estop
+# ... and hear it come back: `dirtlathe estop` counts an e-stop given only when the broker has passed it on.
+topic read dirtlathe/v0/+/estop
 topic write dirtlathe/v0/+/obstacle
 topic read frigate/#
 topic write frigate/onConnect

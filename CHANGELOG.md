@@ -5,6 +5,37 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+## [0.0.20] - 2026-12-24
+
+**The version for the first field test.** Nothing here has run on a machine. Set the broker up again with this
+version (`dirtlathe broker`), and put it on every computer of the site.
+
+From the last review before the release: Antigravity tried to show that it was not ready, fault by fault and line by
+line of the field documents, and Claude ran the field day's commands against a secured broker and a stand-in
+autopilot.
+- **A machine that turns on the spot after a stop is found out.** With one lever stuck, a machine on tracks turns
+  about the track that stands. An antenna over that track hardly moves, so by its position the machine stood, for
+  ever, with the engine running. The guard now looks at the heading too: still turning 5 degrees a second or more
+  1.5 s after the stop, and over the 1.2 s after that, is a machine that has not stopped, and gets the e-stop
+  (about 3 s after the stop, simulated). One last seen turning does not count as standing.
+- **Without its watchdog the engine does not run.** The script on the autopilot silent for 3 s held the machine and
+  left the engine running, with nothing to cut it had the bridge crashed next. It is now an e-stop.
+- **The hardest stop ends the wait for a vehicle that does not answer.** Given while an order was being sent, its
+  relay-off was not sent again for up to 10 s if the first was lost.
+- **The e-stop radio's name (`sensors`) may hear the e-stop it sends**, so that its own press is not called
+  undelivered.
+- **The field documents, walked line by line.** Every command's `--broker` and which name it logs in under; the
+  paths of the certificate and the passwords; what the bridge prints when it starts (`stopped (startup)` is never
+  printed); that an e-stop, a killed bridge and a stopped broker end the order, so a new `dirtlathe drive` is
+  needed; that the **main** antenna is the one to unplug; the heading check before the bridge is started; no
+  supervisor's password on the machine's computer; where the simulator tests can be run; and that a machine set
+  up from the kit is not tuned.
+- **A key switch, MANUAL and AUTO, in the engine kill's wiring** (`docs/FIELD.md`). As the kill was described, the
+  engine ran only while the bridge held the relay, and the bridge cut it when the machine moved unasked: nobody
+  could drive the machine off a trailer. MANUAL takes the autopilot's relay out of the kill circuit and the power
+  off the actuators; the stop button and the RC kill work in both positions. The checklist's row that had a
+  person drive toward the fence is now an order to a point outside it, which the bridge refuses.
+
 From a review for the first field test (read by Antigravity, each point then tried by Claude). **None of it has run
 on a machine.**
 - **An e-stop the secured broker drops is no longer said to be given.** Under a machine's own name, the only

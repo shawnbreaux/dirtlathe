@@ -3,6 +3,7 @@ really reported, whatever their number and quality, and a real machine goes by o
 
 The tests that name a fault fail on the code as it was before. Those that say what must not cost a machine its engine
 are the other side of them."""
+import math
 import random
 import time
 import types
@@ -47,6 +48,154 @@ class Watched:
             if why is not None and why not in self.said:
                 self.said.append(why)
         return None
+
+
+# -- a machine that turns on the spot ------------------------------------------------------------------------------
+def turned(rate_deg_s=0.0, hz: float = 10.0, go: bool = False, step_deg: float = 0.0, noise_deg: float = 0.0,
+           seconds: float = 8.0, drift_m_s: float = 0.0) -> float | None:
+    """A machine that drove and is then told to stand (or, with `go`, drives on), with its antenna over the track that
+    stands: its position does not move (or drifts at `drift_m_s`), and its heading turns at `rate_deg_s` (a number,
+    or a function of the time since the stop). `step_deg`: the heading steps once by so much, 2 s after the stop.
+    `noise_deg`: each report's heading is off by up to so much. After how long the engine would be cut, or None."""
+    g, rnd = Guard(program(), "dz1", strict=True), random.Random(7)
+    t, due, x, h, seen, at = 100.0, 0.0, 60.0, 0.0, (60.0, 50.0, 0.0), 100.0
+    for _ in range(round(2.0 * 50)):                                     # it drives first, straight, at 1 mph
+        x += MPH1 * 0.02 / FT
+        if t >= due - 1e-9:
+            seen, at, due = (x, 50.0, 0.0), t, t + 1 / hz
+        assert g.look(seen, True, now=t, at=at) is None
+        t += 0.02
+    t0, stepped = t, False
+    for _ in range(round(seconds * 50)):
+        since = t - t0
+        h += math.radians(rate_deg_s(since) if callable(rate_deg_s) else rate_deg_s) * 0.02
+        x += drift_m_s * 0.02 / FT
+        if step_deg and not stepped and since >= 2.0:
+            h, stepped = h + math.radians(step_deg), True
+        if t >= due - 1e-9:
+            off = math.radians(rnd.uniform(-noise_deg, noise_deg))
+            seen, at, due = (x, 50.0, (h + off) % (2 * math.pi)), t, t + 1 / hz
+        if g.look(seen, go, now=t, at=at) == NOT_STOPPING:
+            return since
+        t += 0.02
+    return None
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0, 3.4])
+@pytest.mark.parametrize("rate", [8.0, -8.0, 20.0, 60.0, -150.0])
+def test_a_machine_that_turns_on_the_spot_after_a_stop_is_found_out(hz, rate):
+    """One lever is stuck, and the antenna is over the track that stands: the machine turns about it, its position
+    goes nowhere, and by its position alone it stood for ever with the engine running. Its heading says otherwise,
+    as soon as the time it has to stop is over and the turn has been seen twice."""
+    took = turned(rate, hz)
+    assert took is not None and STOP_PROOF_S + 1.0 < took < STOP_PROOF_S + 2.2, took
+
+
+@pytest.mark.parametrize("hz", [3.3, 3.2, 5.8, 8.3, 10.0, 5.0])
+@pytest.mark.parametrize("rate", [5.0, -5.0, 5.2])
+def test_a_turn_of_just_the_limit_is_found_out_at_every_rate_of_reports(hz, rate):
+    """Five degrees a second is the limit, and a turn of just that counts. The means of the reports' headings were
+    held against a fixed span of time; at 3.3 reports a second (and a few other rates) they lie closer together than
+    that, so such a turn stayed a hair under what was asked and was never found out."""
+    took = turned(rate, hz)
+    assert took is not None and took < STOP_PROOF_S + 2.5, took
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0, 3.4])
+def test_a_machine_that_stood_and_then_turns_is_found_out(hz):
+    """It stops and stands for 3 s, and then a lever creeps: found out within 3 s of the turn's beginning."""
+    took = turned(lambda t: 12.0 if t > 3.0 else 0.0, hz)
+    assert took is not None and 4.0 < took < 6.0, took
+
+
+@pytest.mark.parametrize("hz", [10.0, 5.0, 3.4])
+def test_what_is_no_turn_does_not_cut_the_engine(hz):
+    """The other side. A heading that steps once (an autopilot sets it anew when a receiver's heading arrives), by a
+    little or by half a circle; a heading that is a degree off with every report; a machine that swings on for a
+    second as it brakes out of a turn; and one that turns because it was told to drive."""
+    for step in (15.0, 90.0, 180.0, -40.0):
+        assert turned(step_deg=step, hz=hz) is None, step
+    assert turned(noise_deg=1.0, hz=hz, seconds=60.0) is None
+    assert turned(lambda t: 40.0 * max(1.0 - t, 0.0), hz) is None        # from 40 degrees a second to rest in 1 s
+    assert turned(lambda t: 50.0 if t < 1.5 else 0.0, hz) is None        # at 50 until the last moment it may
+    assert turned(lambda t: 3.0, hz, step_deg=20.0) is None              # a step, and a drift under the limit
+    assert turned(30.0, hz, go=True) is None
+
+
+def test_a_turn_is_confirmed_by_reports_and_never_by_the_clock():
+    """The heading steps once, and then the reports pause for most of a second (not long enough to count as no
+    position). The step looked like a turn; with the same report looked at again and again while the clock ran on, it
+    would have been "confirmed" 0.6 s later and the engine of a standing machine cut. Only a later report confirms."""
+    g = Guard(program(), "dz1", strict=True)
+    t, at, h = 100.0, 100.0, 0.0
+    for i in range(round(3.0 * 50)):                                     # told to stand, standing, 10 reports a second
+        if i % 5 == 0:
+            at = t
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None
+        t += 0.02
+    for i in range(round(0.6 * 50)):                                     # the heading steps a quarter turn in 0.6 s
+        if i % 5 == 0:
+            at, h = t, h + math.radians(15.0)
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None
+        t += 0.02
+    for _ in range(round(0.95 * 50)):                                    # and no report comes for 0.95 s
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None
+        t += 0.02
+    for i in range(round(3.0 * 50)):                                     # then they come again, and it stands
+        if i % 5 == 0:
+            at = t
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None
+        t += 0.02
+    assert g.standing
+
+
+@pytest.mark.parametrize("every", [1.5, 2.0, 3.0])
+def test_a_turn_is_found_out_though_the_position_drops_out_now_and_then(every):
+    """The position is not known for 0.1 s every second or two while the machine turns. Each dropout gave it its
+    whole time to stop again, so with dropouts closer together than that time a turn was never found out."""
+    g = Guard(program(), "dz1", strict=True)
+    t, at, h, cut = 100.0, 100.0, 0.0, None
+    for i in range(round(12.0 * 50)):
+        since = i * 0.02
+        h += math.radians(20.0) * 0.02
+        known = (since % every) >= 0.1
+        if known and i % 5 == 0:
+            at = t
+        if g.look((60.0, 50.0, h % (2 * math.pi)), False, known=known, now=t, at=at) == NOT_STOPPING:
+            cut = since
+            break
+        t += 0.02
+    assert cut is not None and cut < 8.0, cut
+
+
+def test_a_machine_seen_to_turn_does_not_count_as_standing():
+    """Between the first sight of a turn and its confirmation the vehicle falls silent: first no new report, then no
+    position that counts as known. A machine that stands keeps its engine then, so one that was last seen turning must
+    not count as standing, however long nothing is heard."""
+    g = Guard(program(), "dz1", strict=True)
+    t, at, h = 100.0, 100.0, 0.0
+    for i in range(round(2.0 * 50)):
+        if i % 5 == 0:
+            at = t
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None
+        t += 0.02
+    assert g.standing
+    for i in range(round(1.5 * 50)):                                     # it begins to turn, and is seen to
+        h += math.radians(30.0) * 0.02
+        if i % 5 == 0:
+            at = t
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None       # not yet confirmed
+        t += 0.02
+    assert g.turning and not g.standing
+    for _ in range(round(6.0 * 50)):                                     # and then nothing more is heard
+        assert g.look((60.0, 50.0, h), False, known=t - at <= 1.0, now=t, at=at) != NOT_STOPPING
+        assert not g.standing
+        t += 0.02
+
+
+def test_a_turn_slower_than_the_limit_is_not_found_out_by_the_heading():
+    """What the check does not do, so that the documents say it: 2 degrees a second is under its limit."""
+    assert turned(2.0) is None
 
 
 # -- a machine that is not heard from ------------------------------------------------------------------------------

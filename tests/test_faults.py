@@ -535,6 +535,47 @@ def test_after_an_e_stop_the_bridge_falls_silent_so_the_watchdog_cuts_the_engine
         _done(rover, v)
 
 
+def test_without_its_watchdog_the_engine_does_not_run(rig, capfd):
+    """The script on the autopilot that cuts the engine when the bridge dies falls silent while the machine drives
+    (ArduPilot takes away a script that runs out of memory, and that one drops nothing). The machine was held and its
+    engine ran on, with nothing left to stop it had the bridge crashed next. It gets the hardest stop."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    r.rover.dog = None
+    assert until(lambda: r.rover.relays.get(0) is False and r.rover.mode == 4 and not r.rover.armed, timeout=8)
+    assert "WATCHDOG IS NOT HEARD" in capfd.readouterr().err
+    r.stopped("killWatchdogLost")
+
+
+def test_an_e_stop_given_while_an_order_is_being_sent_to_the_vehicle_is_sent_again(rig):
+    """The vehicle does not answer a mission upload, which the bridge waits ten seconds for, and meanwhile the
+    watchdog script falls silent: the bridge gives the e-stop, and its first relay-off is lost on the way. The wait
+    did not end, so nothing was sent again and nothing reported until the ten seconds were over."""
+    r = rig()
+    r.ctl.ready()
+    assert until(lambda: r.rover.relays.get(0) is True, timeout=10)
+    r.rover.mute_missions = True
+    r.order(wait=False)
+    time.sleep(1.0)
+    r.rover.drop_relay_off, r.rover.dog = 1, None
+    t0 = time.time()
+    assert until(lambda: r.rover.relays.get(0) is False, timeout=8)
+    assert time.time() - t0 < 6.0                         # 3 s until the script is missed, then sent until confirmed
+
+
+def test_a_standing_machine_keeps_its_engine_when_the_whole_link_goes_quiet(rig):
+    """The vehicle's link drops while the machine stands: its heartbeat and its watchdog's word end together. The
+    watchdog's silence is noticed half a second before the vehicle's, and must not be taken for a watchdog that has
+    failed: a machine that was seen to stand keeps its engine when it is not heard from."""
+    r = rig()
+    assert until(lambda: r.rover.relays.get(0) is True, timeout=10)
+    time.sleep(1.5)                                       # it stands, and is seen to
+    r.rover.beating, r.rover.dog = False, None
+    time.sleep(5.0)
+    assert r.rover.relays.get(0) is True
+
+
 def test_another_vehicle_on_the_link_is_ignored():
     """Positions and fixes from another MAVLink system on the same radio are not this vehicle's."""
     rover, v = _vehicle()

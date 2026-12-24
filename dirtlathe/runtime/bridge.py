@@ -60,6 +60,8 @@ RETAINED_S = 0.3
 OTHER_BRIDGE_S = 1.0
 # Told to stop and not seen to stand, with no position to see it by, for this long: the engine is cut. Two seconds is
 # what a stop is given altogether (docs/SAFETY.md). A machine that cannot be seen is not known to have stopped.
+# For judging its watchdog's silence, the vehicle counts as heard for this long after its last heartbeat (one a second).
+WATCHDOG_LINK_S = 1.5
 BLIND_S = 2.0
 
 
@@ -203,6 +205,21 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,
                       flush=True)
                 adapter.estop()
+            if fault == "killWatchdogLost" and not escalated and getattr(adapter, "relay_on", False) \
+                    and time.monotonic() - getattr(adapter, "last_hb", time.monotonic()) < WATCHDOG_LINK_S:
+                # The script on the autopilot that cuts the engine when this bridge dies has not been heard for
+                # seconds. One that fails in its own protected calls drops the relay itself; one that ArduPilot has
+                # taken away (out of memory, an error outside those calls) drops nothing, and the engine then ran
+                # on, held, with nothing left to stop it if this bridge crashed next. Without its watchdog the
+                # engine does not run: the hardest stop. Only where there is something to cut: with the relay not yet
+                # on (the bridge has just started and waits to hear the script) an e-stop would only keep it from
+                # ever going on. And only while the vehicle itself is heard: when the whole link has gone quiet the
+                # script's word is missed half a second before the vehicle's is, and that case has its own rule
+                # below, which leaves a machine that stands its engine.
+                escalated = True
+                print(f"dirtlathe: {name}: THE ENGINE'S WATCHDOG IS NOT HEARD: emergency stop", file=sys.stderr,
+                      flush=True)
+                adapter.estop()
             if fault == "vehicleLinkLost" and guard.strict and not guard.standing and not escalated:
                 # Nothing has been heard from the vehicle for seconds, and when it was last seen it was driving, or
                 # had been told to stop and was not yet standing. Whether it has stopped cannot be known, and this
@@ -249,7 +266,10 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                     later_lost += len(later) == later.maxlen       # full: appending drops the oldest
                     later.append(m)
             check(False)
-            return ms.stop_reason() is not None
+            # Also when the look just now gave the hardest stop: the wait has to end, so that the e-stop is sent again
+            # until the vehicle confirms it and the machine's state says so. It went on for up to ten seconds, with a
+            # relay-off that was lost on the way not sent again.
+            return ms.stop_reason() is not None or escalated
 
         if hasattr(adapter, "urgent"):
             adapter.urgent = urgent

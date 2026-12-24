@@ -110,6 +110,22 @@ latching normally-closed stop button on the machine (push to stop, pull or twist
 Stopping the engine stops a hydrostatic drive, but it is not a parking brake: on a slope the machine may creep, and
 raised arms may come down.
 
+**Moving the machine by hand: a key switch, MANUAL and AUTO.** Wired as above, the engine runs only while the bridge
+holds the relay on, and the bridge cuts it when the machine moves half a metre unasked. So as it stands the machine
+cannot be driven off a trailer or to its place by a person: with the bridge stopped the engine does not run, and with
+it running the engine is cut. Fit a key switch with two poles:
+
+- One pole takes the autopilot's relay out of the kill circuit in MANUAL, and nothing else. Ground to kill: in
+  series with the relay's normally-closed contact, open in MANUAL. Power to run: across the relay's normally-open
+  contact, closed in MANUAL. The stop button's own contact and the RC kill stay in the circuit in both positions.
+- The other pole cuts the 12 V of the actuators' controllers in MANUAL, so that no lever is moved by a computer
+  while a person stands on the machine. An actuator without power holds its place: pull its pin to free the lever.
+
+**In MANUAL nothing dirtlathe does can stop the engine**, and the software cannot see the key. Turn it only with the
+engine off. The person who drives by hand keeps the key; it is back in AUTO, the pins are back in and the person is
+off the machine and clear before the bridge is started. The checklist tries both positions. Not tried on a
+machine, like the rest of the wiring.
+
 Give the RC kill a receiver of its own (an ExpressLRS PWM receiver, for example RadioMaster's ER4, powered from a
 5 V supply off the machine's 12 V), so it shares nothing with the autopilot. Set the kill channel's failsafe value
 to the switch's **off** position, so losing the transmitter throws the kill (ExpressLRS goes to failsafe within
@@ -124,28 +140,34 @@ the relay when the bridge falls silent:
    in the repository, `dirtlathe/kill_watchdog.lua`) to `APM/scripts/` on the autopilot's SD card.
 2. Set `SCR_ENABLE` to 1 and restart the autopilot.
 
-Restart it once more after the bridge has been started for the first time: the bridge switches on route planning round
-the fences (`OA_TYPE`), and ArduPilot will not arm until it has restarted with that. The bridge says so.
+Route planning round the fences (`OA_TYPE` 2) counts only from a restart of the autopilot, and ArduPilot will not arm
+before. The kit's settings files set it; where it was not set, the bridge sets it when it first starts and says
+`RESTART THE AUTOPILOT`.
 
 The bridge checks for it: with `--kill-relay` it refuses to start unless the script is running, and it tells the
 script which relay to watch (the script's `DLK_RELAY` parameter). The script drops the relay once the bridge has
 been silent for `FS_GCS_TIMEOUT` and `FS_TIMEOUT` together (dirtlathe sets 0.5 and 0.3 s), and never later than 0.8 s
 whatever they are. It never switches the relay on. **Copy the script again after updating dirtlathe**: it says
 twice a second which copy it is and which relay it watches, and the bridge starts with nothing but its own version and
-stops the machine when the script falls silent for 3 s.
+gives the e-stop when the script falls silent for 3 s: without its watchdog the engine does not run.
 
 Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, and the engine dies:
 
-- on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it);
+- on an e-stop (the bridge sends relay-off again every half second until the autopilot acknowledges it, and ends
+  its own heartbeat, so that the watchdog cuts the relay 0.8 s later whatever becomes of the commands);
 - when the bridge stops, on Ctrl-C or a normal exit;
 - when the bridge crashes, hangs or loses its radio link (the watchdog, after 0.8 s);
-- when the watchdog script itself fails (it switches the relay off before it says so);
+- when the watchdog script itself fails (it switches the relay off before it says so), or is not heard for 3 s;
 - when the bridge has heard nothing from the autopilot for 3 s, and the machine was driving or had not yet been seen
   to stand (the bridge sends the e-stop: the autopilot may still hear it);
 - when the machine is still moving 1.5 s after it was told to stop, at 0.10 m/s (4 inches a second) or faster, or
   has crept 0.5 m from where it came to rest (a stuck actuator, or a lever that does not quite return);
+- when it still turns on the spot after it was told to stop, at 5 degrees a second or more (one lever stuck): found
+  out about 3 s after the stop;
+- when it was told to stop, was not yet seen to stand, and no position has come for 2 s;
 - when it moves 0.5 m although nobody has sent it off, also with the autopilot disarmed: **stop the bridge before the
-  machine is pushed, towed or driven by its own levers**, or the engine is cut and the bridge has to be started again.
+  machine is pushed or towed, and to drive it by its own levers stop the bridge and turn the key to MANUAL** (above),
+  or the engine is cut and the bridge has to be started again.
   (With the receiver at less than RTK fixed the position wanders, and it takes more: 0.3 m/s or faster for 1.5 s, and
   2 m);
 - when the autopilot loses power, restarts or its output wire breaks;
@@ -153,9 +175,9 @@ Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, a
 
 **Starting order.** Power the autopilot, start the bridge (the relay clicks on at its first cycle), then start
 the engine, then `dirtlathe resume`: the machine drives only after that. After an e-stop or a watchdog trip the relay
-stays off. If the site e-stop was pressed, release it first (`dirtlathe estop site.dirt --release`): it is kept by the
-broker, and a bridge that starts while it is pressed leaves the relay off. Then start the bridge again, then the
-engine, then resume.
+stays off. Stop the bridge (Ctrl-C): a second one does not start beside it. If the site e-stop was pressed, release
+it (`dirtlathe estop site.dirt --release`): it is kept by the broker, and a bridge that starts while it is pressed
+leaves the relay off. Then start the bridge again, then the engine, then a new order, then resume.
 
 **Check on the bench, engine off, with a meter** across the kill wire and ground (or across the run circuit):
 the engine would stop with the relay's signal wire unplugged, when the bridge stops, when the bridge is killed
