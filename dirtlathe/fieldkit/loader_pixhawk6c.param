@@ -1,0 +1,85 @@
+# ArduPilot Rover settings for a stand-on mini track loader with one actuator on each drive lever, on a Holybro
+# Pixhawk 6C, with a receiver that has two antennas (a Unicore UM982) for the heading. The same as loader_um982.param
+# but for what the board changes: the relay's pin, the safety switch, the compass and the second USB port.
+# Load them in Mission Planner (Config, Full Parameter List, Load from file) or QGroundControl, write them, and RESTART
+# the autopilot. docs/FIELD_SETUP.md says what each part is wired to. Then `dirtlathe preflight` reads them back.
+#
+# UNTRIED ON A BOARD OR A MACHINE. What the board changes is read from ArduPilot's page for the Pixhawk 6C and Holybro's
+# list of its ports (24 December 2026); the simulator has no such board and no such receiver. The rest is the file the
+# tests load into ArduPilot Rover 4.7.3's simulator and drive with. What `dirtlathe mavlink` sets by itself (fences,
+# failsafe times, the ground station it listens to) is not here.
+#
+# WHY THIS BOARD: Matek says its H743 boards were discontinued in June 2026 and that nearly all sold new since are
+# counterfeit. A Matek H743 you already have is still what loader.param and loader_um982.param are for.
+
+# -- the levers: output 1 the left one, output 3 the right one ----------------------------------------------------
+# On this board outputs 1 to 8 are the row marked "I/O PWM OUT" (MAIN OUT).
+# 73 and 74 are "throttle left" and "throttle right". Set each actuator controller's input to the same range: 1100 full
+# back, 1500 neutral, 1900 full forward. A lever that moves the wrong way: SERVO1_REVERSED or SERVO3_REVERSED 1.
+SERVO1_FUNCTION,73
+SERVO3_FUNCTION,74
+SERVO1_MIN,1100
+SERVO1_TRIM,1500
+SERVO1_MAX,1900
+SERVO3_MIN,1100
+SERVO3_TRIM,1500
+SERVO3_MAX,1900
+
+# -- the engine's kill relay on "FMU PWM OUT" 1, which is pin 50 of this board ------------------------------------
+# The outputs marked "FMU PWM OUT" (AUX OUT) are the ones that can be a relay, and ArduPilot's page gives the first of
+# them pin 50. In ArduPilot's numbering the FMU outputs follow the eight I/O ones, so FMU 1 is output 9: that is its
+# usual order and is NOT stated on the board's page, so look at what `dirtlathe preflight` and a meter say. The signal
+# is 3.3 V. Off at power-up and not inverted: the engine cannot run until the bridge has switched it on.
+SERVO9_FUNCTION,-1
+RELAY1_FUNCTION,1
+RELAY1_PIN,50
+RELAY1_DEFAULT,0
+RELAY1_INVERTED,0
+
+# -- no safety switch on the autopilot ---------------------------------------------------------------------------
+# This board waits for the safety switch of a GPS module before it sends any pulse on outputs 1 to 8. There is none
+# here (the receiver is not such a module), so without this the levers' controllers get no pulse at all and hold
+# their actuators where they are. 0: no switch, and the neutral pulse is sent from power-up. The engine's relay, the
+# stop button and the hand-held kill are what stop the machine, as on any board.
+BRD_SAFETY_DEFLT,0
+
+# -- a second MAVLink port on the same USB cable, for `dirtlathe stoptime` -----------------------------------------
+# ArduPilot's page lists this board's second USB port as SERIAL7. 2: MAVLink 2. If it shows on the machine's computer
+# as /dev/ttyACM1, that is the port for `stoptime` and `fieldlog`, which the bridge does not use.
+SERIAL7_PROTOCOL,2
+
+# -- the engine's watchdog: copy dirtlathe/kill_watchdog.lua to APM/scripts/ on the SD card ------------------------
+SCR_ENABLE,1
+
+# -- route planning round the fences: the bridge sets it too, but it counts only from a restart --------------------
+OA_TYPE,2
+
+# -- no radio receiver on the autopilot -----------------------------------------------------------------------------
+# The hand-held kill has a receiver of its own that acts on the engine, not on the autopilot. With none on the autopilot
+# its radio failsafe would hold the machine for ever. IF YOU ADD A RECEIVER to drive by hand, set this to 1.
+FS_THR_ENABLE,0
+
+# -- the RTK receiver (one Unicore UM982, two antennas) on the port marked for GPS -----------------------------------
+# 5: GPS, at 230400 baud: at 115200 the receiver's messages do not all fit, and ArduPilot gives the heading up when
+# one comes half a second late. 25: a Unicore receiver with two antennas.
+SERIAL3_PROTOCOL,5
+SERIAL3_BAUD,230
+GPS1_TYPE,25
+
+# -- where the heading comes from: the receiver's two antennas --------------------------------------------------------
+# 2: the receiver's heading, and nothing to fall back on. This board has a compass in it, and it sits beside an
+# engine and steel: it is switched off.
+EK3_SRC1_YAW,2
+COMPASS_ENABLE,0
+
+# -- where the main antenna is from the second: MEASURE IT ON THE MACHINE, in metres -------------------------------
+# 1: the offsets below are given. They run FROM THE SECOND antenna TO THE MAIN one (ArduPilot's "slave" to "master"):
+# X positive with the main antenna in front of the second, Y positive with it to the right, Z positive with it below.
+# The numbers here are a guess to be replaced: the main antenna 0.8 m to the right of the second, at the same height.
+# With them wrong the heading is wrong by the same angle (the wrong way round: by 180 degrees), and the machine
+# drives off to one side of its line or away from it. Which connector is the main antenna is the receiver maker's
+# to say.
+GPS1_MB_TYPE,1
+GPS1_MB_OFS_X,0
+GPS1_MB_OFS_Y,0.8
+GPS1_MB_OFS_Z,0

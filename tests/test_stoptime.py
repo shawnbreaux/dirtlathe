@@ -176,3 +176,18 @@ def test_against_the_stand_in_vehicle(tmp_path):
     finally:
         rover.running = False
         rover.join(5)
+
+
+def test_stoptime_by_itself_speaks_mavlink_2():
+    """`dirtlathe stoptime` loads this module and not the bridge's. pymavlink takes MAVLink 1 unless it is told
+    otherwise before its first import, and the bridge's module did the telling: by itself the timer could not read the
+    relay's report (message 376 is not in MAVLink 1) or hear a port set to MAVLink 2. The other tests here import the
+    bridge first, so this one asks in a process of its own."""
+    import os
+    import subprocess
+    code = ("from dirtlathe.runtime import stoptime\n"
+            "from pymavlink import mavutil\n"
+            "print(mavutil.mavlink.WIRE_PROTOCOL_VERSION, hasattr(mavutil.mavlink, 'MAVLINK_MSG_ID_RELAY_STATUS'))")
+    env = {k: v for k, v in os.environ.items() if k != "MAVLINK20"}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=60)
+    assert done.stdout.split() == ["2.0", "True"], done.stderr

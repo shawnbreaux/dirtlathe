@@ -42,7 +42,7 @@ from .stoptime import Listener, standing
 FIRST_SPEED_M_S = 0.45                  # 1 mph, and a hair: the checklist's speed for the first movement
 MARK_OFF_M = 0.05                       # the checklist's limit at the known mark
 MARK_AGAIN_S, MARK_OLD_S = 600.0, 12 * 3600.0    # a second reading at least ten minutes after one of today's
-CLOCKS_S = 2.0                          # the controller gives a machine whose clock is further off no orders
+CLOCKS_S = 1.0                          # the checklist's limit: a resume counts for 3 s by the machine's clock
 TESTED = (4, 7, 3)                      # the ArduPilot Rover that docs/SAFETY.md was measured on
 MAV_TYPE_ROVER = 10
 LEFT, RIGHT = 73, 74                    # SERVOn_FUNCTION: throttle left and throttle right, the two drive levers
@@ -326,7 +326,8 @@ def broker_checks(site: str, broker: str, seconds: float = 3.0) -> list[Check]:
         bus.stop()
     out.append(Check("site e-stop", not pressed, "PRESSED" if pressed else "not pressed"))
     out.append(Check("clocks", None if least is None else abs(least) <= CLOCKS_S,
-                     "the controller is not running: start `dirtlathe run` to compare them" if least is None else
+                     "no controller is heard: start `dirtlathe drive` (or `run`) on the site computer to compare them"
+                     if least is None else
                      f"{abs(least):.1f} s apart from the site computer's"))
     return out
 

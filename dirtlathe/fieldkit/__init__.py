@@ -1,7 +1,7 @@
 """The files a first field test starts from, kept in the package so that `pip install` brings them.
 
 `dirtlathe fieldkit DIR` writes them out: the program for a first drive, the autopilot's settings for each kind of
-receiver, and the engine kill watchdog script for the autopilot's SD card. They are the same files as in the
+receiver and board, and the engine kill watchdog script for the autopilot's SD card. They are the same files as in the
 repository's `examples/field/` (a test holds the two to each other); docs/FIELD_SETUP.md says what to do with them.
 """
 from __future__ import annotations
@@ -10,7 +10,7 @@ import os
 import shutil
 from importlib import resources
 
-FILES = ("first_drive.dirt", "loader.param", "loader_um982.param")
+FILES = ("first_drive.dirt", "loader.param", "loader_um982.param", "loader_pixhawk6c.param")
 SCRIPT = "kill_watchdog.lua"
 
 

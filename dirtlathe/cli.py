@@ -83,9 +83,29 @@ def _for_estop(path: str):
 
 
 def _delivered(ok: bool, what: str) -> None:
-    """End the program, loudly, if the broker did not confirm a message that people rely on."""
+    """End the program, loudly, if a message that people rely on was not confirmed by the broker, or did not come
+    back from it (`_heard`)."""
     if not ok:
-        sys.exit(f"dirtlathe: {what} WAS NOT DELIVERED: the broker did not confirm it. Use the stop on the machine")
+        sys.exit(f"dirtlathe: {what} WAS NOT DELIVERED: the broker did not confirm it and pass it on. Use the stop on "
+                 "the machine. (On the secured broker only `supervisor` and `controller` may send it: a machine's own "
+                 "name may not)")
+
+
+def _heard(bus, topic: str, payload: dict, wait: float = 3.0) -> bool:
+    """Whether this message, just published, came back from the broker on `topic`, which `bus` listens to.
+
+    A broker's confirmation says only that it took the message. Mosquitto confirms one that its access rules then
+    drop: `dirtlathe estop` under a machine's own name printed "pressed", ended with 0, and reached nobody (tried on
+    the secured broker). What the broker passes on it passes back to the sender too, so its coming back is what shows
+    that the others were sent it.
+    """
+    end = time.monotonic() + wait
+    while (left := end - time.monotonic()) > 0:
+        for t, m in bus.drain(timeout=min(left, 0.2)):
+            if (t == topic and isinstance(m, dict) and m.get("headerId") == payload.get("headerId")
+                    and m.get("timestamp") == payload.get("timestamp")):
+                return True
+    return False
 
 
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
@@ -1104,12 +1124,13 @@ def cmd_delay(model, a) -> None:
                  f"with `dirtlathe obstacle {a.file} {cause} --size '2 ft'` (or --cannot-move if a machine tried "
                  "and could not): it stops the work if it must")
     site = model.site["name"]
-    bus = Bus(a.broker, f"dirtlathe-delay-{os.getpid()}").start([])
+    topic = wire.topic(site, None, "safety")
+    bus = Bus(a.broker, f"dirtlathe-delay-{os.getpid()}").start([topic])
     try:
         seq, now = int(time.time()), time.time()
         reason = f"{CAUSES[cause]}" + (f": {a.note}" if a.note else "")
-        sent = bus.pub(wire.topic(site, None, "safety"), wire.safety(site, seq, "stop", reason, ts=now), qos=1,
-                       wait=5.0)
+        stop = wire.safety(site, seq, "stop", reason, ts=now)
+        sent = bus.pub(topic, stop, qos=1, wait=5.0) and _heard(bus, topic, stop)
         bus.pub(wire.topic(site, None, "delay"), wire.delay(site, seq, cause, a.note, True, ts=now), qos=1,
                 retain=True, wait=5.0)
     finally:
@@ -1371,16 +1392,16 @@ def cmd_resume(model, a) -> None:
     site = model.site["name"]
     if a.machine and a.machine not in model.machines:
         raise ValueError(f"no machine named {a.machine!r}")
-    bus = Bus(a.broker, f"dirtlathe-resume-{os.getpid()}").start([])
+    topic = wire.topic(site, a.machine, "instantAction") if a.machine else wire.topic(site, None, "safety")
+    bus = Bus(a.broker, f"dirtlathe-resume-{os.getpid()}").start([topic])
     try:
         seq = int(time.time())
         if a.machine:
-            sent = bus.pub(wire.topic(site, a.machine, "instantAction"),
-                           wire.instant_action(site, a.machine, seq, "resume", a.reason, ts=time.time()), qos=1,
-                           wait=5.0)
+            msg = wire.instant_action(site, a.machine, seq, "resume", a.reason, ts=time.time())
         else:
-            sent = bus.pub(wire.topic(site, None, "safety"),
-                           wire.safety(site, seq, "resume", a.reason, ts=time.time()), qos=1, wait=5.0)
+            msg = wire.safety(site, seq, "resume", a.reason, ts=time.time())
+        sent = bus.pub(topic, msg, qos=1, wait=5.0) and _heard(bus, topic, msg)
+        if not a.machine:
             bus.clear(wire.topic(site, None, "delay"))   # a work stoppage, if there was one, is over
         time.sleep(0.3)                                  # let the QoS 1 publish complete
     finally:
@@ -1449,11 +1470,11 @@ def cmd_estop(model, a) -> None:
     from .runtime.bus import Bus
     site = model.site["name"]
     reason = a.reason or ("released by operator" if a.release else "pressed by operator")
-    bus = Bus(a.broker, f"dirtlathe-estop-{os.getpid()}").start([])
+    topic = wire.topic(site, None, "estop")
+    bus = Bus(a.broker, f"dirtlathe-estop-{os.getpid()}").start([topic])
     try:
-        sent = bus.pub(wire.topic(site, None, "estop"),
-                       wire.estop(site, int(time.time()), not a.release, reason, ts=time.time()), qos=1, retain=True,
-                       wait=5.0)
+        msg = wire.estop(site, int(time.time()), not a.release, reason, ts=time.time())
+        sent = bus.pub(topic, msg, qos=1, retain=True, wait=5.0) and _heard(bus, topic, msg)
     finally:
         bus.stop()
     _delivered(sent, "the e-stop")

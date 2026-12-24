@@ -5,6 +5,24 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+From a review for the first field test (read by Antigravity, each point then tried by Claude). **None of it has run
+on a machine.**
+- **An e-stop the secured broker drops is no longer said to be given.** Under a machine's own name, the only
+  password the machine's computer has, `dirtlathe estop` printed `pressed` and ended with 0 while nobody was sent
+  it: Mosquitto confirms what its access rules then drop. `estop`, `delay` and `resume` now wait to hear their own
+  message come back, and end with `WAS NOT DELIVERED` when it does not.
+- **After an e-stop the bridge's heartbeat ends**, where there is an engine relay. With every relay-off command
+  lost or refused the heartbeat kept the autopilot's watchdog waiting, and the relay on.
+- **`dirtlathe stoptime` asks for MAVLink 2 itself.** Started by itself it spoke MAVLink 1: no relay time, and a
+  port set to MAVLink 2 not heard.
+- **`preflight` holds the clocks to 1 s**, as the checklist does; it passed 2 s.
+- **`loader_pixhawk6c.param`**, in the field kit: the loader's settings for a Holybro Pixhawk 6C with a UM982. Matek
+  says its H743 boards were discontinued in June 2026 and that nearly all sold new since are counterfeit. Read from
+  ArduPilot's and Holybro's pages; not tried on a board.
+- The checklist and the setup guide: what the bridge prints at its start (it never printed `restartNeeded`), a line
+  that checks the heading against a staked line, what to do after the RC kill before the engine is started again,
+  which name may send an e-stop, the broker on a Mac, the port's speed for `stoptime`, and the install from PyPI.
+
 - **`dirtlathe run --expect-sensor NAME` warns at startup when the program has no rule about people.** Without a
   rule calling `proximity(...)`, `--expect-sensor` did nothing and printed no warning, so it could look as if people
   were being watched for. Startup now logs a clear warning naming the sensor(s) and explaining why they will not stop

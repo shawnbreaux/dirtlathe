@@ -225,6 +225,34 @@ def test_access_rules_keep_machines_in_their_lane(secure_broker):
     lanes(*secure_broker)
 
 
+def test_a_stop_the_broker_drops_is_not_said_to_be_given(secure_broker, monkeypatch, capsys):
+    """Mosquitto confirms a message that its access rules then drop. Under a machine's own name, the only one whose
+    password the machine's computer has, `dirtlathe estop` printed "pressed" and ended with 0 while nobody was sent
+    it; so did a stop and a resume. Each now waits to hear its own message come back, and says so when it does not.
+    The supervisor's go through."""
+    from dirtlathe.cli import main
+    port, out = secure_broker
+    program = os.path.join(ROOT, "examples", "pad_north.dirt")
+    monkeypatch.setenv("DIRTLATHE_BROKER_CA", os.path.join(out, "ca.crt"))
+    ears = client(port, out, "controller", ["dirtlathe/v0/#"])
+    try:
+        monkeypatch.setenv("DIRTLATHE_BROKER_PASSWORD_FILE", os.path.join(out, "clients", "dz1.password"))
+        for cmd in (["estop", program], ["resume", program], ["delay", program, "safety"]):
+            with pytest.raises(SystemExit, match="NOT DELIVERED"):
+                main([*cmd, "--broker", f"mqtts://dz1@localhost:{port}"])
+        assert "pressed" not in capsys.readouterr().out
+        assert not ears.drain(0.5)
+        monkeypatch.setenv("DIRTLATHE_BROKER_PASSWORD_FILE", os.path.join(out, "clients", "supervisor.password"))
+        main(["estop", program, "--broker", f"mqtts://supervisor@localhost:{port}"])
+        assert "pressed" in capsys.readouterr().out
+        assert [m["pressed"] for m in got(ears, wire.topic("pad_north", None, "estop"))] == [True]
+        main(["estop", program, "--release", "--broker", f"mqtts://supervisor@localhost:{port}"])
+        main(["resume", program, "--broker", f"mqtts://supervisor@localhost:{port}"])
+        assert "resumed" in capsys.readouterr().out
+    finally:
+        ears.stop()
+
+
 def test_broker_setup(tmp_path, example_model):
     """`dirtlathe broker` writes a folder that is closed to other users, names only files the confined Mosquitto may
     read, and can be rerun: the certificate authority and the passwords already handed out are kept, and a new
