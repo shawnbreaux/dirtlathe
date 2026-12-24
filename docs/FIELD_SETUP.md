@@ -8,7 +8,7 @@ where [FIELD_CHECKLIST.md](FIELD_CHECKLIST.md) begins. What can go wrong and wha
 **None of this has been done on a machine.** The settings and commands are tried in ArduPilot Rover 4.7.3's own simulator.
 Pin numbers and port names are from ArduPilot's and the makers' pages, as of December 2026: check them on your board.
 
-## Three things to settle before buying or wiring
+## Four things to settle before buying or wiring
 
 - **Which autopilot.** The files here were written for a Matek H743. Its maker says the H743 boards were
   discontinued in June 2026, that none are in stock, and that nearly all sold new since are counterfeit (read on
@@ -30,6 +30,10 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
   `dirtlathe preflight` says which one the autopilot is set to, and says `NOT OK` to a compass that is not there, to
   the receiver's heading with a one-antenna receiver set up (`GPS1_TYPE` 24), and to a receiver that reports none
   (an antenna without sky, or its offsets not set).
+- **How the machine is moved by hand.** With the engine kill wired as [FIELD.md](FIELD.md) describes, the engine runs
+  only while the bridge holds its relay on, and the bridge cuts it when the machine moves unasked: a person cannot
+  drive it off a trailer. FIELD.md's key switch (MANUAL takes the autopilot's relay out of the kill circuit and the
+  power off the actuators' controllers) is what makes that possible. Fit it with the rest of the kill.
 - **How the actuator's controller behaves when its signal stops.** dirtlathe keeps the autopilot sending the neutral pulse
   when it is disarmed. If the autopilot loses power there is no pulse, and a Pololu Jrk then stops its actuator **where it
   is**, lever pushed. Set the controller to return to neutral on a lost signal if it can; the engine's relay is what

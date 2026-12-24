@@ -88,14 +88,14 @@ def test_a_machine_that_turns_on_the_spot_after_a_stop_is_found_out(hz, rate):
     goes nowhere, and by its position alone it stood for ever with the engine running. Its heading says otherwise,
     as soon as the time it has to stop is over and the turn has been seen twice."""
     took = turned(rate, hz)
-    assert took is not None and STOP_PROOF_S < took < STOP_PROOF_S + 2.0, took
+    assert took is not None and STOP_PROOF_S + 1.0 < took < STOP_PROOF_S + 2.2, took
 
 
 @pytest.mark.parametrize("hz", [10.0, 5.0, 3.4])
 def test_a_machine_that_stood_and_then_turns_is_found_out(hz):
-    """It stops and stands for 3 s, and then a lever creeps: found out within 2.5 s of the turn's beginning."""
+    """It stops and stands for 3 s, and then a lever creeps: found out within 3 s of the turn's beginning."""
     took = turned(lambda t: 12.0 if t > 3.0 else 0.0, hz)
-    assert took is not None and 3.0 < took < 5.5, took
+    assert took is not None and 4.0 < took < 6.0, took
 
 
 @pytest.mark.parametrize("hz", [10.0, 5.0, 3.4])
@@ -107,6 +107,8 @@ def test_what_is_no_turn_does_not_cut_the_engine(hz):
         assert turned(step_deg=step, hz=hz) is None, step
     assert turned(noise_deg=1.0, hz=hz, seconds=60.0) is None
     assert turned(lambda t: 40.0 * max(1.0 - t, 0.0), hz) is None        # from 40 degrees a second to rest in 1 s
+    assert turned(lambda t: 50.0 if t < 1.5 else 0.0, hz) is None        # at 50 until the last moment it may
+    assert turned(lambda t: 3.0, hz, step_deg=20.0) is None              # a step, and a drift under the limit
     assert turned(30.0, hz, go=True) is None
 
 
@@ -153,27 +155,32 @@ def test_a_turn_is_found_out_though_the_position_drops_out_now_and_then(every):
             cut = since
             break
         t += 0.02
-    assert cut is not None and cut < 6.0, cut
+    assert cut is not None and cut < 8.0, cut
 
 
 def test_a_machine_seen_to_turn_does_not_count_as_standing():
-    """Between the first sight of a turn and its confirmation the vehicle falls silent. A machine that stands keeps its
-    engine then, so one that was last seen turning must not count as standing."""
+    """Between the first sight of a turn and its confirmation the vehicle falls silent: first no new report, then no
+    position that counts as known. A machine that stands keeps its engine then, so one that was last seen turning must
+    not count as standing, however long nothing is heard."""
     g = Guard(program(), "dz1", strict=True)
-    t, h = 100.0, 0.0
+    t, at, h = 100.0, 100.0, 0.0
     for i in range(round(2.0 * 50)):
         if i % 5 == 0:
-            assert g.look((60.0, 50.0, h), False, now=t, at=t) is None
+            at = t
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None
         t += 0.02
     assert g.standing
-    for i in range(round(1.3 * 50)):
+    for i in range(round(1.5 * 50)):                                     # it begins to turn, and is seen to
         h += math.radians(30.0) * 0.02
-        if i % 5 == 0 and g.look((60.0, 50.0, h), False, now=t, at=t) == NOT_STOPPING:
-            break
+        if i % 5 == 0:
+            at = t
+        assert g.look((60.0, 50.0, h), False, now=t, at=at) is None       # not yet confirmed
         t += 0.02
-        if g.turn_seen is not None:
-            break
-    assert g.turn_seen is not None and not g.standing
+    assert g.turning and not g.standing
+    for _ in range(round(6.0 * 50)):                                     # and then nothing more is heard
+        assert g.look((60.0, 50.0, h), False, known=t - at <= 1.0, now=t, at=at) != NOT_STOPPING
+        assert not g.standing
+        t += 0.02
 
 
 def test_a_turn_slower_than_the_limit_is_not_found_out_by_the_heading():

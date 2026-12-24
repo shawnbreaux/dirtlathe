@@ -57,6 +57,9 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] Ground-to-kill engines: the kill wire itself checked from end to end (broken, it stops **nothing**)
 - [ ] The stop button works with the autopilot's relay held closed by hand (a welded contact)
 - [ ] The relay is not an "active-low" board
+- [ ] Every row above was done with the key in **AUTO**. In **MANUAL**: the actuators' controllers have no power;
+      the circuit stays at "engine runs" with the bridge stopped and the autopilot unplugged; and the stop button,
+      the RC kill and the kill's transmitter switched off each still take it to "engine stops"
 
 The times can be taken by the computer, for the stops that go through the autopilot (`dirtlathe stoptime`, below E):
 engine off, the machine stands, so only "relay off" counts here.
@@ -100,6 +103,8 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
 - [ ] Bucket or blade empty, and just off the ground
+- [ ] The machine was brought to its place by hand: bridge stopped, key in MANUAL, actuators unpinned. Now the pins
+      are back in, the key is in **AUTO** and out of the switch, and nobody is on the machine
 - [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` (on a port the bridge
       does not use, `/dev/ttyACM1` on the boards of the kit) says it would be taken for
       standing still. Longest run at 0.10 m/s or faster ______ s (under 1.0), spread ______ m (under 0.5)
@@ -156,11 +161,13 @@ agree. A row that says "by hand" was not measured (its position was lost).
       one. A work stop (`delay`) keeps the order: the resume is enough. A stopped broker ends it (`drive` says
       `THE ORDER IS OVER`), and so does the bridge's restart, which an e-stop, a killed bridge and an RC kill
       each need. Then, in this order: stop the bridge if it still runs (Ctrl-C); release the e-stop if it was
-      pressed (`dirtlathe estop site.dirt --release`); start the broker or the bridge again; start the engine;
+      pressed (`dirtlathe estop site.dirt --release`); start the broker if it was stopped, then the bridge; start
+      the engine;
       end the old `drive` (Ctrl-C) and start a new one; resume
-- [ ] Driven by hand toward the fence, then given an order outside it: the order is refused. "By hand" is a person
-      on the machine at its own levers, **with the bridge stopped** and the actuators let go, and the bridge started
-      again afterwards; not the transmitter
+- [ ] An order to a point outside the fence is refused: `dirtlathe drive site.dirt --machine dz1 --to X,Y` with a
+      point beyond the work area and its `--fence-margin`, and then the resume. The machine does not move, the
+      bridge prints `order ... failed: orderOutsideWorkArea`, and `drive` says `stopped (orderFailed)` and `THE ORDER
+      IS OVER`
 - [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on
 
 Longest time ______ s. Longest distance ______. **Keep people at least five times that distance away.**

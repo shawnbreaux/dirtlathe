@@ -548,6 +548,22 @@ def test_without_its_watchdog_the_engine_does_not_run(rig, capfd):
     r.stopped("killWatchdogLost")
 
 
+def test_an_e_stop_given_while_an_order_is_being_sent_to_the_vehicle_is_sent_again(rig):
+    """The vehicle does not answer a mission upload, which the bridge waits ten seconds for, and meanwhile the
+    watchdog script falls silent: the bridge gives the e-stop, and its first relay-off is lost on the way. The wait
+    did not end, so nothing was sent again and nothing reported until the ten seconds were over."""
+    r = rig()
+    r.ctl.ready()
+    assert until(lambda: r.rover.relays.get(0) is True, timeout=10)
+    r.rover.mute_missions = True
+    r.order(wait=False)
+    time.sleep(1.0)
+    r.rover.drop_relay_off, r.rover.dog = 1, None
+    t0 = time.time()
+    assert until(lambda: r.rover.relays.get(0) is False, timeout=8)
+    assert time.time() - t0 < 6.0                         # 3 s until the script is missed, then sent until confirmed
+
+
 def test_a_standing_machine_keeps_its_engine_when_the_whole_link_goes_quiet(rig):
     """The vehicle's link drops while the machine stands: its heartbeat and its watchdog's word end together. The
     watchdog's silence is noticed half a second before the vehicle's, and must not be taken for a watchdog that has

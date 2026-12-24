@@ -110,6 +110,22 @@ latching normally-closed stop button on the machine (push to stop, pull or twist
 Stopping the engine stops a hydrostatic drive, but it is not a parking brake: on a slope the machine may creep, and
 raised arms may come down.
 
+**Moving the machine by hand: a key switch, MANUAL and AUTO.** Wired as above, the engine runs only while the bridge
+holds the relay on, and the bridge cuts it when the machine moves half a metre unasked. So as it stands the machine
+cannot be driven off a trailer or to its place by a person: with the bridge stopped the engine does not run, and with
+it running the engine is cut. Fit a key switch with two poles:
+
+- One pole takes the autopilot's relay out of the kill circuit in MANUAL, and nothing else. Ground to kill: in
+  series with the relay's normally-closed contact, open in MANUAL. Power to run: across the relay's normally-open
+  contact, closed in MANUAL. The stop button's own contact and the RC kill stay in the circuit in both positions.
+- The other pole cuts the 12 V of the actuators' controllers in MANUAL, so that no lever is moved by a computer
+  while a person stands on the machine. An actuator without power holds its place: pull its pin to free the lever.
+
+**In MANUAL nothing dirtlathe does can stop the engine**, and the software cannot see the key. Turn it only with the
+engine off. The person who drives by hand keeps the key; it is back in AUTO, the pins are back in and the person is
+off the machine and clear before the bridge is started. The checklist tries both positions. Not tried on a
+machine, like the rest of the wiring.
+
 Give the RC kill a receiver of its own (an ExpressLRS PWM receiver, for example RadioMaster's ER4, powered from a
 5 V supply off the machine's 12 V), so it shares nothing with the autopilot. Set the kill channel's failsafe value
 to the switch's **off** position, so losing the transmitter throws the kill (ExpressLRS goes to failsafe within
@@ -146,10 +162,12 @@ Then `dirtlathe mavlink ... --kill-relay 0` (0 is RELAY1) and the relay drops, a
   to stand (the bridge sends the e-stop: the autopilot may still hear it);
 - when the machine is still moving 1.5 s after it was told to stop, at 0.10 m/s (4 inches a second) or faster, or
   has crept 0.5 m from where it came to rest (a stuck actuator, or a lever that does not quite return);
-- when it still turns on the spot 1.5 s after it was told to stop, at 5 degrees a second or more (one lever stuck);
+- when it still turns on the spot after it was told to stop, at 5 degrees a second or more (one lever stuck): found
+  out about 3 s after the stop;
 - when it was told to stop, was not yet seen to stand, and no position has come for 2 s;
 - when it moves 0.5 m although nobody has sent it off, also with the autopilot disarmed: **stop the bridge before the
-  machine is pushed, towed or driven by its own levers**, or the engine is cut and the bridge has to be started again.
+  machine is pushed or towed, and to drive it by its own levers stop the bridge and turn the key to MANUAL** (above),
+  or the engine is cut and the bridge has to be started again.
   (With the receiver at less than RTK fixed the position wanders, and it takes more: 0.3 m/s or faster for 1.5 s, and
   2 m);
 - when the autopilot loses power, restarts or its output wire breaks;

@@ -266,7 +266,10 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                     later_lost += len(later) == later.maxlen       # full: appending drops the oldest
                     later.append(m)
             check(False)
-            return ms.stop_reason() is not None
+            # Also when the look just now gave the hardest stop: the wait has to end, so that the e-stop is sent again
+            # until the vehicle confirms it and the machine's state says so. It went on for up to ten seconds, with a
+            # relay-off that was lost on the way not sent again.
+            return ms.stop_reason() is not None or escalated
 
         if hasattr(adapter, "urgent"):
             adapter.urgent = urgent

@@ -52,10 +52,11 @@ CREEP_M = 0.5                 # a held machine that has drifted this far is not 
 # antenna over that track then moves slower than `STILL_M_S` and never leaves a circle smaller than `CREEP_M`, so by
 # its position alone such a machine stood, for ever, with its engine running. So the heading is looked at too: told to
 # stand, a machine that turns the same way through each third of `TURN_S`, at `TURN_RAD_S` or more over the whole of
-# it, and still does so `TURN_AGAIN_S` later, has not stopped. Asked twice, because an autopilot's heading can step
-# once (it is set anew when a receiver's heading arrives), and a step is over before the second look. A turn slower
-# than 5 degrees a second is not found out by this.
-TURN_RAD_S, TURN_S, TURN_AGAIN_S = math.radians(5.0), 1.2, 0.6
+# it, and still does so `TURN_AGAIN_S` later, has not stopped. Asked twice, of reports that do not overlap, because
+# an autopilot's heading can step once (it is set anew when a receiver's heading arrives) and a machine can swing on as
+# it brakes out of a turn: both are over before the second look. A turn slower than 5 degrees a second is not found
+# out by this.
+TURN_RAD_S, TURN_S, TURN_AGAIN_S = math.radians(5.0), 1.2, 1.2
 # The speed above is measured over 0.6 s, so for that long it still shows the braking of a machine that has already come
 # to rest. Before the engine is cut the machine must also have moved in the last 0.2 s. Half of `STILL_M_S` is asked
 # there: one late position report (they come every 0.1 s) must not hide a machine that never stopped.
@@ -157,6 +158,7 @@ class Guard:
         self.turn: deque[tuple[float, float]] = deque(maxlen=256)   # when, heading (unwrapped) since it was to stand
         self.turn_since: float | None = None                         # since when it has been told to stand
         self.turn_seen: float | None = None                          # since when it has been seen to turn
+        self.turning = False                                         # what its latest judged reports showed
         self.fast_since: float | None = None # since when it has been driving too fast
         self.moved: tuple[float, float, float] | None = None      # where it was when it was last seen to progress
         self.stop_at: float | None = None    # when it was told to stop, until it is seen to stand still
@@ -173,7 +175,7 @@ class Guard:
         seen to stand still. False while it drives, after a stop until it is seen standing, while its positions
         show it moving again by itself, and while its heading shows it turning: a machine that is not heard from any
         more keeps its engine only if this is true, so it must not be true of one that was last seen under way."""
-        return not self.going and self.stop_at is None and not self.stirs and self.turn_seen is None
+        return not self.going and self.stop_at is None and not self.stirs and not self.turning
 
     # -- an order, before it is driven --------------------------------------------------------------
     def check_order(self, order: dict, beat_stamp: float | None) -> str | None:
@@ -295,47 +297,47 @@ class Guard:
 
     def _turns(self, now: float, at: float, fresh: bool, pose: tuple, go: bool, powered: bool, known: bool) -> bool:
         """Whether a machine that was told to stand turns on the spot (see `TURN_RAD_S`). Its heading is followed
-        from the moment it is to stand; it has `STOP_PROOF_S` to come to rest, as it has for its position."""
+        from the moment it is to stand; it has `STOP_PROOF_S` to come to rest, as it has for its position.
+
+        `turning` is what the latest reports that could be judged showed, whenever that was: `standing` goes by it, so
+        that a machine last seen turning is not taken to stand when it is heard from no more."""
         h = float(pose[2]) if len(pose) > 2 and pose[2] is not None else math.nan
         if go or not powered:
             self.turn.clear()
             self.turn_since = self.turn_seen = None
+            self.turning = False
             return False
         if self.turn_since is None:
             self.turn_since = now
-        if not known or not math.isfinite(h):
-            # Nothing to judge it by just now. The time it has had to stop is not given again (a position that drops
-            # out every second or two would otherwise hide a turn for ever, as it once hid a machine that drove on),
-            # and what was seen before the gap confirms nothing after it.
-            self.turn_seen = None
+        if not known or not fresh or not math.isfinite(h):
+            # Nothing new to judge it by: the same report looked at again, or none that is a measurement. What was
+            # last seen stands, a turn too, and the time it has had to stop is not given again (a position that drops
+            # out every second or two would otherwise hide a turn for ever, as it once hid a machine that drove on).
             return False
-        if not fresh:
-            return False                     # the same report looked at again says nothing new: only reports count
+        if self.turn and at - self.turn[-1][0] > TURN_S:
+            # Longer without a report than the time looked at: the first sight of a turn confirms nothing now.
+            self.turn.clear()
+            self.turn_seen = None
         # Unwrapped: 359 degrees and then 1 is a turn of 2, not of 358 the other way.
         was = self.turn[-1][1] if self.turn else h
         self.turn.append((at, was + (h - was + math.pi) % (2 * math.pi) - math.pi))
-        while self.turn and at - self.turn[0][0] > TURN_S:
+        while at - self.turn[0][0] > TURN_S:
             self.turn.popleft()
-        if now - self.turn_since <= STOP_PROOF_S or self.turn[-1][0] - self.turn[0][0] < TURN_S * 0.75:
-            self.turn_seen = None
-            return False
         # The mean heading in each third of the time looked at: one report off by a degree makes no turn.
-        newest = self.turn[-1][0]
         thirds: tuple[list[float], list[float], list[float]] = ([], [], [])
         for t, a in self.turn:
-            thirds[min(int((TURN_S - (newest - t)) / (TURN_S / 3)), 2)].append(a)
-        if not all(thirds):
-            self.turn_seen = None
-            return False
+            thirds[min(int((TURN_S - (at - t)) / (TURN_S / 3)), 2)].append(a)
+        if at - self.turn[0][0] < TURN_S * 0.75 or not all(thirds):
+            return False                     # too few reports to tell yet: what was last seen stands
         a0, a1, a2 = (sum(v) / len(v) for v in thirds)
         step = TURN_RAD_S * TURN_S / 3
-        turning = (a1 - a0) * (a2 - a1) > 0 and min(abs(a1 - a0), abs(a2 - a1)) >= step / 2 \
+        self.turning = (a1 - a0) * (a2 - a1) > 0 and min(abs(a1 - a0), abs(a2 - a1)) >= step / 2 \
             and abs(a2 - a0) >= 2 * step
-        if not turning:
-            self.turn_seen = None
+        if not self.turning or now - self.turn_since <= STOP_PROOF_S:
+            self.turn_seen = None            # it stands, or still has its time to come to rest
             return False
-        # Counted by the reports' own times: a turn is confirmed by a later report that still shows it, never by the
-        # clock running on while no report comes.
+        # Counted by the reports' own times: a turn is confirmed by reports that still show it once none of those
+        # that first showed it is looked at any more, never by the clock running on while no report comes.
         if self.turn_seen is None:
             self.turn_seen = at
         return at - self.turn_seen >= TURN_AGAIN_S
