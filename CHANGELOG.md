@@ -10,6 +10,10 @@ guide, the pairing pages and the home-screen icon. What a button does, what an a
 fill, warning, stop and people are as they were. The heading font (Fraunces, SIL Open Font License) is written into
 the pages, which still ask the network for nothing.
 
+**A new logo.** A dozer blade pushes a heap of soil and leaves flat ground behind it. It replaces the logo whose t ended
+in a blade, in docs/logo, the README and the home-screen icon. There is a one-colour version for any page that shows a
+run or an alarm, because the soil's mustard is close to the warning colour.
+
 **Every session leaves something to learn from.** None of it has been tried on a machine.
 - **Every command keeps a record of itself**: what it was asked, the version and the program, what it printed and
   when, and how it ended (an error, a crash with its trace, a kill). One small file for each in

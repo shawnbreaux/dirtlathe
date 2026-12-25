@@ -363,6 +363,9 @@ background:#FCF8EE;color:#5A4E4A}
 MANIFEST = json.dumps({"name": "dirtlathe", "short_name": "dirtlathe", "start_url": "/", "display": "standalone",
                        "background_color": "#FCF8EE", "theme_color": "#5A4E4A",
                        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]}).encode()
-ICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" '
-        b'fill="#5A4E4A"/><path d="M8 44 L24 30 L34 38 L46 24 L56 32 L56 52 L8 52 Z" fill="#ECC35A"/>'
-        b'<circle cx="46" cy="16" r="6" fill="#FCF8EE"/></svg>')
+# The logo's icon: a blade, the soil it pushes, and flat ground behind it (docs/logo/dirtlathe-icon.svg).
+ICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="19" '
+        b'fill="#5A4E4A"/><g transform="translate(16 17.7) scale(.68)">'
+        b'<path fill="#FCF8EE" d="M24 2H49C39 20 39 45 58 69H33C19 49 16 23 24 2Z"/>'
+        b'<path fill="#ECC35A" d="M59 46C67 36 81 37 88 52C92 60 95 66 100 69H71C66 63 61 55 59 46Z"/>'
+        b'<rect fill="#FCF8EE" y="79" width="100" height="14" rx="2"/></g></svg>')
