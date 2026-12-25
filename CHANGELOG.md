@@ -5,6 +5,13 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+## [0.0.21] - 2026-12-25
+
+**Records to learn from, longer stop distances to plan around, and a new look.** Nothing here has run on a machine.
+The controller, the bridges, the guard, the broker's access rules and the autopilot's watchdog script are those of
+0.0.20: a site set up with 0.0.20 keeps its broker. Put this version on every computer of the site, and load the
+autopilot's settings again for its log (below).
+
 **A warmer look for the pages.** Brown on cream with friendlier headings, on the console, the live map, the operator's
 guide, the pairing pages and the home-screen icon. What a button does, what an alarm says, and the colours for cut,
 fill, warning, stop and people are as they were. The heading font (Fraunces, SIL Open Font License) is written into
