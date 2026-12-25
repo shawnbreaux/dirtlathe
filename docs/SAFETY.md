@@ -218,6 +218,15 @@ froze. The relay was off 1.65 s after a stop with the levers stuck, and 0.88 s a
 under the 2 s the tests allow (the people sensor apart). None is more than 0.3 s over the table but the broker's, 0.35 s
 over it in one run and 0.18 s in the other. Two runs cannot tell a small change from the spread between runs.
 
+Measured again for 0.0.21, on the code that is released (two runs, 25 December, on commit 5e82153; only documents changed
+after it). The larger of the two: at rest 1.84 s and 1.69 m after the bridge was killed, 1.86 s and 1.52 m after the
+site's controller was, 1.69 s and 1.50 m after the broker was, 1.42 s and 1.14 m after GPS was lost, 1.22 s and 1.08 m
+after a jump of 11 m, 1.29 s and 1.01 m for a person near, 0.80 s and 0.39 m for `dirtlathe estop`, and 4.94 s and
+5.75 m for a people sensor that froze. The relay was off 1.65 s after a stop with the levers stuck, and 0.85 s after the
+bridge was killed. None is longer than the table's "Longest", and all are under the 2 s the tests allow (the people
+sensor apart). With the watchdog script stopped on the autopilot, the rover stood 3.52 s and 3.98 m later: the
+bridge holds it 3 s after it last heard the script.
+
 Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
 `tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
 (between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within
