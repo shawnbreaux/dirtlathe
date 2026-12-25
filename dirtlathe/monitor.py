@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from . import wire
+from .brand import styled
 from .checker import Model
 from .grid import SiteGrid
 from .httpcap import CappedServer
@@ -278,7 +279,7 @@ def page(site_info: dict, frames: list[dict] | None = None, path: str = PAGE) ->
     """The dashboard page (or another page that reads the same frames, such as the operator's guide at `GUIDE`)
     with the site description (and, for a replay, the recorded frames) written into it."""
     with open(path, encoding="utf-8") as f:
-        html = f.read()
+        html = styled(f.read())
     data = {"site": site_info, "frames": frames}
     # The data is written inside a <script> element, so "</" is escaped: a name containing "</script>" must not end
     # the script.
@@ -486,7 +487,7 @@ def replay_html(recording: str, out: str, max_frames: int = 900, max_maps: int =
         with open(os.path.join(out, "run.json"), "w", encoding="utf-8") as f:
             json.dump({"site": site, "frames": [frames[i] for i in sel]}, f, separators=(",", ":"))
         with open(PAGE, encoding="utf-8") as f, open(os.path.join(out, "index.html"), "w", encoding="utf-8") as g:
-            g.write(f.read())
+            g.write(styled(f.read()))
     else:
         with open(out, "w", encoding="utf-8") as f:
             f.write(page(site, [frames[i] for i in sel]))

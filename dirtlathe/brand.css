@@ -1,0 +1,20 @@
+/* The look the three pages share: warm brown on cream, big friendly headings, flat shapes. dirtlathe/brand.py writes
+   this into each page in place of its brand marker.
+
+   What this file may not do: change what a person on a site acts on. The colours with a meaning (cut, fill, in
+   tolerance, good, warning, serious, critical, people, machines) are set in each page and named nowhere here.
+   Mustard (--sun) is close to the warning colour, so it is never text, a button or a status: it is the console's
+   picture while nothing runs, and gone as soon as something does. Readings and alarms keep the system's own font. */
+@font-face { font-family: "dirtlathe heading"; font-weight: 700; src: url("data:font/woff2;base64,__FONT__") format("woff2"); }
+:root {
+  --surface-0: #FCF8EE; --surface-1: #ffffff; --line: #E8DFCE; --text-primary: #5A4E4A; --text-secondary: #6B5F5A;
+  --accent: #5A4E4A; --accent-text: #ffffff; --drop: #F6EEDC; --sun: #ECC35A;
+  accent-color: var(--accent);
+  --heading: "dirtlathe heading", Georgia, serif;
+}
+/* Dark mode: brown, as dark as the greys it replaced, so that red and orange stand out from it as much as before.
+   The sun is brown there: mustard rays on a dark ground look like hazard tape. */
+@media (prefers-color-scheme: dark) {
+  :root { --surface-0: #15110F; --surface-1: #1E1816; --line: #382D29; --text-primary: #F4EFE6; --text-secondary: #A99C94;
+          --accent: #D9C8B4; --accent-text: #1E1816; --drop: #2E2521; --sun: #5A4E4A; }
+}

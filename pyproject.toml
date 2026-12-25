@@ -7,8 +7,8 @@ name = "dirtlathe"
 version = "0.0.20"
 description = "dirtlathe: an open language for programmable, closed-loop earthmoving"
 readme = "README.md"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
+license = "Apache-2.0 AND OFL-1.1"              # OFL-1.1: the heading font only
+license-files = ["LICENSE", "dirtlathe/heading.OFL.txt"]
 requires-python = ">=3.10"
 authors = [{ name = "Charles Shawn Roberts" }]
 dependencies = ["numpy>=1.24"]
@@ -60,7 +60,8 @@ dirtlathe = "dirtlathe.cli:main"
 packages = ["dirtlathe", "dirtlathe.runtime", "dirtlathe.fieldkit"]
 
 [tool.setuptools.package-data]
-dirtlathe = ["monitor.html", "ui.html", "guide.html", "kill_watchdog.lua"]
+dirtlathe = ["monitor.html", "ui.html", "guide.html", "brand.css", "heading.woff2", "heading.OFL.txt",
+             "kill_watchdog.lua"]
 "dirtlathe.fieldkit" = ["*.dirt", "*.param"]
 
 [tool.pytest.ini_options]
