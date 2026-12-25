@@ -14,6 +14,11 @@ the pages, which still ask the network for nothing.
 in a blade, in docs/logo, the README and the home-screen icon. There is a one-colour version for any page that shows a
 run or an alarm, because the soil's mustard is close to the warning colour.
 
+**SAFETY.md gave stops that were too short.** Its table was one simulator run. It now also has the longest of that run
+and 56 later ones: after a people sensor freezes, 5.13 s and 5.93 m at 3 mph (it said 4.7 s and 5.4 m), and more on a
+slow link. No code changed: the controller counts 4 s from the sensor's last report, so the time from the freeze depends
+on when in its rhythm the sensor froze.
+
 **Every session leaves something to learn from.** None of it has been tried on a machine.
 - **Every command keeps a record of itself**: what it was asked, the version and the program, what it printed and
   when, and how it ended (an error, a crash with its trace, a kill). One small file for each in
