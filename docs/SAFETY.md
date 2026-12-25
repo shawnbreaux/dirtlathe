@@ -240,7 +240,7 @@ dropped.
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
 2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (at 3 mph the
-   machine stands up to 5.1 s and 5.9 m after the freeze, and later on a slow link);
+   machine stands up to 5.13 s and 5.93 m after the freeze, and later on a slow link);
    a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
    set up, and by the person with the RC kill. Nothing on the machine sees anybody.
