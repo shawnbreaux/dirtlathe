@@ -311,6 +311,22 @@ the photo written into it
 (`--split` writes `index.html` + `run.json` instead). `--mcap run.mcap` records every Wire message for
 Lichtblick or PlotJuggler (see [INTEGRATIONS.md](INTEGRATIONS.md)).
 
+### Session records
+
+Every command writes one small file about itself, `~/.dirtlathe/sessions/<time>_<command>_<process>.session.jsonl`: the
+arguments (without passwords), the version, the program's text, every line it printed with the time, results such as a
+simulator's report or a timed stop, and how it ended. `DIRTLATHE_SESSIONS=FOLDER` keeps them elsewhere, `off` keeps none.
+`dirtlathe learn` gathers and reads them ([FIELD_SETUP.md](FIELD_SETUP.md), "Learn from it").
+
+- **It does not hold up the command.** Printing puts the text on a queue of 10,000 pieces; a thread of its own does all
+  that touches the disk. If the disk is full, slow or hung, lines are lost and counted, the command says so when it ends,
+  and its end is delayed by 1 s at most.
+- **It does not fill the disk.** A session keeps its newest 10 to 20 MB, the folder its newest 500 MB; older records are
+  removed. A run gathered with `learn` is a copy in a folder of yours, and is never removed.
+- **What it misses:** what a program printed in the last seconds before the computer lost its power, what child programs
+  print by themselves (each has its own record if it is dirtlathe), and what was typed wrongly on the command line.
+- The files are readable by their user only, because they say where the site is. They are sent nowhere.
+
 ## 5. What the end-to-end tests showed
 
 The test files are real design surfaces:

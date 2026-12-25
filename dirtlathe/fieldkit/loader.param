@@ -50,3 +50,9 @@ GPS1_TYPE,24
 # machine). UNTRIED, like the rest of this file.
 # GPS1_TYPE,25
 # EK3_SRC1_YAW,2
+
+# -- the autopilot's own log, on its SD card ---------------------------------------------------------------------------
+# 1: from power-up, not only while armed. Every stop disarms the autopilot, and by default its log ends 15 s later: what
+# the machine did after that would be in no log. Not 2: that stops the log whenever a USB cable is in, and the machine's
+# computer is on USB. The logs are larger for it: look at the free space on the card.
+LOG_DISARMED,1

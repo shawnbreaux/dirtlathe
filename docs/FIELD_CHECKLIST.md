@@ -187,6 +187,8 @@ Longest time ______ s. Longest distance ______. **Keep people at least five time
       controller's output, the `--record` files, the autopilot's SD card
       (`dirtlathe fieldlog DAYS bridge.log drive.log wire.jsonl stops.jsonl marks.jsonl first_drive.dirt --vehicle PORT`
       puts them in one dated folder, with the versions and the autopilot's settings; the SD card's logs are added by hand)
+- [ ] `dirtlathe learn RUNS DAYS --label "..."` run, its report read, and every finding either explained on the run
+      sheet or written down as something to repair **before the next test**
 - [ ] Autopilot unplugged
 
 Signed ____________________  ____________________

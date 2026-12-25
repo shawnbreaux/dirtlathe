@@ -101,6 +101,16 @@ def all_params(url: str, timeout: float = 30.0) -> dict[str, float]:
         v.close()
 
 
+def write_params(vehicle: str, path: str) -> int:
+    """Write every parameter of the autopilot on `vehicle` to `path`, in the form a ground station loads. Returns how
+    many there were."""
+    params = all_params(vehicle)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f"# read from the autopilot on {time.strftime('%Y-%m-%d %H:%M:%S %z')}: {len(params)} parameters\n")
+        f.writelines(f"{name},{value:g}\n" for name, value in params.items())
+    return len(params)
+
+
 def bundle(folder: str, files: list[str], vehicle: str | None = None, say: Any = print) -> str:
     """Gather the day into a new folder inside `folder`, named for the date and time, and return its path: a copy of
     each of `files` that is there (a missing one is said, and is not an error: the day may not have made it), the
@@ -116,10 +126,6 @@ def bundle(folder: str, files: list[str], vehicle: str | None = None, say: Any =
     with open(os.path.join(day, "versions.txt"), "w", encoding="utf-8") as f:
         f.write(versions())
     if vehicle:
-        params = all_params(vehicle)
-        with open(os.path.join(day, "autopilot.param"), "w", encoding="utf-8") as f:
-            f.write(f"# read from the autopilot on {time.strftime('%Y-%m-%d %H:%M:%S %z')}: {len(params)} parameters\n")
-            f.writelines(f"{name},{value:g}\n" for name, value in params.items())
-        say(f"kept {len(params)} of the autopilot's parameters")
+        say(f"kept {write_params(vehicle, os.path.join(day, 'autopilot.param'))} of the autopilot's parameters")
     say(f"in {day}. Add the newest files of APM/LOGS/ from the autopilot's SD card by hand: this does not read them")
     return day
