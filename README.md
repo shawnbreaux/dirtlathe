@@ -11,6 +11,9 @@ https://github.com/user-attachments/assets/87d8ff14-6e2e-4e0c-9485-996fdec8793c
 
 **An open language for programmable, closed-loop earthmoving.**
 
+You write down what the finished ground should be. dirtlathe plans the passes, checks the real ground, and keeps at it
+until the ground is right. It works in simulation today. It has not run on a real machine yet.
+
 dirtlathe is to a job site roughly what G-code is to a CNC machine, with one difference that drives the whole
 design: soil is not a rigid workpiece. A dirtlathe program states the finished ground, the machines, the
 sensors and the safety rules, and says *when the work is done* in terms of **measured** ground. A runtime

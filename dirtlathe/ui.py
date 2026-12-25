@@ -43,6 +43,7 @@ from http.server import BaseHTTPRequestHandler
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+from .brand import styled
 from .checker import Model, check, has_errors
 from .httpcap import CappedServer
 from .lexer import DirtlatheSyntaxError
@@ -488,13 +489,15 @@ class Workspace:
 def _page(token: str) -> bytes:
     """The page, with this server's token written into it."""
     with open(os.path.join(os.path.dirname(__file__), "ui.html"), encoding="utf-8") as f:
-        return f.read().replace("__TOKEN__", token).encode()
+        return styled(f.read()).replace("__TOKEN__", token).encode()
 
 
 # The page may load only from this server and talk only to it. Inline script and style are allowed because the page
-# is one file; nothing else is. `frame-ancestors 'none'`: no other page may show this one in a frame.
+# is one file, and so is its heading font (a data: address, no request); nothing else is. `frame-ancestors 'none'`:
+# no other page may show this one in a frame.
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-       "img-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+       "img-src 'self' data:; font-src 'self' data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+       "form-action 'none'")
 
 
 def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None

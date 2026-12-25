@@ -20,18 +20,19 @@
 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#111111">
+<meta name="theme-color" content="#5A4E4A">
 <title>dirtlathe operator guide</title>
 <style>
-/* The same colours as the dashboard: red = ground too high (cut), blue = too low (fill), grey = within tolerance. */
+/*DIRTLATHE_BRAND*/
+/* The same colours as the dashboard: red = ground too high (cut), blue = too low (fill), grey = within tolerance.
+   The words stay near black (near white in the dark), not brown: this page is read at arm's length in the sun. */
 :root {
-  --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e2e2de; --text-primary: #191919; --text-secondary: #666666;
+  --text-primary: #191919;
   --neutral: #efefef; --high: #ec4647; --low: #257de0; --critical: #dc3c3d; --warning: #fbb315;
   --machine: #191919; --machine-ring: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --surface-0: #111111; --surface-1: #191919; --line: #2c2c2c; --text-primary: #efefef; --text-secondary: #9c9c9c;
-          --neutral: #383838; --high: #eb6263; --low: #338ced; --machine: #efefef; --machine-ring: #191919; }
+  :root { --text-primary: #efefef; --neutral: #383838; --high: #eb6263; --low: #338ced; --machine: #efefef; --machine-ring: #191919; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }

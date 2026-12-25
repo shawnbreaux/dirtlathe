@@ -17,25 +17,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dirtlathe site monitor</title>
 <style>
+/*DIRTLATHE_BRAND*/
 /* Colours. Red = ground too high (cut), blue = too low (fill), grey = within tolerance.
    The status colours (good, warning, serious, critical) are used for state only, always with a word beside them. */
 :root {
-  --surface-0: #f6f6f4; --surface-1: #ffffff; --line: #e2e2de; --text-primary: #191919; --text-secondary: #666666;
   --neutral: #efefef; --high: #ec4647; --low: #257de0; --zone: #191919;
   --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
   --machine: #191919; --machine-ring: #ffffff;
 }
 /* Dark mode has its own values, chosen for a dark surface. */
 @media (prefers-color-scheme: dark) {
-  :root { --surface-0: #111111; --surface-1: #191919; --line: #2c2c2c; --text-primary: #efefef; --text-secondary: #9c9c9c;
-          --neutral: #383838; --high: #eb6263; --low: #338ced; --zone: #efefef; --machine: #efefef; --machine-ring: #191919; }
+  :root { --neutral: #383838; --high: #eb6263; --low: #338ced; --zone: #efefef; --machine: #efefef; --machine-ring: #191919; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--surface-0);
        color: var(--text-primary); }
 header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--surface-1);
-         border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+         border-bottom: 3px solid var(--accent); flex-wrap: wrap; }
+header h1 { font: 700 20px/1.2 var(--heading); margin: 0; }
 .clock { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-weight: 600;
         font-size: 12px; border: 1px solid var(--line); }
@@ -43,8 +42,7 @@ header h1 { font-size: 16px; margin: 0; font-weight: 600; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; padding: 16px 20px; }
 @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
 .card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-.card h2 { font-size: 13px; margin: 0 0 10px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase;
-           letter-spacing: .04em; }
+.card h2 { font: 700 17px/1.25 var(--heading); margin: 0 0 10px; }
 #mapwrap { position: relative; }
 canvas { width: 100%; display: block; }
 #tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line);
@@ -304,7 +302,7 @@ function draw() {
     cx.beginPath(); cx.moveTo(X, Y - r); cx.lineTo(X + r, Y); cx.lineTo(X, Y + r); cx.lineTo(X - r, Y); cx.closePath();
     cx.fillStyle = f.stopped ? css("--critical") : css("--warning"); cx.fill();
     cx.lineWidth = 2; cx.strokeStyle = css("--machine-ring"); cx.stroke();
-    labelIn(f.kind + (f.sizeM != null ? ` ${fmt(f.sizeM / (site.unit_m || 1))} ${site.unit}` : ""), f.x, f.y, f.stopped ? css("--critical") : css("--text-primary"), 10, 4);
+    labelIn(f.kind + (f.sizeM != null ? ` ${fmt(f.sizeM / (site.unit_m || 1))} ${site.unit}` : ""), f.x, f.y, f.stopped ? css("--critical") : css("--zone"), 10, 4);
     findsDrawn.push([X, Y, f]);
   });
   Object.entries(view.orders).forEach(([m, o]) => {
@@ -331,7 +329,7 @@ function draw() {
     cx.lineJoin = "round"; cx.lineWidth = 5; cx.strokeStyle = css("--surface-1"); cx.stroke();
     cx.fillStyle = m.safety === "ok" ? css("--machine") : m.safety === "degraded" ? css("--warning") : css("--critical");
     cx.lineWidth = 1.5; cx.strokeStyle = css("--machine-ring"); cx.stroke(); cx.fill(); cx.restore();
-    labelIn(n, m.x, m.y, css("--text-primary"), 14, dy);
+    labelIn(n, m.x, m.y, css("--zone"), 14, dy);
   });
 }
 // Hover: the value of the cell under the pointer, and whether it needs cut or fill.

@@ -5,6 +5,11 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+**A warmer look for the pages.** Brown on cream with friendlier headings, on the console, the live map, the operator's
+guide, the pairing pages and the home-screen icon. What a button does, what an alarm says, and the colours for cut,
+fill, warning, stop and people are as they were. The heading font (Fraunces, SIL Open Font License) is written into
+the pages, which still ask the network for nothing.
+
 **Every session leaves something to learn from.** None of it has been tried on a machine.
 - **Every command keeps a record of itself**: what it was asked, the version and the program, what it printed and
   when, and how it ended (an error, a crash with its trace, a kill). One small file for each in

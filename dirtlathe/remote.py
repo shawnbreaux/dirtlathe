@@ -326,7 +326,8 @@ def qr(link: str) -> tuple[str | None, str | None]:
 PAIR_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dirtlathe: pair this device</title>
-<style>body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:40px 24px;text-align:center}
+<style>body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:40px 24px;text-align:center;
+background:#FCF8EE;color:#5A4E4A}
 b{display:block;font-size:22px;margin-bottom:8px}</style></head>
 <body><b id="t">Pairing this device…</b><span id="m"></span>
 <script>
@@ -350,15 +351,16 @@ fetch("/api/pair", {method: "POST", headers: {"Content-Type": "application/json"
 # Shown to a device that is not paired (or no longer is) when it opens the console.
 NOT_PAIRED_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>dirtlathe</title><style>body{font:17px/1.5 system-ui,sans-serif;padding:40px 24px;text-align:center}</style>
+<title>dirtlathe</title><style>body{font:17px/1.5 system-ui,sans-serif;padding:40px 24px;text-align:center;
+background:#FCF8EE;color:#5A4E4A}</style>
 </head><body><b>This device is not paired with the site.</b><br>On the site computer, open the console, press
 <i>Pair a phone</i>, and scan the code with this device's camera.</body></html>
 """
 
 # What lets a phone add the console to its home screen and open it full screen, like an app.
 MANIFEST = json.dumps({"name": "dirtlathe", "short_name": "dirtlathe", "start_url": "/", "display": "standalone",
-                       "background_color": "#f6f6f4", "theme_color": "#191919",
+                       "background_color": "#FCF8EE", "theme_color": "#5A4E4A",
                        "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]}).encode()
 ICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" '
-        b'fill="#191919"/><path d="M8 44 L24 30 L34 38 L46 24 L56 32 L56 52 L8 52 Z" fill="#c8a060"/>'
-        b'<circle cx="46" cy="16" r="5" fill="#dc3c3d"/></svg>')
+        b'fill="#5A4E4A"/><path d="M8 44 L24 30 L34 38 L46 24 L56 32 L56 52 L8 52 Z" fill="#ECC35A"/>'
+        b'<circle cx="46" cy="16" r="6" fill="#FCF8EE"/></svg>')
