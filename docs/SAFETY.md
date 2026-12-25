@@ -149,33 +149,51 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 ## How long a stop takes
 
 Measured on ArduPilot Rover 4.7.3 in its simulator (skid steer, 3 mph), from the fault until the rover stands still by
-the simulator's own position (`tests/test_sitl_faults.py`):
+the simulator's own position (`tests/test_sitl_faults.py`). The first three columns are one run. "Longest" is the
+longest time and the longest distance seen in that run and in 56 later ones. **Plan distances around the longest, not
+around the one run**, and a real machine may take longer still:
 
-| Fault | HOLD after | At rest after | Distance |
-|---|---|---|---|
-| A stop is ordered | 0.0 s | 1.0 s | 0.5 m |
-| `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m |
-| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m |
-| GPS lost | 0.5 s | 1.4 s | 1.1 m |
-| GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m |
-| Controller killed | 0.7 s | 1.6 s | 1.4 m |
-| Broker killed | 0.7 s | 1.5 s | 1.5 m |
-| Bridge killed (autopilot and watchdog script alone) | 0.8 s | 1.7 s | 1.6 m |
-| Levers stuck, stop ordered | | engine relay off after 1.6 s | |
-| People sensor freezes | 3.7 s | 4.7 s | 5.4 m |
+| Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
+|---|---|---|---|---|---|
+| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.05 s | 0.59 m |
+| `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
+| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.52 s | 1.09 m |
+| GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
+| GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
+| Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
+| Broker killed | 0.7 s | 1.5 s | 1.5 m | 1.94 s | 1.62 m |
+| Bridge killed (autopilot and watchdog script alone) | 0.8 s | 1.7 s | 1.6 m | 1.96 s | 1.70 m |
+| Levers stuck, stop ordered | | engine relay off after 1.6 s | | engine relay off after 1.66 s | |
+| People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
 
-"People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent after 4 s. A Frigate that
-freezes behind a `dirtlathe sense` that is alive is a different path and is not in the simulator: `dirtlathe sense`
-reports the site unknown 2.5 s after Frigate's last answer (2.6 s measured against a stand-in Frigate,
+"People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
+How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
+second, so HOLD came between 3.61 and 4.11 s after the freeze, and braking took another 0.75 to 1.12 s. The table's one
+run had HOLD at 3.7 s, so its freeze came late in the rhythm, which made it one of the short ones: 42 of the 56 runs
+took longer than its 4.7 s, and 45 went further than its 5.4 m. Tried on 25 December with the real controller and
+broker, without a vehicle: the stop went out 4.07 to 4.10 s after the last report whenever the freeze came, so 4.07 s
+after a freeze that followed a report at once and 3.08 s after one that came 0.99 s later. `dirtlathe sense` reports
+once a second, so its stops spread over a whole second, and the longest is the same. The latest HOLD and the longest
+braking did not fall in the same run; together they make just under 5.3 s and about 6 m at 3 mph.
+
+A slow link adds to that. A report up to 1 s later than the quickest still counts as heard when it arrives
+(`controller.SENSOR_LATE_S`), so if the last report before the freeze was held up, the stop comes up to 1 s later: one
+held up 0.9 s put it 4.96 to 4.99 s after that report was sent. That makes up to 6.3 s and about 7.3 m at 3 mph, worked
+out and not measured on the simulated rover.
+
+A Frigate that freezes behind a `dirtlathe sense` that is alive is a different path and is not in the simulator:
+`dirtlathe sense` reports the site unknown 2.5 s after Frigate's last answer (2.6 s measured against a stand-in Frigate,
 `tests/test_sensors.py`), and from there the path is the same as "a person comes near", about 0.4 s to HOLD.
 
 A machine that creeps after a stop was tried on the stand-in vehicle only (0.13 m/s with the autopilot in HOLD: relay
 off within 3 s on a quiet computer, within 5 s on CI runners, where position noise sometimes reads the crawl as
 standing and the 0.5 m creep limit trips instead, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
 
-The table is one run. Over the 26 CI runs looked at on 23 December the rover was at rest, at the median, 1.64 s after
-the bridge was killed (1.79 s at most), 1.67 s when a whole site's bridge was (1.89 s at most), 1.66 s after the
-controller and 1.62 s after the broker: 0.6 to 0.9 s until the autopilot holds, then about 0.9 s of braking.
+The longest times are from the 56 CI runs between 23 and 25 December that finished and time the stops by the simulator's
+own clock. They cover every version from then to the pull request before this was written, so the code differs a little
+between them. At the median the rover was at rest 1.60 s after the bridge was killed, 1.69 s when a whole site's bridge
+was, 1.68 s after the controller and 1.63 s after the broker: 0.6 to 0.9 s until the autopilot holds, then about 0.9 s
+of braking.
 
 Measured for 0.0.19, on the code that was released (one run, 23 December): at rest 1.75 s and 1.68 m after the
 bridge was killed, 1.64 s and 1.55 m after the controller went silent, 1.21 s and 1.13 m after GPS was lost, 1.31 s and
@@ -205,7 +223,8 @@ Not in the simulator's table, and tried on the stand-in vehicle only (`tests/tes
 (between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within
 1.5 s. In the simulator "GPS lost" now ends with the engine's relay off as well, about 2 s after the rover is at rest.
 
-So a lost link leaves about 0.3 s to spare at 3 mph, with the simulator's brakes. **A real machine may take longer**:
+So a lost link leaves about 0.3 s of the 2 s to spare at 3 mph in a usual run, and left 0.04 s in the longest, with the
+simulator's brakes. **A real machine may take longer**:
 its actuators have to bring the levers back. Measure it (the checklist says how; `dirtlathe stoptime` takes the times
 from the autopilot's reports), start at 1 mph, and lower `max_speed` if it does not make it.
 
@@ -220,7 +239,8 @@ dropped.
 1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.5, `FS_TIMEOUT` 0.3) are below the ranges
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
-2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (5 m at 3 mph);
+2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (at 3 mph the
+   machine stands up to 5.13 s and 5.93 m after the freeze, and later on a slow link);
    a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
    set up, and by the person with the RC kill. Nothing on the machine sees anybody.
