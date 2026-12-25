@@ -1,6 +1,6 @@
 https://github.com/user-attachments/assets/87d8ff14-6e2e-4e0c-9485-996fdec8793c
 
-<p align="center"><b><a href="https://github.com/shawnbreaux/dirtlathe/releases/download/v0.0.20/dirtlathe_technical_walkthrough_v2.mp4">Watch the technical walkthrough (8:55, a 234 MB download)</a></b><br><sub>Above, in about one minute: a drone survey, a re-plan, cutting, a whole fleet on one plan, and every machine stopping for a person on foot. Simulation and illustration: nothing here has run on a real machine yet. The earlier film is <a href="https://www.youtube.com/watch?v=iqg8xaqbWOk">on YouTube (6:51)</a>.</sub></p>
+<p align="center"><b><a href="https://github.com/shawnbreaux/dirtlathe/releases/download/v0.0.20/dirtlathe_technical_walkthrough_v2.mp4">Watch the technical walkthrough (8:55, a 230 MB download)</a></b><br><sub>Above, in about one minute: a drone survey, a re-plan, cutting, a whole fleet on one plan, and every machine stopping for a person on foot. Simulation and illustration: nothing here has run on a real machine yet. The earlier film is <a href="https://www.youtube.com/watch?v=iqg8xaqbWOk">on YouTube (6:51)</a>.</sub></p>
 
 <h1>
   <picture>
