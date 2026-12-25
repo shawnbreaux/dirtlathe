@@ -6,16 +6,22 @@ The font is Fraunces, bold and soft, cut down to the Latin letters (SIL Open Fon
 from __future__ import annotations
 
 import base64
+import functools
 import os
 
 HERE = os.path.dirname(__file__)
 MARK = "/*DIRTLATHE_BRAND*/"      # where a page wants the shared style: before its own, which then has the last word
 
 
-def styled(html: str) -> str:
-    """The page with the shared style written in at its marker."""
+@functools.cache
+def _css() -> str:
+    """The shared style with the font in it. Read once: a page asked for later needs nothing from the disk for it."""
     with open(os.path.join(HERE, "heading.woff2"), "rb") as f:
         font = base64.b64encode(f.read()).decode("ascii")
     with open(os.path.join(HERE, "brand.css"), encoding="utf-8") as f:
-        css = f.read().replace("__FONT__", font)
-    return html.replace(MARK, css, 1)
+        return f.read().replace("__FONT__", font)
+
+
+def styled(html: str) -> str:
+    """The page with the shared style written in at its marker."""
+    return html.replace(MARK, _css(), 1)

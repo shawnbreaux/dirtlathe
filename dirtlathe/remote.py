@@ -328,6 +328,7 @@ PAIR_PAGE = """<!DOCTYPE html>
 <title>dirtlathe: pair this device</title>
 <style>body{font:17px/1.5 system-ui,sans-serif;margin:0;padding:40px 24px;text-align:center;
 background:#FCF8EE;color:#5A4E4A}
+@media(prefers-color-scheme:dark){body{background:#15110F;color:#F4EFE6}}
 b{display:block;font-size:22px;margin-bottom:8px}</style></head>
 <body><b id="t">Pairing this device…</b><span id="m"></span>
 <script>
@@ -352,7 +353,8 @@ fetch("/api/pair", {method: "POST", headers: {"Content-Type": "application/json"
 NOT_PAIRED_PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>dirtlathe</title><style>body{font:17px/1.5 system-ui,sans-serif;padding:40px 24px;text-align:center;
-background:#FCF8EE;color:#5A4E4A}</style>
+background:#FCF8EE;color:#5A4E4A}
+@media(prefers-color-scheme:dark){body{background:#15110F;color:#F4EFE6}}</style>
 </head><body><b>This device is not paired with the site.</b><br>On the site computer, open the console, press
 <i>Pair a phone</i>, and scan the code with this device's camera.</body></html>
 """
