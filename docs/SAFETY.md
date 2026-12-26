@@ -170,7 +170,7 @@ around the one run**, and a real machine may take longer still:
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
 second, so HOLD came between 3.61 and 4.11 s after the freeze, and braking took another 0.75 to 1.12 s. The table's one
 run had HOLD at 3.7 s, so its freeze came late in the rhythm, which made it one of the short ones: 42 of the 56 runs
-took longer than its 4.7 s, and 45 went further than its 5.4 m. Tried on 25 December with the real controller and
+took longer than its 4.7 s, and 45 went farther than its 5.4 m. Tried on 25 December with the real controller and
 broker, without a vehicle: the stop went out 4.07 to 4.10 s after the last report whenever the freeze came, so 4.07 s
 after a freeze that followed a report at once and 3.08 s after one that came 0.99 s later. `dirtlathe sense` reports
 once a second, so its stops spread over a whole second, and the longest is the same. The latest HOLD and the longest
@@ -189,7 +189,7 @@ A machine that creeps after a stop was tried on the stand-in vehicle only (0.13 
 off within 3 s on a quiet computer, within 5 s on CI runners, where position noise sometimes reads the crawl as
 standing and the 0.5 m creep limit trips instead, `tests/test_faults.py`). The simulator's stuck levers drive at speed, not at a creep.
 
-The longest times are from the 56 CI runs between 23 and 25 December that finished and time the stops by the simulator's
+The longest times are from the 56 CI runs between 23 and 25 December that finished and timed the stops by the simulator's
 own clock. They cover every version from then to the pull request before this was written, so the code differs a little
 between them. At the median the rover was at rest 1.60 s after the bridge was killed, 1.69 s when a whole site's bridge
 was, 1.68 s after the controller and 1.63 s after the broker: 0.6 to 0.9 s until the autopilot holds, then about 0.9 s
@@ -218,6 +218,15 @@ froze. The relay was off 1.65 s after a stop with the levers stuck, and 0.88 s a
 under the 2 s the tests allow (the people sensor apart). None is more than 0.3 s over the table but the broker's, 0.35 s
 over it in one run and 0.18 s in the other. Two runs cannot tell a small change from the spread between runs.
 
+Measured again for 0.0.21, on the code that is released (two runs, 25 December, on commit 5e82153; only documents changed
+after it). The larger of the two: at rest 1.84 s and 1.69 m after the bridge was killed, 1.86 s and 1.52 m after the
+site's controller was, 1.69 s and 1.50 m after the broker was, 1.42 s and 1.14 m after GPS was lost, 1.22 s and 1.08 m
+after a jump of 11 m, 1.29 s and 1.01 m for a person near, 0.80 s and 0.39 m for `dirtlathe estop`, and 4.94 s and
+5.75 m for a people sensor that froze. The relay was off 1.65 s after a stop with the levers stuck, and 0.85 s after the
+bridge was killed. None is longer than the table's "Longest", and all are under the 2 s the tests allow (the people
+sensor apart). With the watchdog script stopped on the autopilot, the rover stood 3.52 s and 3.98 m later: the
+bridge holds it 3 s after it last heard the script.
+
 Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
 `tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
 (between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within
@@ -240,7 +249,7 @@ dropped.
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
 2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (at 3 mph the
-   machine stands up to 5.13 s and 5.93 m after the freeze, and later on a slow link);
+   machine takes up to 5.13 s and 5.93 m to come to rest after the freeze, and longer on a slow link);
    a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
    set up, and by the person with the RC kill. Nothing on the machine sees anybody.
