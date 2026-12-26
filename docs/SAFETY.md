@@ -150,8 +150,8 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 
 Measured on ArduPilot Rover 4.7.3 in its simulator (skid steer, 3 mph), from the fault until the rover stands still by
 the simulator's own position (`tests/test_sitl_faults.py`). The first three columns are one run. "Longest" is the
-longest time and the longest distance seen in that run and in 56 later ones. **Plan distances around the longest, not
-around the one run**, and a real machine may take longer still:
+longest time and the longest distance seen in that run, in 56 later ones and in the two for 0.0.22 below. **Plan
+distances around the longest, not around the one run**, and a real machine may take longer still:
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
@@ -161,7 +161,7 @@ around the one run**, and a real machine may take longer still:
 | GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
-| Broker killed | 0.7 s | 1.5 s | 1.5 m | 1.94 s | 1.62 m |
+| Broker killed | 0.7 s | 1.5 s | 1.5 m | 1.94 s | 1.64 m |
 | Bridge killed (autopilot and watchdog script alone) | 0.8 s | 1.7 s | 1.6 m | 1.96 s | 1.70 m |
 | Levers stuck, stop ordered | | engine relay off after 1.6 s | | engine relay off after 1.66 s | |
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
@@ -227,6 +227,15 @@ bridge was killed. None is longer than the table's "Longest", and all are under 
 sensor apart). With the watchdog script stopped on the autopilot, the rover stood 3.52 s and 3.98 m later: the
 bridge holds it 3 s after it last heard the script.
 
+Measured again for 0.0.22, on the code that is released (two runs, 26 December, on commit dd9ea4f; only documents and the
+version changed after it). The larger of the two: at rest 1.68 s and 1.61 m after the bridge was killed, 1.70 s and
+1.51 m after the site's controller was, 1.93 s and 1.64 m after the broker was, 1.31 s and 1.19 m after GPS was lost,
+1.27 s and 1.09 m after a jump of 11 m, 1.29 s and 0.76 m for a person near, 0.95 s and 0.38 m for `dirtlathe estop`, and
+4.99 s and 5.91 m for a people sensor that froze. The relay was off 1.55 s after a stop with the levers stuck, and
+0.80 s after the bridge was killed. All are under the 2 s the tests allow (the people sensor apart). The 1.64 m after the
+broker was killed is 2 cm more than the longest before, and is in the table now; none of the others is longer than its
+"Longest". With the watchdog script stopped on the autopilot, the rover stood 3.55 s and 4.03 m later.
+
 Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
 `tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
 (between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within
@@ -236,6 +245,24 @@ So a lost link leaves about 0.3 s of the 2 s to spare at 3 mph in a usual run, a
 simulator's brakes. **A real machine may take longer**:
 its actuators have to bring the levers back. Measure it (the checklist says how; `dirtlathe stoptime` takes the times
 from the autopilot's reports), start at 1 mph, and lower `max_speed` if it does not make it.
+
+**How good `dirtlathe stoptime` is.** None of the times above come from it: they are the simulator's own. Up to 0.0.21 it
+could give a stop's time too short. It went by the autopilot's position alone, which is a forecast: in the simulator it
+ran 4 to 8 cm ahead of the rover at 3 mph, and was at the end while the rover still rolled. Against the simulator's own
+time (bridge killed, 3 mph):
+
+| | Stops | Shortest against the simulator | Usual | Longest | Over 0.1 s short |
+|---|---|---|---|---|---|
+| 0.0.21's way, CI runs since 23 December | 142 | **0.18 s short** | 0.01 s short | 0.16 s long | 28, one in five |
+| 0.0.21's way, recorded for this on 26 December | 72 | **0.20 s short** | 0.02 s short | 0.18 s long | 12, one in six |
+| Now, on 30 further stops, 26 December | 30 | 0.02 s long | 0.12 s long | 0.22 s long | none |
+
+It now takes the later of two moments: when the autopilot's position says the machine stands and when the receiver's
+own reports do, which forecast nothing and can only be late. **Add 0.2 s to a time taken with 0.0.21 or older.** The
+simulator's own time is known to about 0.06 s here, and the 72 recorded stops worked out again the new way came out
+between 0.03 s short and 0.41 s long (0.22 s where the autopilot's time on each fix had been recorded). So a stop that
+takes 1.8 s or more may be called over the 2 s limit when it was not. The distance it gives was between 6 cm short and
+17 cm long. A real receiver is late by a time of its own: the tape and the stopwatch of the checklist stay.
 
 What the simulator showed that the stand-in had not, all fixed: the speed limit was forgotten after every stop and
 resume, and the machine then drove at ArduPilot's default; a lost link took 2.5 s to come to rest, so the limits are

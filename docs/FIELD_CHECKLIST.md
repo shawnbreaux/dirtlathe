@@ -155,7 +155,9 @@ does not belong on the machine's computer. So give the e-stop at the site comput
 it is given; `--do` is for a `stoptime` that runs where the supervisor's password is.
 
 Measure the first two stops with a tape and a stopwatch as well, and go on with the computer's numbers only if they
-agree. A row that says "by hand" was not measured (its position was lost).
+agree. A row that says "by hand" was not measured (its position was lost). The computer's time is meant to be up to
+about 0.2 s long, never short. **0.0.21 and older could be 0.2 s short: add 0.2 s to their times**, so there a stop
+passes at 1.8 s, not at 2.
 
 - [ ] After **every** one of these, put right what was wrong and wait a minute: the machine does **not** move
 - [ ] It moves again only after `dirtlathe resume site.dirt`, and after a stop that ended the order only with a new

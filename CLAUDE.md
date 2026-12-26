@@ -2,7 +2,7 @@
 
 **What it is:** An open language (CC BY 4.0) + reference implementation (Apache 2.0) for programmable, closed-loop earthmoving. A `.dirt` program states the finished ground, machines, sensors, and safety rules; a runtime turns it into passes and checks real ground from overhead until the site is in tolerance. Think G-code for a CNC machine — but soil moves.
 
-**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.21 · **Branch:** `main`; work goes on a branch off it and in through a pull request
+**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.22 · **Branch:** `main`; work goes on a branch off it and in through a pull request
 
 ## Tech stack
 
@@ -49,7 +49,7 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   guard.py / probe.py       # Safety guard, lidar probe
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,142 tests (conftest, 42 test_*.py)
+tests/                      # 1,146 tests (conftest, 42 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -64,7 +64,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,142 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,146 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns
@@ -107,3 +107,4 @@ dirtlathe ui                              # one-page console on :8090
 - No TODO/FIXME comments found in the codebase.
 - Versions v0.0.15-v0.0.20 focused on safety margins, heartbeat enforcement, and engine kill watchdogs. Pre-alpha: language/wire subject to change.
 - v0.0.21 added session records and `dirtlathe learn`, the pages' new look, and the longest measured stops in docs/SAFETY.md.
+- v0.0.22 made `dirtlathe stoptime` stop reading short; times taken with older versions need 0.2 s added.

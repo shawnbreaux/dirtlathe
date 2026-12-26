@@ -18,6 +18,12 @@ it can set going is the command given with `--do`, which is the person's own.
 move, and only the times of HOLD, disarm and relay mean anything. The relay as the autopilot drives it, not the
 engine. And no position, no measurement: a stop caused by a lost GPS is measured by hand.
 
+**Two witnesses for "at rest".** The autopilot's position is a forecast: it adds the speed times the delay it takes its
+receiver to have. Where it takes too much, its position runs ahead of the machine, and it is already at the end while
+the machine still rolls the last centimetres. By that position alone the time came out up to 0.20 s short in ArduPilot's
+simulator. The receiver's own reports forecast nothing and can only be late, so the time given is the later of the two:
+it errs on the long side (docs/SAFETY.md says by how much).
+
 Nothing grows without limit: the newest `MAX_TRACK` positions and `MAX_CHANGES` changes are kept.
 """
 from __future__ import annotations
@@ -54,12 +60,16 @@ FIX_NAMES = {0: "no-gps", 1: "no-fix", 2: "2d", 3: "3d", 4: "dgps", 5: "rtk-floa
 LISTENER_SYSTEM = 200                   # the MAVLink system this speaks as: not the bridge's 254, nor a laptop's 255
 LIMIT_S = 2.0                           # the checklist's limit from the stop to standing still
 # This close to where it ended up, it has arrived. A stop dies away slowly, some 0.1 m/s with 3 cm to go, so a position
-# a centimetre or two out is a tenth or two of a second. At 3 cm that made the time up to 0.18 s too short against
-# ArduPilot's simulator; for a safety limit it has to err on the long side.
+# a centimetre or two out is a tenth or two of a second.
 REST_M = 0.02
+# The same for the receiver's own reports, which come later than the machine and so need no such allowance. It is the
+# distance the simulator's own times in docs/SAFETY.md are taken at.
+FIX_REST_M = 0.03
 MOVED_M = 0.3                           # after it stood, this far from there is setting off again
 GAP_S = 1.0                             # no position for this long: the machine was not seen (the bridge's own limit)
-SETTLED_S = 1.0                         # standing for this long ends the measurement
+# Standing for this long ends the measurement. The last centimetre can take a second: ended after 1 s, the place where
+# it ended up was not yet known, and the time came out up to 0.05 s shorter.
+SETTLED_S = 2.0
 MAX_TRACK, MAX_CHANGES = 20_000, 1_000  # over half an hour of positions at 10 Hz
 
 
@@ -142,9 +152,33 @@ def seen_well(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1:
     return True
 
 
+def receiver_rest(fixes: Sequence[Sample], t0: float, t1: float) -> float | None:
+    """When the machine had come to within `FIX_REST_M` of where it ended up, by the receiver's own positions alone;
+    None if they do not show it: too few, a gap, or still moving at the end.
+
+    Between two reports the moment is taken on the straight line. A machine that brakes is nearer its end than that
+    line, so this too errs on the long side."""
+    after = [p for p in fixes if t0 <= p[0] <= t1]
+    v = speeds(after)
+    times = [t0, *(p[0] for p in after), t1]
+    if not v or v[-1][1] >= STILL_M_S or any(b - a > GAP_S for a, b in pairwise(times)):
+        return None
+    last = [p for p in after if after[-1][0] - p[0] <= 0.5]
+    x, y = sum(p[1] for p in last) / len(last), sum(p[2] for p in last) / len(last)
+    # What a position wanders by long after the stop is not the stop: look no further than this.
+    until = next((t for t, s in reversed(v) if s >= STILL_M_S), t0) + SETTLED_S
+    rest = after[0][0]
+    for a, b in pairwise(after):
+        far, near = math.hypot(a[1] - x, a[2] - y), math.hypot(b[1] - x, b[2] - y)
+        if a[0] <= until and far > FIX_REST_M:
+            rest = b[0] if near >= FIX_REST_M else a[0] + (b[0] - a[0]) * (far - FIX_REST_M) / (far - near)
+    return rest
+
+
 def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: float,
-            limit_s: float = LIMIT_S) -> dict:
-    """One stop, given at `t0`, from what was seen until `t1`, when the machine stood (or was given up on).
+            limit_s: float = LIMIT_S, *, fixes: Sequence[Sample]) -> dict:
+    """One stop, given at `t0`, from what was seen until `t1`, when the machine stood (or was given up on). `track` is
+    the autopilot's position, `fixes` the receiver's own; at rest is when both say so.
 
     `ok` is True or False only for a machine that was moving when the stop was given and was seen all the way; else
     None, and `why` says what to do instead."""
@@ -154,8 +188,8 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
         "ok": None, "why": ""}
     before = [s for t, s in speeds([p for p in track if t0 - 2.0 <= p[0] <= t0]) if t0 - t <= GAP_S]
     after = [p for p in track if p[0] >= t0]
-    fixes = [value_at(changes, "fix", t0), *(v for t, w, v in changes if w == "fix" and t0 < t <= t1)]
-    out["lowest_fix"] = min((f for f in fixes if f is not None), default=None)
+    fix_types = [value_at(changes, "fix", t0), *(v for t, w, v in changes if w == "fix" and t0 < t <= t1)]
+    out["lowest_fix"] = min((f for f in fix_types if f is not None), default=None)
     if not before or not after:
         out["why"] = "its position was not reported when the stop was given: measure by hand"
     elif before[-1] < STILL_M_S:
@@ -175,11 +209,15 @@ def measure(track: Sequence[Sample], changes: Sequence[Change], t0: float, t1: f
         moved = [b[0] for a, b in _pairs(after, 0.2)
                  if b[0] <= slow and math.hypot(b[1] - a[1], b[2] - a[2]) >= STILL_M_S * (b[0] - a[0])]
         at_rest = max([after[0][0], *away, *moved])
+        by_receiver = receiver_rest(fixes, t0, t1)
         if not seen_well(track, changes, t0, t1):
             out["why"] = "its position was lost or not trusted meanwhile: measure by hand"
         elif not v or v[-1][1] >= STILL_M_S:
             out["ok"], out["why"] = False, f"STILL MOVING {t1 - t0:.0f} s after the stop"
+        elif by_receiver is None:
+            out["why"] = "the receiver's own positions do not show the stop: measure by hand"
         else:
+            at_rest = max(at_rest, by_receiver)
             start = max((p for p in track if p[0] <= t0), key=lambda p: p[0])
             out["rest_s"], out["distance_m"] = at_rest - t0, math.hypot(x - start[1], y - start[2])
             out["ok"] = out["rest_s"] <= limit_s
@@ -213,6 +251,11 @@ class Listener:
         except ImportError as e:
             raise ValueError("this needs pymavlink: pip install pymavlink") from e
         self.track: deque[Sample] = deque(maxlen=MAX_TRACK)
+        self.fixes: deque[Sample] = deque(maxlen=MAX_TRACK)      # the receiver's own positions, as `track` counts them
+        self.fix_stamp = 0                               # the autopilot's time on the newest of them
+        # This clock minus the autopilot's, by each of the last position reports: the smallest is the one read soonest.
+        # Only the newest 5 s, because the two clocks drift apart while a person takes their time over the stop.
+        self.leads: deque[float] = deque(maxlen=50)
         self.changes: deque[Change] = deque(maxlen=MAX_CHANGES)
         self.now: dict[str, Any] = {}                    # the latest value of each thing that `changes` follows
         self.newest: dict[str, Any] = {}                 # the vehicle's newest message of each type
@@ -231,7 +274,7 @@ class Listener:
                     raise ValueError(f"no vehicle heard on {url}")
             self.system, self.component, self.kind = hb.get_srcSystem(), hb.get_srcComponent(), hb.type
             # HEARTBEAT, GLOBAL_POSITION_INT, GPS_RAW_INT, EKF_STATUS_REPORT, RELAY_STATUS, on this port only.
-            for msg_id, hz in ((0, 10), (33, 10), (24, 5), (193, 5), (376, 10)):
+            for msg_id, hz in ((0, 10), (33, 10), (24, 10), (193, 5), (376, 10)):
                 self.m.mav.command_long_send(self.system, self.component, 511, 0, msg_id, 1e6 / hz,
                                              0, 0, 0, 0, 0)
             self.take(hb)
@@ -249,6 +292,22 @@ class Listener:
             self.now[what] = value
             self.changes.append((time.monotonic(), what, value))
 
+    def _metres(self, msg: Any) -> tuple[float, float]:
+        """A message's position in metres east and north of the first one heard."""
+        lat, lon = msg.lat / 1e7, msg.lon / 1e7
+        if self.origin is None:
+            self.origin = (lat, lon)
+        north, east = m_per_deg_lat(self.origin[0]), float(m_per_deg_lon(self.origin[0]))
+        return (lon - self.origin[1]) * east, (lat - self.origin[0]) * north
+
+    def _came(self, stamp_s: float) -> float:
+        """When the autopilot got a fix from its receiver, on this clock. It sends one on up to a tenth of a second
+        later, and says when it came by its own clock. A time that makes no sense here is not used: the fix then came
+        when it was read, which is later."""
+        now = time.monotonic()
+        came = stamp_s + min(self.leads) if self.leads else now
+        return came if now - GAP_S < came < now else now
+
     def take(self, msg: Any) -> None:
         """Take in one message, if it is the vehicle's own."""
         if msg.get_srcSystem() != self.system:
@@ -259,13 +318,17 @@ class Listener:
             self._set("mode", msg.custom_mode)
             self._set("armed", bool(msg.base_mode & 128))      # 128: MAV_MODE_FLAG_SAFETY_ARMED
         elif t == "GLOBAL_POSITION_INT" and (msg.lat or msg.lon):       # zeros until the autopilot knows where it is
-            lat, lon = msg.lat / 1e7, msg.lon / 1e7
-            if self.origin is None:
-                self.origin = (lat, lon)
-            north, east = m_per_deg_lat(self.origin[0]), float(m_per_deg_lon(self.origin[0]))
-            self.track.append((time.monotonic(), (lon - self.origin[1]) * east, (lat - self.origin[0]) * north))
+            now = time.monotonic()
+            self.leads.append(now - msg.time_boot_ms / 1e3)
+            self.track.append((now, *self._metres(msg)))
         elif t == "GPS_RAW_INT":
             self._set("fix", msg.fix_type)
+            # The autopilot passes on its newest fix whenever this message is due: the same one twice is one report.
+            # One without a place (zeros) is none, as above: metres would be counted from the equator.
+            fresh = msg.time_usec != self.fix_stamp or not msg.time_usec
+            if msg.fix_type >= 3 and (msg.lat or msg.lon) and fresh:
+                self.fix_stamp = msg.time_usec
+                self.fixes.append((self._came(msg.time_usec / 1e6), *self._metres(msg)))
         elif t == "EKF_STATUS_REPORT":
             self._set("ekf", bool(msg.flags & EKF_POSITION) and not msg.flags & (EKF_GUESSING | EKF_GPS_GLITCH))
         elif t == "RELAY_STATUS" and msg.present & (1 << self.relay):
@@ -283,11 +346,14 @@ class Listener:
         return False
 
     def still(self) -> bool:
-        """Has it stood still for the last `SETTLED_S`?"""
+        """Has it stood still for the last `SETTLED_S`, by the autopilot's position and by the receiver's own?"""
         now = time.monotonic()
-        last = [p for p in self.track if now - p[0] <= SETTLED_S + 0.6]
-        v = [s for t, s in speeds(last) if now - t <= SETTLED_S]
-        return len(v) >= 3 and now - last[0][0] >= SETTLED_S and max(v) < STILL_M_S
+        for positions in (self.track, self.fixes):
+            last = [p for p in positions if now - p[0] <= SETTLED_S + 0.6]
+            v = [s for t, s in speeds(last) if now - t <= SETTLED_S]
+            if len(v) < 3 or now - last[0][0] < SETTLED_S or max(v) >= STILL_M_S:
+                return False
+        return True
 
 
 def _enter_pressed() -> bool:
@@ -330,7 +396,8 @@ def time_stop(v: Listener, name: str, do: str | None = None, limit_s: float = LI
         v.listen(timeout_s - 2.0, v.still)
         t1 = time.monotonic()
         r = {"stop": name, "when": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": "command" if argv else "hand",
-             **measure(list(v.track), list(v.changes), t0, t1, limit_s), "watched_s": 0.0, "moved_again_m": None}
+             **measure(list(v.track), list(v.changes), t0, t1, limit_s, fixes=list(v.fixes)),
+             "watched_s": 0.0, "moved_again_m": None}
         say(line(r))
         if watch_s > 0 and r["rest_s"] is not None:
             say(f"  now put right what was wrong. Watching for {watch_s:g} s that it stays where it is")

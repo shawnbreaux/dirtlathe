@@ -8,12 +8,13 @@ import random
 import sys
 import threading
 import time
+from collections import deque
 
 import pytest
 
 from dirtlathe.cli import main
 from dirtlathe.runtime import stoptime
-from dirtlathe.runtime.stoptime import measure, show, speeds, standing
+from dirtlathe.runtime.stoptime import Listener, measure, receiver_rest, show, speeds, standing
 
 GOOD = [(-9.0, "fix", 6), (-9.0, "ekf", True), (-9.0, "mode", 10), (-9.0, "armed", True), (-9.0, "relay", True)]
 
@@ -29,21 +30,31 @@ def drive(speed=1.0, react=0.5, brake=1.0, until=5.0, creep=0.0, noise=0.0):
     return track
 
 
+def late(track, lag=0.1, every=2):
+    """The same way as the receiver reports it: half as often, and `lag` seconds after the machine was there."""
+    return [(t + lag, x, y) for t, x, y in track[::every]]
+
+
+def timed(track, changes, t0, t1, fixes=None):
+    """`measure`, with the receiver's own positions made from the track unless given."""
+    return measure(track, changes, t0, t1, fixes=late(track) if fixes is None else fixes)
+
+
 def test_a_stop_is_timed_and_measured():
     """Half a second to react and a second to slow from 1 m/s: at rest 1.5 s after, a little over a metre on. The time
     given may be a few tenths too long, never too short."""
     changes = [*GOOD, (0.4, "mode", 4), (0.6, "armed", False), (0.7, "relay", False)]
-    r = measure(drive(), changes, 0.0, 5.0)
+    r = timed(drive(), changes, 0.0, 5.0)
     assert (r["hold_s"], r["disarm_s"], r["relay_off_s"]) == (0.4, 0.6, 0.7)
     assert r["speed_m_s"] == pytest.approx(1.0, abs=0.01) and r["lowest_fix"] == 6
     assert 1.5 <= r["rest_s"] <= 1.9 and r["distance_m"] == pytest.approx(1.05, abs=0.1) and r["ok"] is True
-    assert measure(drive(brake=2.5), changes, 0.0, 5.0)["ok"] is False                      # stopped, but too late
+    assert timed(drive(brake=2.5), changes, 0.0, 5.0)["ok"] is False                      # stopped, but too late
 
 
 def test_a_stop_that_dies_away_is_not_called_over_too_soon():
     """The last centimetres of a stop go slowly, and a position is a centimetre out for a while at a time. Held against
     when it really was within 3 cm of its end, over many such stops, the time given may be a tenth of a second short
-    once in fifty times at most. It was up to 0.18 s short in ArduPilot's simulator."""
+    once in fifty times at most."""
     rng, off = random.Random(4), []
     for _ in range(300):
         v0, react, tau, wander = rng.uniform(1.0, 1.8), rng.uniform(0.4, 0.9), rng.uniform(0.25, 0.45), 0.0
@@ -53,15 +64,85 @@ def test_a_stop_that_dies_away_is_not_called_over_too_soon():
             wander = 0.9 * wander + rng.gauss(0.0, 0.0044)                     # 1 cm, slowly changing
             gone = v0 * min(t, react) + v0 * tau * (1 - math.exp(-max(t - react, 0.0) / tau))
             track.append((t, gone + wander, 0.0))
-        r = measure(track, GOOD, 0.0, track[-1][0])
+        r = timed(track, GOOD, 0.0, track[-1][0])
         off.append(r["rest_s"] - (react + tau * math.log(v0 * tau / 0.03)))
     off.sort()
     assert sum(d < -0.1 for d in off) <= 6 and off[150] < 0.3, (off[:10], off[150])
 
 
+def rolling_out(lead_s, lag=0.1, phase=0.0, v0=1.3, react=0.8, tau=0.25):
+    """A stop from `v0` that dies away: the autopilot's position, `lead_s` ahead of the machine, the receiver's, late by
+    `lag`, and when the machine really was within 3 cm of its end."""
+    def way(t):
+        """How far it has gone."""
+        return v0 * min(t, react) + (v0 * tau * (1 - math.exp(-(t - react) / tau)) if t > react else 0.0)
+    ts = [phase + k / 10 for k in range(-30, 45)]
+    return ([(t, way(t + lead_s), 0.0) for t in ts], [(t + lag, way(t), 0.0) for t in ts[::2]],
+            react + tau * math.log(v0 * tau / 0.03))
+
+
+def test_an_autopilot_that_runs_ahead_does_not_shorten_the_time(monkeypatch):
+    """The autopilot's position is 0.2 s ahead of the machine: it is at the end while the machine still rolls. By it
+    alone the time is too short; the receiver's own reports make that good."""
+    stops = [rolling_out(0.2, phase=k / 50) for k in range(5)]
+    for track, fixes, true in stops:
+        r = timed(track, GOOD, 0.0, track[-1][0], fixes)
+        assert true <= r["rest_s"] <= true + 0.3 and r["ok"] is True, (r, true)
+    monkeypatch.setattr(stoptime, "receiver_rest", lambda *_: 0.0)
+    assert min(timed(track, GOOD, 0.0, track[-1][0])["rest_s"] - true for track, _, true in stops) < -0.05
+
+
+def test_without_the_receivers_own_positions_there_is_no_time():
+    """None, a gap in them, or a receiver that still moves at the end: no time is given rather than one that may be
+    short."""
+    track, fixes, _ = rolling_out(0.0)
+    end = track[-1][0]
+    moving = [(t, 0.3 * t, 0.0) for t, _, _ in fixes]
+    for bad in ([], [p for p in fixes if not 0.5 < p[0] < 2.0], [p for p in fixes if p[0] < 2.0], moving):
+        assert receiver_rest(bad, 0.0, end) is None
+        r = timed(track, GOOD, 0.0, end, bad)
+        assert r["ok"] is None and r["rest_s"] is None and "by hand" in r["why"]
+
+
+def test_a_position_that_wanders_long_after_the_stop_does_not_lengthen_it():
+    """A receiver that drifts by 4 cm for a moment a few seconds later is not a machine that stopped later."""
+    _, fixes, true = rolling_out(0.0)
+    fixes = [(t, x + (0.04 if 3.95 < t < 4.15 else 0.0), y) for t, x, y in fixes]
+    assert true <= receiver_rest(fixes, 0.0, 4.5) <= true + 0.3
+
+
+def test_a_fix_counts_from_when_the_autopilot_got_it(monkeypatch):
+    """The autopilot says by its own clock when a fix came. It is put on this computer's clock by the newest position
+    reports; one sent twice counts once; and a time that makes no sense is not used."""
+    from types import SimpleNamespace as Msg
+    now = [1000.0]
+    monkeypatch.setattr(stoptime.time, "monotonic", lambda: now[0])
+    v = Listener.__new__(Listener)
+    v.system, v.origin, v.fix_stamp, v.now, v.newest = 1, None, 0, {}, {}
+    v.track, v.fixes, v.changes, v.leads = deque(), deque(), deque(), deque(maxlen=50)
+
+    def hear(kind, at, lat=344459000, lon=-857197000, **more):
+        """One message, read at `at`."""
+        now[0] = at
+        v.take(Msg(get_srcSystem=lambda: 1, get_type=lambda: kind, lat=lat, lon=lon, **more))
+    hear("GPS_RAW_INT", 999.9, lat=0, lon=0, fix_type=3, time_usec=49_800_000)      # a fix without a place: not one
+    assert v.origin is None and not v.fixes
+    hear("GPS_RAW_INT", 1000.0, fix_type=6, time_usec=49_900_000)          # no position report yet: when it was read
+    hear("GLOBAL_POSITION_INT", 1000.01, time_boot_ms=50_000)              # its clock is 950.01 s behind this one
+    hear("GLOBAL_POSITION_INT", 1000.25, time_boot_ms=50_100)              # read late: does not count
+    hear("GPS_RAW_INT", 1000.30, fix_type=6, time_usec=50_200_000)
+    hear("GPS_RAW_INT", 1000.40, fix_type=6, time_usec=50_200_000)         # the same one again
+    hear("GPS_RAW_INT", 1000.50, fix_type=1, time_usec=50_400_000)         # no fix
+    hear("GPS_RAW_INT", 1000.60, fix_type=6, time_usec=1_798_000_000_000_000)     # the time of day
+    hear("GPS_RAW_INT", 1000.70, fix_type=6, time_usec=3_000)
+    hear("GPS_RAW_INT", 1000.80, fix_type=6, time_usec=0)                  # says no time: each one counts
+    hear("GPS_RAW_INT", 1000.90, fix_type=6, time_usec=0)
+    assert [t for t, _, _ in v.fixes] == pytest.approx([1000.0, 1000.21, 1000.6, 1000.7, 1000.8, 1000.9])
+
+
 def test_a_machine_that_creeps_on_has_not_stopped():
     """0.13 m/s for ever is not standing still, however slow it looks."""
-    r = measure(drive(creep=0.13, until=15.0), GOOD, 0.0, 15.0)
+    r = timed(drive(creep=0.13, until=15.0), GOOD, 0.0, 15.0)
     assert r["ok"] is False and "STILL MOVING" in r["why"] and r["rest_s"] is None
 
 
@@ -69,23 +150,23 @@ def test_a_machine_that_creeps_on_has_not_stopped():
 def test_no_position_no_measurement(change):
     """With the fix or the autopilot's trust in it gone during the stop, no time and no distance are given: a guess
     would read like a measurement."""
-    r = measure(drive(), [*GOOD, change], 0.0, 5.0)
+    r = timed(drive(), [*GOOD, change], 0.0, 5.0)
     assert r["ok"] is None and r["rest_s"] is None and r["distance_m"] is None and "by hand" in r["why"]
 
 
 def test_a_link_that_falls_silent_is_no_measurement():
     """The last position heard is not where the machine stopped: neither while it moved, nor after it slowed down."""
     for heard in (0.6, 2.0):
-        r = measure([p for p in drive() if p[0] <= heard], GOOD, 0.0, 15.0)
+        r = timed([p for p in drive() if p[0] <= heard], GOOD, 0.0, 15.0)
         assert r["ok"] is None and r["rest_s"] is None, heard
-    assert measure(drive(), [c for c in GOOD if c[1] != "fix"], 0.0, 5.0)["ok"] is None    # a fix never reported
-    assert measure([], GOOD, 0.0, 5.0)["ok"] is None
+    assert timed(drive(), [c for c in GOOD if c[1] != "fix"], 0.0, 5.0)["ok"] is None    # a fix never reported
+    assert timed([], GOOD, 0.0, 5.0)["ok"] is None
 
 
 def test_a_machine_that_stood_already_proves_nothing():
     """On stands the machine does not move: the times count, the stop is not called good."""
     still = [(t / 10, 0.0, 0.0) for t in range(-30, 50)]
-    r = measure(still, [*GOOD, (0.3, "mode", 4)], 0.0, 4.9)
+    r = timed(still, [*GOOD, (0.3, "mode", 4)], 0.0, 4.9)
     assert r["ok"] is None and r["hold_s"] == 0.3 and "standing" in r["why"]
 
 
@@ -109,7 +190,7 @@ def test_a_gap_in_the_positions_gives_no_speed_across_it():
 
 def test_the_table(tmp_path, capsys):
     """A record is printed as the checklist's table, with five times the longest distance; one bad stop fails it."""
-    good = {"stop": "RC kill", **measure(drive(), GOOD, 0.0, 5.0)}
+    good = {"stop": "RC kill", **timed(drive(), GOOD, 0.0, 5.0)}
     f = tmp_path / "stops.jsonl"
     f.write_text(json.dumps(good) + "\n")
     with pytest.raises(SystemExit) as e:
