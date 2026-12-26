@@ -5,6 +5,11 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+**`dirtlathe conform` could leave the e-stop untested.** After its heartbeat check it sent the resume just before its own
+heartbeat was back. A machine that took the resume in first rightly stayed stopped, so the e-stop check ended as "not
+tested: the machine did not start the pass" and the command exited with status 1. It now lets the heartbeat be heard for
+a second before it resumes the machine. Nothing on the machine's side has changed.
+
 ## [0.0.21] - 2026-12-25
 
 **Records to learn from, longer stop distances to plan around, and a new look.** Nothing here has run on a machine.

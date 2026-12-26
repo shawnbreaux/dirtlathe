@@ -15,6 +15,7 @@ from dirtlathe.conform import conform, malformed
 from dirtlathe.geo import Frame
 from dirtlathe.parser import parse
 from dirtlathe.runtime.bus import Bus
+from dirtlathe.runtime.machine import MachineSim
 
 WINDOW = (20.0, -5.0, 60.0, 5.0)
 
@@ -55,6 +56,71 @@ class Careless(threading.Thread):
         self.bus.clear(wire.topic("yard", "dz1", "connection"))
         time.sleep(0.2)
         self.bus.stop()
+
+
+class Prompt(threading.Thread):
+    """A conforming real machine at its strictest: it judges its stops after every single message, as a bridge does
+    when messages reach it one at a time. A resume that comes before the controller's heartbeat is back therefore
+    never counts. Its orders, stops and heartbeat watchdog are those of the bridges (`MachineSim`)."""
+
+    def __init__(self, model, broker):
+        """Connect as machine dz1 of site yard; it has not been resumed yet."""
+        super().__init__(daemon=True)
+        self.ms = MachineSim(model, "dz1", broker, (20.0, 0.0), human_restart=True)
+        self.bus, self.running = self.ms.connect(), True
+
+    def run(self):
+        """Take in one message, judge, work the order for three seconds of driving, report four times a second."""
+        ms, inbox, reported, last = self.ms, [], 0.0, time.monotonic()
+        while self.running:
+            inbox += self.bus.drain(0.0 if inbox else 0.02)
+            if inbox:
+                topic, msg = inbox.pop(0)
+                kind = topic.rsplit("/", 1)[-1]
+                if kind == "order" and ms.is_new(msg):
+                    ms.take(msg)
+                elif kind in ("instantAction", "safety", "estop"):
+                    ms.control(kind, msg)
+            ms.watch(None)
+            if ms.stop_reason() == "heartbeatLost":
+                ms.order = None                       # as the bridges: what the controller wants is not known any more
+            now = time.monotonic()
+            safety, errors = ms.safety_state()
+            driving = ms.order is not None and safety == "ok"
+            if driving:
+                ms.progress = min(1.0, ms.progress + (now - last) / 3.0)
+            last, done = now, ms.order is not None and ms.progress >= 1.0
+            if done or now - reported >= 0.25:
+                reported = now
+                ms.seq += 1
+                self.bus.pub(ms.topic("state"),
+                             wire.state("yard", "dz1", ms.seq, ms.order["orderId"] if ms.order else None,
+                                        20 + 40 * ms.progress, 0.0, 0.0, driving and not done, ms.progress, safety,
+                                        errors, ts=time.time()), qos=1)
+            if done:
+                ms.order = None
+
+    def close(self):
+        """Stop, withdraw the retained announcement and disconnect."""
+        self.running = False
+        self.join(5)
+        self.bus.clear(wire.topic("yard", "dz1", "connection"))
+        time.sleep(0.2)
+        self.bus.stop()
+
+
+def test_the_resume_after_the_silence_waits_for_the_heartbeat(mqtt_broker):
+    """After its silence `conform` is heard again before it resumes the machine. It used to send the resume first; a
+    machine that took it in before the next heartbeat rightly stayed stopped, and the e-stop was not tested."""
+    model, _ = check(parse(SRC))
+    m = Prompt(model, mqtt_broker)
+    m.start()
+    lines: list[str] = []
+    try:
+        r = conform(model, "dz1", mqtt_broker, WINDOW, timeout=10.0, log=lines.append)
+    finally:
+        m.close()
+    assert r["failed"] == 0 and r["not_tested"] == 0 and r["passed"] == 8, lines
 
 
 def test_a_bridged_vehicle_conforms(mqtt_broker):

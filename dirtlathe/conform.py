@@ -37,6 +37,7 @@ from .runtime.bus import Bus
 STATE_GAP_S = 1.5            # the longest a machine may go without sending its state
 STOP_S = 2.0                 # how soon after a stop or an e-stop it must report itself stopped
 HEARTBEAT_S = 2.5            # how soon after the controller falls silent (machines allow 2 s, plus reporting)
+BEAT_AGAIN_S = 1.0           # how long the heartbeat is back before the machine is resumed: five beats
 HOLD_S = 1.5                 # how long it is watched to see that it stays stopped
 STATE_KEYS: dict[str, type | tuple[type, ...]] = {
     "site": str, "machine": str, "pose": dict, "driving": bool, "progress": (int, float), "safetyState": str,
@@ -266,6 +267,11 @@ def conform(model: Model, machine: str, broker: str, window: tuple[float, float,
                 note("heartbeat", hit is not None and took <= HEARTBEAT_S,
                      f"stopped {took:.2f} s after the controller fell silent" if hit is not None else
                      f"still driving {HEARTBEAT_S + 1:g} s after the controller fell silent")
+            # The heartbeat first, then the resume: a machine that is resumed while it hears no controller rightly
+            # stays stopped. So it gets some beats, and time to stop saying that it misses them.
+            s.pump(BEAT_AGAIN_S)
+            s.pump(HEARTBEAT_S, until=lambda st: not any(isinstance(e, dict) and e.get("code") == "heartbeatLost"
+                                                         for e in st["errors"]))
             s.action("resume")
             s.send("safety", wire.safety(s.site, s.n(), "resume", ts=time.time()), site_wide=True)
             # It may go on with the order, or have dropped it with the link: either way, until it is done with it.
