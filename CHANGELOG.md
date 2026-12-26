@@ -5,6 +5,13 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+**`dirtlathe stoptime` could give a stop's time too short, by up to 0.2 s.** It went by the autopilot's position alone,
+which runs ahead of the machine, so it was at the end while the machine still rolled. In ArduPilot's simulator about one
+time in five was over 0.1 s short. It now takes the later of that and the receiver's own reports: 30 stops on the real
+firmware came out 0.02 to 0.22 s long, none short. Add 0.2 s to times taken with 0.0.21 or older. The times in SAFETY.md
+are the simulator's own and stand. Without the receiver's own positions it now gives no time ("by hand"), and it watches
+the machine stand for 2 s instead of 1 before it says so. `stops.jsonl` has the same fields as before.
+
 **`dirtlathe conform` could leave the e-stop untested.** After its heartbeat check it sent the resume just before its own
 heartbeat was back. A machine that took the resume in first rightly stayed stopped, so the e-stop check ended as "not
 tested: the machine did not start the pass" and the command exited with status 1. It now lets the heartbeat be heard for

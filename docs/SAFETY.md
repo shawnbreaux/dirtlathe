@@ -237,6 +237,24 @@ simulator's brakes. **A real machine may take longer**:
 its actuators have to bring the levers back. Measure it (the checklist says how; `dirtlathe stoptime` takes the times
 from the autopilot's reports), start at 1 mph, and lower `max_speed` if it does not make it.
 
+**How good `dirtlathe stoptime` is.** None of the times above come from it: they are the simulator's own. Up to 0.0.21 it
+could give a stop's time too short. It went by the autopilot's position alone, which is a forecast: in the simulator it
+ran 4 to 8 cm ahead of the rover at 3 mph, and was at the end while the rover still rolled. Against the simulator's own
+time (bridge killed, 3 mph):
+
+| | Stops | Shortest against the simulator | Usual | Longest | Over 0.1 s short |
+|---|---|---|---|---|---|
+| 0.0.21's way, CI runs since 23 December | 142 | **0.18 s short** | 0.01 s short | 0.16 s long | 28, one in five |
+| 0.0.21's way, recorded for this on 26 December | 72 | **0.20 s short** | 0.02 s short | 0.18 s long | 12, one in six |
+| Now, on 30 further stops, 26 December | 30 | 0.02 s long | 0.12 s long | 0.22 s long | none |
+
+It now takes the later of two moments: when the autopilot's position says the machine stands and when the receiver's
+own reports do, which forecast nothing and can only be late. **Add 0.2 s to a time taken with 0.0.21 or older.** The
+simulator's own time is known to about 0.06 s here, and the 72 recorded stops worked out again the new way came out
+between 0.03 s short and 0.41 s long (0.22 s where the autopilot's time on each fix had been recorded). So a stop that
+takes 1.8 s or more may be called over the 2 s limit when it was not. The distance it gives was between 6 cm short and
+17 cm long. A real receiver is late by a time of its own: the tape and the stopwatch of the checklist stay.
+
 What the simulator showed that the stand-in had not, all fixed: the speed limit was forgotten after every stop and
 resume, and the machine then drove at ArduPilot's default; a lost link took 2.5 s to come to rest, so the limits are
 now 0.8 s and not 1.5; a lost GPS cut the engine for nothing; the machine said `ok` half a minute before the autopilot

@@ -347,7 +347,9 @@ def test_the_stop_timer_agrees_with_the_simulator(field):
     show("stop timer: what it said", r["hold_s"], r["rest_s"] or math.nan, r["distance_m"] or math.nan, r["why"])
     assert r["ok"] is True and r["do_status"] == 0 and r["moved_again_m"] < 0.3, r
     assert abs(r["hold_s"] - hold) < 0.4, (r, hold)
-    assert rest - 0.15 < r["rest_s"] < rest + 0.4, (r, rest)         # its positions come every 0.1 s
+    # Never short: 0.06 s is how well the simulator's own time is known here (`SimClock`). It was let be 0.15 s short,
+    # and was 0.16 to 0.20 s short in one stop of 27, while it went by the autopilot's position alone.
+    assert rest - 0.06 < r["rest_s"] < rest + 0.4, (r, rest)
     assert abs(r["distance_m"] - far) < 0.4, (r, far)
     assert r["relay_off_s"] < 1.2                                  # it is not taken for the bridge
     still = run_stoptime(f"tcp:127.0.0.1:{f.rover.port + 1}", "", standing_s=15.0)
