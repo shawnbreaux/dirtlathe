@@ -324,7 +324,9 @@ class Listener:
         elif t == "GPS_RAW_INT":
             self._set("fix", msg.fix_type)
             # The autopilot passes on its newest fix whenever this message is due: the same one twice is one report.
-            if msg.fix_type >= 3 and (msg.time_usec != self.fix_stamp or not msg.time_usec):
+            # One without a place (zeros) is none, as above: metres would be counted from the equator.
+            fresh = msg.time_usec != self.fix_stamp or not msg.time_usec
+            if msg.fix_type >= 3 and (msg.lat or msg.lon) and fresh:
                 self.fix_stamp = msg.time_usec
                 self.fixes.append((self._came(msg.time_usec / 1e6), *self._metres(msg)))
         elif t == "EKF_STATUS_REPORT":

@@ -121,10 +121,12 @@ def test_a_fix_counts_from_when_the_autopilot_got_it(monkeypatch):
     v.system, v.origin, v.fix_stamp, v.now, v.newest = 1, None, 0, {}, {}
     v.track, v.fixes, v.changes, v.leads = deque(), deque(), deque(), deque(maxlen=50)
 
-    def hear(kind, at, **more):
+    def hear(kind, at, lat=344459000, lon=-857197000, **more):
         """One message, read at `at`."""
         now[0] = at
-        v.take(Msg(get_srcSystem=lambda: 1, get_type=lambda: kind, lat=344459000, lon=-857197000, **more))
+        v.take(Msg(get_srcSystem=lambda: 1, get_type=lambda: kind, lat=lat, lon=lon, **more))
+    hear("GPS_RAW_INT", 999.9, lat=0, lon=0, fix_type=3, time_usec=49_800_000)      # a fix without a place: not one
+    assert v.origin is None and not v.fixes
     hear("GPS_RAW_INT", 1000.0, fix_type=6, time_usec=49_900_000)          # no position report yet: when it was read
     hear("GLOBAL_POSITION_INT", 1000.01, time_boot_ms=50_000)              # its clock is 950.01 s behind this one
     hear("GLOBAL_POSITION_INT", 1000.25, time_boot_ms=50_100)              # read late: does not count
