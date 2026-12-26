@@ -51,6 +51,8 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
    offsets on the machine**: the file's are placeholders. Until a heading source is set, `preflight` says `NOT OK` to
    the heading. On a Pixhawk 6C load [`loader_pixhawk6c.param`](../examples/field/loader_pixhawk6c.param) alone:
    it holds all of it, the UM982's settings included, with the relay on output 9 (the first FMU output).
+   **Loading either UM982 file again, after an update for example, puts the placeholder offsets back**: enter the
+   measured ones again and repeat the checklist's heading check.
 3. Copy `kill_watchdog.lua` to `APM/scripts/` on the SD card, and restart.
 4. The engine's relay has to come up off: `RELAY1_DEFAULT` 0 and `RELAY1_INVERTED` 0 (every settings file
    of the kit sets both). The bridge reads both and does not start otherwise.
@@ -67,8 +69,10 @@ On the Pi and on the laptop (Python 3.10 or later):
 
 ```
 python3 -m venv ~/dirtlathe && . ~/dirtlathe/bin/activate
-pip install "dirtlathe[mavlink]"
+pip install --upgrade "dirtlathe[mavlink]"
 ```
+
+**Keep the `--upgrade`**: without it, pip leaves an older dirtlathe that is already there in place, and gives no warning.
 
 `[mavlink]` brings pymavlink, the MQTT client and pyserial, which a serial port such as `/dev/ttyACM0` needs.
 `dirtlathe --version` has to say the same on both, and both need the same copy of the program: a machine does not go
