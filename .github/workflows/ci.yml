@@ -42,8 +42,15 @@ jobs:
       - name: RTKLIB str2str (BSD-2) for the positioning-stream test, pinned to the tested commit
         run: |
           git init -q /tmp/RTKLIB
-          git -C /tmp/RTKLIB fetch -q --depth 1 https://github.com/rtklibexplorer/RTKLIB.git \
-            38875383435046c3011d60811ee3749072ad72f2
+          # A machine that can't reach GitHub for a moment tries again: 4 tries of at most 40 s each. Without that
+          # limit one dead connection takes over 2 minutes, and this job has little time to spare.
+          for try in 1 2 3 4; do
+            if timeout 40 git -C /tmp/RTKLIB fetch -q --depth 1 https://github.com/rtklibexplorer/RTKLIB.git \
+              38875383435046c3011d60811ee3749072ad72f2; then break; fi
+            if [ "$try" = 4 ]; then echo "::error::RTKLIB could not be downloaded in 4 tries"; exit 1; fi
+            echo "RTKLIB download: try $try failed, trying again"
+            sleep $((try * 5))
+          done
           git -C /tmp/RTKLIB checkout -q FETCH_HEAD
           make -s -C /tmp/RTKLIB/app/consapp/str2str/gcc -j4
           echo "STR2STR=/tmp/RTKLIB/app/consapp/str2str/gcc/str2str" >> "$GITHUB_ENV"
