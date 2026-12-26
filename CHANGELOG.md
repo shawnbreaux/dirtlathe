@@ -5,6 +5,12 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+## [0.0.22] - 2026-12-26
+
+**A stop timer that does not read short.** Nothing here has run on a machine. The controller, the bridges, the guard,
+the people sensor, the broker's access rules, the autopilot's watchdog script and its settings are those of 0.0.21: a
+site set up with 0.0.21 keeps its broker and its autopilot's settings. Put this version on every computer of the site.
+
 **`dirtlathe stoptime` could give a stop's time too short, by up to 0.2 s.** It went by the autopilot's position alone,
 which runs ahead of the machine, so it was at the end while the machine still rolled. In ArduPilot's simulator about one
 time in five was over 0.1 s short. It now takes the later of that and the receiver's own reports: 30 stops on the real
