@@ -160,14 +160,15 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 
 Measured on ArduPilot Rover 4.7.3 in its simulator (skid steer, 3 mph), from the fault until the rover stands still by
 the simulator's own position (`tests/test_sitl_faults.py`). The first three columns are one run. "Longest" is the
-longest time and the longest distance seen in that run, in 56 later ones and in the two for 0.0.22 below. **Plan
+longest time and the longest distance seen in that run, in 56 later ones, and in those for 0.0.22 and 0.0.23 below. **Plan
 distances around the longest, not around the one run**, and a real machine may take longer still:
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
-| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.05 s | 0.59 m |
+| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
-| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.52 s | 1.09 m |
+| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
+| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.09 m |
 | GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
@@ -177,14 +178,14 @@ distances around the longest, not around the one run**, and a real machine may t
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
 
 **With a lidar on the machine** (`test_a_lidar_on_the_machine`; `lidar_stop 12 ft`, `lidar_slow 30 ft`, 3 mph, 29 December,
-four runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
+seven runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
 the real firmware, the real bridge and the simulated rover. **No real lidar has been tried, and nothing on a machine.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 12 | 0.10 to 0.34 s | 1.16 s | 0.93 m; 2.03 m were left, at the least |
-| The lidar fails | 4 | 0.50 to 0.64 s | 1.60 s | 1.45 m |
-| A thing in its way, seen from afar | 4 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 21 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
+| The lidar fails | 7 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
+| A thing in its way, seen from afar | 7 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
 
 A real lidar adds the time it takes to see, and may take longer to be found failed than the 0.5 s after which the
 firmware gives up the simulated one. With the lidar in the code but none declared, the stops of the table above were taken
@@ -259,6 +260,21 @@ version changed after it). The larger of the two: at rest 1.68 s and 1.61 m afte
 0.80 s after the bridge was killed. All are under the 2 s the tests allow (the people sensor apart). The 1.64 m after the
 broker was killed is 2 cm more than the longest before, and is in the table now; none of the others is longer than its
 "Longest". With the watchdog script stopped on the autopilot, the rover stood 3.55 s and 4.03 m later.
+
+Measured again for 0.0.23, whose bridge and controller changed (three runs, 29 December, two of them on commit
+4cc571f; only documents changed after it). The largest of the three: at rest 1.90 s and 1.67 m after the bridge was
+killed, 1.69 s and 1.56 m after the site's controller was, 1.75 s and 1.54 m after the broker was, 1.40 s and 1.20 m after
+GPS was lost, 1.38 s and 1.24 m after a jump of 11 m, 1.54 s and 1.08 m for a person near, 0.88 s and 0.43 m for
+`dirtlathe estop`, and 4.85 s and 5.59 m for a people sensor that froze. The relay was off 1.59 s after a stop with the
+levers stuck, and 0.85 s after the bridge was killed. With the watchdog script stopped on the autopilot, the rover stood
+3.55 s and 3.91 m later. A stop that is ordered took 1.13 s once, 0.08 s more than the longest before, and a person near
+1.54 s, 0.02 s more: both are in the table now. The rest are within their "Longest", and all are under the 2 s the tests
+allow (the people sensor apart).
+
+**The tilt stop** was measured by telling the simulated autopilot that it is mounted askew, so that it reads a slope of
+25 % on flat ground, at 3 mph: the time and distance are of the stop, on the flat. **On a real slope a machine takes longer
+to stop going down, and can slide.** The engine cut of a machine on its side was tried on the stand-in vehicle only
+(`tests/test_tilt.py`).
 
 Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
 `tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
