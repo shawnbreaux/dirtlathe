@@ -8,7 +8,6 @@ import atexit
 import contextlib
 import functools
 import gc
-import itertools
 import json
 import os
 import re
@@ -87,7 +86,7 @@ def wire_valid(kind: str, payload: dict) -> None:
     _wire_validator(kind).validate(payload)
 
 
-_ports = itertools.count(20_000 + os.getpid() * 499 % 11_000)    # runs started side by side begin far apart
+_ports = iter(range(20_000 + os.getpid() * 499 % 11_000, 32_768))    # runs started side by side begin far apart
 
 
 def free_port() -> int:
