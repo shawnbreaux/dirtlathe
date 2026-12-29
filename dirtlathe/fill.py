@@ -212,8 +212,8 @@ def imply(model: Model, design: Grid, ground: Grid, masks: dict[str, Mask | None
     # fill task, not two that each think the whole low ground is theirs.
     covered = np.zeros(design.shape, bool)
     for t in tasks.values():
-        if t.get("op") in FILLS and masks.get(t.get("zone", "")) is not None:
-            covered |= masks[t["zone"]]
+        if t.get("op") in FILLS and (mask := masks.get(t.get("zone", ""))) is not None:
+            covered |= mask
     spreaders = any("spread" in (m.get("caps") or []) for m in model.machines.values())
     added: list[str] = []
     zones = sorted((n for n, z in model.zones.items() if z.get("role") in ("fill", "finish")),

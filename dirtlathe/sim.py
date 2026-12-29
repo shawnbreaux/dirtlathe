@@ -738,10 +738,10 @@ class Sim(Context):
         wr, wc = max(1, round(width / self.cell)), max(1, round(seg / self.cell))
         rows, cols = np.flatnonzero(mk.any(1)), np.flatnonzero(mk.any(0))
         shut = self.excl.copy()
-        for b in busy:
-            shut[b] = True
-        first, last = max(0, rows[0] - wr + 1), min(rows[-1], self.ny - wr)
-        c0, c1 = max(0, cols[0] - wr + 1), min(cols[-1] + wr, self.nx)
+        for taken in busy:
+            shut[taken] = True
+        first, last = max(0, int(rows[0]) - wr + 1), min(int(rows[-1]), self.ny - wr)
+        c0, c1 = max(0, int(cols[0]) - wr + 1), min(int(cols[-1]) + wr, self.nx)
         best, best_s = None, 1e-9
         for r in range(first, last + 1):
             across = np.cumsum(np.concatenate(([0.0], work[r:r + wr, c0:c1].sum(0))))
