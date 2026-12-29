@@ -112,8 +112,8 @@ def takeoff(model: Model, base_dir: str = ".", truck_m3: float | None = None) ->
     for layers in sim.stages.layers.values():
         for tn, mk, _ in layers:
             t = model.tasks[tn]
-            cells = float((mk & ~sim.excl).sum())
-            stone[t["material"]] = stone.get(t["material"], 0.0) + cells * cell_m2 * t["thickness"].si
+            count = float((mk & ~sim.excl).sum())
+            stone[t["material"]] = stone.get(t["material"], 0.0) + count * cell_m2 * t["thickness"].si
     trenches: dict[str, Any] = {}
     dug = refill = 0.0                                          # bank m3 out of trenches; compacted m3 of soil back in
     for pn in model.pipes:
