@@ -55,11 +55,12 @@ Bedrock Robotics' Operator turn large excavators autonomous as a subscription se
 radio remote control to any skid steer. Teleo and Bluelight are in FIELD.md. None gives a third party control,
 so dirtlathe can only feed them files.
 
-**Two levers or one control.** Look at how the machine steers before choosing it. The autopilot settings in the field
-kit are for two drive levers, one for each side. Some stand-ons have a single control instead: the Toro Dingo TX 700
-is pushed or pulled to move and rotated to turn
-([operator's manual](https://www.toro.com/getpub/250681), form 3469-915, pages 12 and 13). The kit's settings do not
-fit such a machine as they stand, and nothing here has been tried on one.
+**Two levers or one control.** Look at how the machine steers before choosing it. The field kit's board settings are for
+two drive levers, one for each side. Some stand-ons have a single control instead: the Toro Dingo TX 700 is pushed or
+pulled to move and rotated to turn ([operator's manual](https://www.toro.com/getpub/250681), form 3469-915, pages 12
+and 13). For those the kit has a second settings file, `controls_one.param`, with the script `drive_controls.lua`. Both
+kinds have been tried in the simulator only, on no machine. [DRIVE_CONTROLS.md](DRIVE_CONTROLS.md) has every kind and
+how to set it up.
 
 ## What to buy for a first test
 
@@ -82,8 +83,8 @@ seen the machine for this project.
 **Cost, an estimate.** About $1,200 a week, which is the price one store publishes for this model (read in December
 2026), and about $3,600 for four weeks, which is our own estimate from it. Tax, delivery and damage cover come on top.
 
-**Why this one.** It steers with two levers, one for each track, which is what the kit's settings are for. A joystick
-is an option on it, so look at the machine itself first.
+**Why this one.** It steers with two levers, one for each track, which is what the kit's board settings are for. A joystick
+is an option on it, which needs the settings for one control instead (above), so look at the machine itself first.
 
 **What its [manual][sk900] says that matters here:**
 
@@ -108,7 +109,7 @@ measures and plans, and a person drives.
 | Machine | Drive | Why not first |
 |---|---|---|
 | Toro e-Dingo 500: electric, on wheels | Two levers; letting go stops it ([manual](https://www.toro.com/getpub/186278), pages 9 and 16) | Lifts about 515 lb, light for grading; how to cut its drive off is not settled |
-| Toro Dingo TX 700: diesel, on tracks | One control ([manual](https://www.toro.com/getpub/250681), pages 12 and 13) | The kit's settings do not fit as they stand; "Do not modify the machine or attachments" (page 3) |
+| Toro Dingo TX 700: diesel, on tracks | One control ([manual](https://www.toro.com/getpub/250681), pages 12 and 13) | Needs the kit's second settings file and script; "Do not modify the machine or attachments" (page 3) |
 
 [sk900]: https://www.ditchwitchmidwest.com/fckimages/pdfs/manuals/Standon%20Skid%20Steers/SK900%20operator_s%20manual%20(ID0719276_01_SVC).pdf
 
