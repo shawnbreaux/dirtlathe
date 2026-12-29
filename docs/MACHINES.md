@@ -17,7 +17,7 @@ listings expire) has the current ones.
 | **Cat CS12 compactor** with Command for Compaction | Cat's semi-autonomous roller | Compacts; does not cut | No | Dealer quote |
 | Radio-remote tracked slope mowers (Future LM1000Q, FT800 and similar) | Small tracked carriers with a petrol engine and electric track drives | Not built to push dirt; light dragging only | Yes, once the radio is swapped for an ArduPilot (the community has done it) | About $1,300–4,000 new |
 | **AgileX Bunker Pro**, **Amiga** | Robot chassis with open drivers | Light towing | Yes: see FIELD.md | Quote |
-| Stand-on mini skid steers (AGT, Landhero, ZJG and others) | No cab; the operator stands at the back | Yes, with a bucket or a small blade | Yes, once levers are actuated (below) | About $2,900–3,200 at no-reserve auction, $3,500–8,000 new |
+| Stand-on mini skid steers (AGT, Landhero, ZJG and others) | No cab; the operator stands at the back | Yes, with a bucket or a small blade | Yes, once levers are actuated (below) | About $2,900–3,200 at no-reserve auction, $3,500–8,000 new; for renting one, see "Renting one" below |
 
 **The finding.** Nothing for sale today is both cab-less, built to move earth, and open. The machines built for
 autonomy are concepts (Bobcat), farm tractors with closed planning (AgXeed, Robotti), or closed radio carriers
@@ -55,6 +55,12 @@ Bedrock Robotics' Operator turn large excavators autonomous as a subscription se
 radio remote control to any skid steer. Teleo and Bluelight are in FIELD.md. None gives a third party control,
 so dirtlathe can only feed them files.
 
+**Two levers or one control.** Look at how the machine steers before choosing it. The autopilot settings in the field
+kit are for two drive levers, one for each side. Some stand-ons have a single control instead: the Toro Dingo TX 700
+is pushed or pulled to move and rotated to turn
+([operator's manual](https://www.toro.com/getpub/250681), form 3469-915, pages 12 and 13). The kit's settings do not
+fit such a machine as they stand, and nothing here has been tried on one.
+
 ## What to buy for a first test
 
 In order of cost, for a farm field:
@@ -66,6 +72,32 @@ In order of cost, for a farm field:
    test already bought. A real loader, with a bucket or blade, and no cab to remove.
 3. An old mechanical-control skid steer (Bobcat 743 or 753 era): about $5,000–10,000 for the machine. It pushes
    far more, and every part of its control is a rod you can see.
+
+## Renting one
+
+A rental avoids buying a loader for one test. The machine being looked at for the first field test is a **Toro Dingo
+TX 700** stand-on. It has been chosen on paper only: it is not rented, and nobody has seen it for this project.
+
+**Cost, an estimate.** About $1,000–1,300 a week or $2,000–3,000 a month, before tax. That is one equipment dealer's
+published range for skid steers in general, read in December 2026; the page does not say that it covers this machine.
+Delivery, damage cover and the hours included come on top or are not published. Get a written quote.
+
+**What its [manual](https://www.toro.com/getpub/250681) says that matters here** (form 3469-915, models 22351, 22351G
+and 22352):
+
+- One control drives and steers it (above), and letting go of it stops the machine (pages 12 and 13).
+- The drive is off after every start, until a person presses the traction switch (page 12).
+- "Do not modify the machine or attachments" (page 3). Rental terms can take the damage cover away for use against the
+  maker's manual, so an owner who agrees to outside controls has to say so **in writing**, and say what that does to
+  the cover.
+- It gives advice on slopes but no limit in degrees that we found (page 19). A slope table in the manual of another
+  model, such as the TX 1000, is not for this one. Ask the maker or the owner for a figure for `max_slope`. The 25 %
+  dirtlathe uses when a program states none is its own guess, not a rating of this machine.
+- How its engine can be stopped electrically is not settled. The engine kill depends on it
+  ([FIELD.md](FIELD.md#the-engine-kill-for-a-machine-with-nobody-aboard)), so find out before anything is wired.
+
+**Until those are answered it is not a machine for a test with nobody aboard.** With no written consent, dirtlathe
+measures and plans, and a person drives.
 
 ## Which class to declare
 

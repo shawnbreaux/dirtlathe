@@ -378,9 +378,10 @@ aboard are closed, except where a kit maker opens an API.
 
 ### A rented Cat machine: dirtlathe measures and plans, a person drives from outside
 
-A rented machine cannot be made to drive itself. Rental agreements commonly forbid fitting anything to the machine
-or changing it without the owner's written consent, and Cat's own remote control, Cat Command, is closed (above).
-What can be done, with nobody in the seat:
+Do not fit anything to a rented machine, or plan for it to drive itself, without the owner's written consent. Rental
+agreements commonly forbid changes, and use against the maker's manual can end the damage cover. An owner may agree to
+outside controls; [MACHINES.md](MACHINES.md#renting-one) lists what to settle first. A rented Cat is not a candidate for
+that here: Cat's own remote control, Cat Command, is closed (above). What can be done with one, with nobody in the seat:
 
 | Part | What does it | Who |
 |---|---|---|
