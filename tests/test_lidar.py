@@ -114,6 +114,10 @@ def test_the_speed_only_ever_goes_down():
     eye.distance(0, 20.0, 20.0, t + 0.6)
     assert eye.allow(1.0, t + 0.6) == pytest.approx(0.4)
     assert eye.allow(1.0, t + 0.6 + CLEAR_S) == 1.0 and eye.cap is None
+    # With no room between the two distances (the checker refuses that, another caller may not) it must not divide by it.
+    tight = Lidar(4.0)
+    tight.distance(0, 3.0, 20.0, t)
+    assert tight.allow(1.0, t) == FLOOR_M_S and tight.fault(t) == "lidarObstacle"
 
 
 # -- the bridge -----------------------------------------------------------------------------------------------------

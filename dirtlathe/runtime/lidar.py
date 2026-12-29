@@ -123,7 +123,8 @@ class Lidar:
         got = self.nearest(now) if self.stop_m is not None else None
         want = speed
         if got is not None and self.stop_m is not None and got[0] < self.slow_m:
-            left = max(got[0] - self.stop_m, 0.0) / (self.slow_m - self.stop_m)
+            room = self.slow_m - self.stop_m
+            left = max(got[0] - self.stop_m, 0.0) / room if room > 0 else 0.0
             want = min(speed, max(FLOOR_M_S, speed * left))
         had = min(self.cap, speed) if self.cap is not None else speed
         if want < had:
