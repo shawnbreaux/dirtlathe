@@ -17,7 +17,7 @@ listings expire) has the current ones.
 | **Cat CS12 compactor** with Command for Compaction | Cat's semi-autonomous roller | Compacts; does not cut | No | Dealer quote |
 | Radio-remote tracked slope mowers (Future LM1000Q, FT800 and similar) | Small tracked carriers with a petrol engine and electric track drives | Not built to push dirt; light dragging only | Yes, once the radio is swapped for an ArduPilot (the community has done it) | About $1,300–4,000 new |
 | **AgileX Bunker Pro**, **Amiga** | Robot chassis with open drivers | Light towing | Yes: see FIELD.md | Quote |
-| Stand-on mini skid steers (AGT, Landhero, ZJG and others) | No cab; the operator stands at the back | Yes, with a bucket or a small blade | Yes, once levers are actuated (below) | About $2,900–3,200 at no-reserve auction, $3,500–8,000 new; for renting one, see "Renting one" below |
+| Stand-on mini skid steers (AGT, Landhero, ZJG and others) | No cab; the operator stands at the back | Yes, with a bucket or a small blade | Yes, once levers are actuated (below) | About $2,900–3,200 at no-reserve auction, $3,500–8,000 new; see [Renting one](#renting-one) |
 
 **The finding.** Nothing for sale today is both cab-less, built to move earth, and open. The machines built for
 autonomy are concepts (Bobcat), farm tractors with closed planning (AgXeed, Robotti), or closed radio carriers
@@ -55,11 +55,12 @@ Bedrock Robotics' Operator turn large excavators autonomous as a subscription se
 radio remote control to any skid steer. Teleo and Bluelight are in FIELD.md. None gives a third party control,
 so dirtlathe can only feed them files.
 
-**Two levers or one control.** Look at how the machine steers before choosing it. The autopilot settings in the field
-kit are for two drive levers, one for each side. Some stand-ons have a single control instead: the Toro Dingo TX 700
-is pushed or pulled to move and rotated to turn
-([operator's manual](https://www.toro.com/getpub/250681), form 3469-915, pages 12 and 13). The kit's settings do not
-fit such a machine as they stand, and nothing here has been tried on one.
+**Two levers or one control.** Look at how the machine steers before choosing it. The field kit's board settings are for
+two drive levers, one for each side. Some stand-ons have a single control instead: the Toro Dingo TX 700 is pushed or
+pulled to move and rotated to turn ([operator's manual](https://www.toro.com/getpub/250681), form 3469-915, pages 12
+and 13). For those the kit has a second settings file, `controls_one.param`, with the script `drive_controls.lua`. Both
+kinds have been tried in the simulator only, on no machine. [DRIVE_CONTROLS.md](DRIVE_CONTROLS.md) has every kind and
+how to set it up.
 
 ## What to buy for a first test
 
@@ -75,29 +76,42 @@ In order of cost, for a farm field:
 
 ## Renting one
 
-A rental avoids buying a loader for one test. The machine being looked at for the first field test is a **Toro Dingo
-TX 700** stand-on. It has been chosen on paper only: it is not rented, and nobody has seen it for this project.
+A rental avoids buying a loader for one test. The machine planned for the first field test is a **Ditch Witch SK900**
+stand-on. This is a plan made on paper, and it may change: nothing has been ordered, rented or reserved, and nobody has
+seen the machine for this project.
 
-**Cost, an estimate.** About $1,000–1,300 a week or $2,000–3,000 a month, before tax. That is one equipment dealer's
-published range for skid steers in general, read in December 2026; the page does not say that it covers this machine.
-Delivery, damage cover and the hours included come on top or are not published. Get a written quote.
+**Cost, an estimate.** About $1,200 a week, which is the price one store publishes for this model (read in December
+2026), and about $3,600 for four weeks, which is our own estimate from it. Tax, delivery and damage cover come on top.
 
-**What its [manual](https://www.toro.com/getpub/250681) says that matters here** (form 3469-915, models 22351, 22351G
-and 22352):
+**Why this one.** It steers with two levers, one for each track, which is what the kit's board settings are for. A joystick
+is an option on it, which needs the settings for one control instead (above), so look at the machine itself first.
 
-- One control drives and steers it (above), and letting go of it stops the machine (pages 12 and 13).
-- The drive is off after every start, until a person presses the traction switch (page 12).
-- "Do not modify the machine or attachments" (page 3). Rental terms can take the damage cover away for use against the
-  maker's manual, so an owner who agrees to outside controls has to say so **in writing**, and say what that does to
-  the cover.
-- It gives advice on slopes but no limit in degrees that we found (page 19). A slope table in the manual of another
-  model, such as the TX 1000, is not for this one. Ask the maker or the owner for a figure for `max_slope`. The 25 %
-  dirtlathe uses when a program states none is its own guess, not a rating of this machine.
-- How its engine can be stopped electrically is not settled. The engine kill depends on it
-  ([FIELD.md](FIELD.md#the-engine-kill-for-a-machine-with-nobody-aboard)), so find out before anything is wired.
+**What its [manual][sk900] says that matters here:**
+
+- Two track drive controls, or a joystick if equipped: push to go forward, pull to go back, and further from neutral
+  is faster (page 39). In what we read it does not say that the levers go back to neutral when let go. Check that.
+- It says to start and operate only from the platform (pages 50 and 52). We found nothing about a switch that senses the
+  operator, which does not mean that there is none. Ask, because one would stop the machine with nobody aboard.
+- A changed machine may no longer meet regulations, and only competent people should change it (page 4). The owner has
+  to agree to outside controls **in writing**, and say what that does to the damage cover.
+- It gives no single safe slope (page 44). Its 20 degrees is a limit for the engine's oil, not for tipping. Ask the
+  maker or the owner for a figure for `max_slope`. The 25 % dirtlathe uses when a program states none is its own guess,
+  not a rating of this machine.
+- It is a diesel, and has a remote engine stop only if equipped (page 42). How to stop it electrically is not settled.
+  The engine kill depends on it ([FIELD.md](FIELD.md#the-engine-kill-for-a-machine-with-nobody-aboard)), so find out
+  before anything is wired.
 
 **Until those are answered it is not a machine for a test with nobody aboard.** With no written consent, dirtlathe
 measures and plans, and a person drives.
+
+**Looked at and not planned:**
+
+| Machine | Drive | Why not first |
+|---|---|---|
+| Toro e-Dingo 500: electric, on wheels | Two levers; letting go stops it ([manual](https://www.toro.com/getpub/186278), pages 9 and 16) | Lifts about 515 lb, light for grading; how to cut its drive off is not settled |
+| Toro Dingo TX 700: diesel, on tracks | One control ([manual](https://www.toro.com/getpub/250681), pages 12 and 13) | Needs the kit's second settings file and script; "Do not modify the machine or attachments" (page 3) |
+
+[sk900]: https://www.ditchwitchmidwest.com/fckimages/pdfs/manuals/Standon%20Skid%20Steers/SK900%20operator_s%20manual%20(ID0719276_01_SVC).pdf
 
 ## Which class to declare
 
