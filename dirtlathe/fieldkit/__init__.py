@@ -1,8 +1,10 @@
 """The files a first field test starts from, kept in the package so that `pip install` brings them.
 
 `dirtlathe fieldkit DIR` writes them out: the program for a first drive, the autopilot's settings for each kind of
-receiver and board, and the engine kill watchdog script for the autopilot's SD card. They are the same files as in the
-repository's `examples/field/` (a test holds the two to each other); docs/FIELD_SETUP.md says what to do with them.
+receiver and board and for each kind of drive control, and the two scripts for the autopilot's SD card: the engine kill
+watchdog, and the one that works the drive controls ArduPilot cannot. They are the same files as in the repository's
+`examples/field/` (a test holds the two to each other); docs/FIELD_SETUP.md and docs/DRIVE_CONTROLS.md say what to do
+with them.
 """
 from __future__ import annotations
 
@@ -10,8 +12,10 @@ import os
 import shutil
 from importlib import resources
 
-FILES = ("first_drive.dirt", "loader.param", "loader_um982.param", "loader_pixhawk6c.param")
-SCRIPT = "kill_watchdog.lua"
+FILES = ("first_drive.dirt", "loader.param", "loader_um982.param", "loader_pixhawk6c.param",
+         "controls_one.param", "controls_wheel.param", "controls_pedals.param",
+         "controls_dozer.param")
+SCRIPTS = ("kill_watchdog.lua", "drive_controls.lua")
 
 
 def write(folder: str, overwrite: bool = False) -> list[str]:
@@ -22,7 +26,7 @@ def write(folder: str, overwrite: bool = False) -> list[str]:
     """
     os.makedirs(folder, exist_ok=True)
     kit = [(resources.files("dirtlathe.fieldkit") / n, n) for n in FILES]
-    kit.append((resources.files("dirtlathe") / SCRIPT, SCRIPT))
+    kit += [(resources.files("dirtlathe") / n, n) for n in SCRIPTS]
     there = [n for _, n in kit if os.path.exists(os.path.join(folder, n))]
     if there and not overwrite:
         raise ValueError(f"already in {folder}: {', '.join(there)} (give --overwrite to replace them)")

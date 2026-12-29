@@ -165,7 +165,7 @@ distances around the longest, not around the one run**, and a real machine may t
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
-| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
+| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.19 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
 | It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.18 m |
@@ -311,6 +311,36 @@ now 0.8 s and not 1.5; a lost GPS cut the engine for nothing; the machine said `
 trusted its position; and after the broker had died the controller could wait for ever for an order the machine had
 dropped.
 
+Measured again on 29 December with `drive_controls.lua` aboard, which has nothing to do on this rover (three runs, two of
+them CI's on commit e0d26da). A stop that is ordered took 1.19 s once, 0.06 s more than the longest before, and is in the
+table now. The rover stood 3.46 m from the thing in its way once, 1 cm nearer than the least above. The rest are within
+their "Longest".
+
+### The other kinds of control
+
+One lever, a wheel with a travel lever, a wheel with pedals, and a dozer's controls ([DRIVE_CONTROLS.md](DRIVE_CONTROLS.md)),
+measured on 29 December (`tests/test_sitl_controls.py`, 3 mph, flat ground). The firmware, the
+kit's settings, the script and the bridge are the real ones; the machine is a simple one made for this test, whose brake
+(3 m/s2, fully on in 0.5 s) and actuators (0.5 s from neutral to one end) are assumed figures and no machine's. The figures
+are the longest:
+
+| Fault | One lever or joystick | Wheel, travel lever | Wheel, pedal, brake | Dozer |
+|---|---|---|---|---|
+| Runs | 8 | 8 | 6 | 5 |
+| A stop is ordered | 0.16 s, 0.17 m | 0.31 s, 0.29 m | 0.64 s, 0.64 m | 0.58 s, 0.62 m |
+| Bridge killed | 1.02 s, 1.27 m | 1.18 s, 1.42 m | 1.63 s, 2.24 m | **1.64 s, 2.27 m** |
+| The scripts stop on the autopilot | 0.35 s, 0.36 m | 2.85 s, 3.79 m | 0.85 s, 0.92 m | 0.85 s, 0.97 m |
+| Turned round on the spot, off its line (6 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
+
+- One lever, and wheel with travel lever, stop so quickly because the simulated machine stands when its lever is in the
+  middle. A real one takes longer.
+- With a wheel and a travel lever no script drives, so scripts that stop are noticed by the bridge, 3 s after it last heard
+  the watchdog.
+- With a brake that took 1 s to come on, the machine with pedals stood 1.95 s after its bridge was killed. The limit is 2 s:
+  the brake's actuator has to be quick.
+- **Not tried with these kinds**: the other faults of the table above, a slope, a load, a stuck actuator, an autopilot that
+  dies, and any real machine.
+
 ## Still open
 
 1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.5, `FS_TIMEOUT` 0.3) are below the ranges
@@ -443,3 +473,6 @@ dropped.
     transmitter the bridge keeps its hands off, for the lean too.
 32. **`proximity(machine, machine)` goes by the positions the machines report**, each up to a second old and measured to
     its antenna, not its edge. Leave room for both machines' lengths and for the longest stop.
+33. **For a machine with pedals, and a dozer, the engine's kill is not a stop.** It rolls on until the brake is applied, so the
+    brake has to come on by a spring when its power is cut, and that power has to go through the kill. dirtlathe cannot see
+    whether it was built so: try it, with the engine off and then at 1 mph.

@@ -1,0 +1,28 @@
+# For a machine driven by ONE control: one lever or joystick that is pushed and pulled to drive, and turned or moved
+# aside to turn the machine, on the spot too. An actuator for each of the two. LOAD IT AFTER the board's file
+# (loader_pixhawk6c.param, loader.param), write, and RESTART. Loading the board's file again afterwards undoes it.
+# It needs drive_controls.lua in APM/scripts/ on the SD card, beside kill_watchdog.lua: without it the
+# actuators get no pulse and the machine does not drive. docs/DRIVE_CONTROLS.md says which machines this is for. Then `dirtlathe preflight --controls one`.
+#
+# SIMULATED ONLY. Tests load it, with the script, into ArduPilot Rover 4.7.3's simulator and drive a simulated machine
+# that has one control. No board, actuator or machine has been tried.
+
+# -- output 1 pushes and pulls the control, output 3 turns it ------------------------------------------------------
+# Output 1: 1100 pulled full back, 1500 neutral, 1900 pushed full forward. Output 3: 1100 full left, 1500 neutral, 1900
+# full right. Set each actuator controller's input to the same range. One that moves the wrong way: SERVO1_REVERSED or
+# SERVO3_REVERSED 1. MIN and MAX nearer to 1500 give the control less travel, and the machine less speed.
+SERVO1_FUNCTION,94
+SERVO3_FUNCTION,95
+SERVO1_MIN,1100
+SERVO1_TRIM,1500
+SERVO1_MAX,1900
+SERVO3_MIN,1100
+SERVO3_TRIM,1500
+SERVO3_MAX,1900
+
+# -- the two sides, which the script reads: WIRE NOTHING to outputs 7 and 8 ------------------------------------------
+# ArduPilot takes a machine for one that turns on the spot only if it has a "throttle left" (73) and a "throttle right"
+# (74).
+SERVO7_FUNCTION,73
+SERVO8_FUNCTION,74
+SCR_ENABLE,1

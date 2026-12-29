@@ -48,6 +48,24 @@ CLOCKS_S = 1.0                          # the checklist's limit: a resume counts
 TESTED = (4, 7, 3)                      # the ArduPilot Rover that docs/SAFETY.md was measured on
 MAV_TYPE_ROVER = 10
 LEFT, RIGHT = 73, 74                    # SERVOn_FUNCTION: throttle left and throttle right, the two drive levers
+STEER, THROTTLE = 26, 70                # the same: steering and throttle, of a machine that steers with its wheels
+DRIVE, TURN = 94, 95                    # one control's two actuators, worked by drive_controls.lua
+PEDAL, SELECTOR, BRAKE = 96, 97, 98     # and a pedal, a selector and a brake, worked by it too
+CONTROLS_PARAM = "DLC_VERSION"          # the parameter that script adds: there only if it has run
+CONTROLS_VERSION = 1                    # VERSION in drive_controls.lua: raise both with every change to the script
+# The kinds of drive control the kit has settings for: the outputs each needs, one of each, with what it is for. Those
+# after the bar are only read by the script: nothing may be wired to them. docs/DRIVE_CONTROLS.md says which machine has
+# which.
+CONTROLS: dict[str, tuple[str, dict[int, str], tuple[int, ...]]] = {
+    "levers": ("two levers", {LEFT: "left lever", RIGHT: "right lever"}, ()),
+    "one": ("one control", {DRIVE: "pushes and pulls it", TURN: "turns it"}, (LEFT, RIGHT)),
+    "wheel": ("steering and a travel lever", {STEER: "steers", THROTTLE: "travel lever"}, ()),
+    "pedals": ("steering, pedal, selector and brake", {STEER: "steers", PEDAL: "pedal", SELECTOR: "selector",
+                                                        BRAKE: "brake"}, (THROTTLE,)),
+    "dozer": ("a dozer's joystick, decelerator and brake", {TURN: "turns it", PEDAL: "decelerator",
+                                                             SELECTOR: "selector", BRAKE: "brake"}, (LEFT, RIGHT)),
+}
+SCRIPTED = {DRIVE: "both", TURN: "both", SELECTOR: "both", PEDAL: "one", BRAKE: "one"}      # the ends each is moved to
 OUTPUTS = range(1, 17)                  # SERVO1 to SERVO16
 # GPSn_TYPE (GPS_TYPE and GPS_TYPE2 before Rover 4.6). A heading comes from one receiver with two antennas (Unicore,
 # Septentrio), or from two receivers with one antenna each that are set up as a pair, base and rover (u-blox, DroneCAN):
@@ -92,8 +110,18 @@ def wanted_params(relay: int | None) -> list[str]:
     return names
 
 
-def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
-    """The autopilot's settings, from the parameters it answered for (one it does not have is not in `p`)."""
+def script_params(p: dict[str, float]) -> list[str]:
+    """What more to read of a machine whose controls drive_controls.lua works, from the parameters read so far: the
+    script's version and the travel of its outputs. Nothing for any other: asking for what is not there takes
+    seconds."""
+    ends = [f"SERVO{i}_{w}" for i in OUTPUTS if p.get(f"SERVO{i}_FUNCTION") in SCRIPTED
+            for w in ("MIN", "TRIM", "MAX", "REVERSED")]
+    return [CONTROLS_PARAM, *ends] if ends else []
+
+
+def param_checks(p: dict[str, float], relay: int | None, controls: str | None = None) -> list[Check]:
+    """The autopilot's settings, from the parameters it answered for (one it does not have is not in `p`). `controls`:
+    the kind of drive control the machine has (a key of `CONTROLS`), if the person has said."""
     out = []
     if relay is None:
         out.append(Check("engine kill", False, "no --kill-relay: a stuck lever could not be stopped by software"))
@@ -110,12 +138,7 @@ def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
         out.append(Check("engine kill watchdog", runs, "kill_watchdog.lua is running" if runs else
                          "kill_watchdog.lua is not running: copy it to APM/scripts/ on the SD card, set SCR_ENABLE to "
                          "1 and restart the autopilot"))
-    sides = {side: [i for i in OUTPUTS if p.get(f"SERVO{i}_FUNCTION") == code]
-             for side, code in (("left", LEFT), ("right", RIGHT))}
-    both = all(len(v) == 1 for v in sides.values())
-    out.append(Check("drive outputs", both, f"left lever on output {sides['left'][0]}, right on {sides['right'][0]}"
-                     if both else f"left lever (SERVOn_FUNCTION {LEFT}) on outputs {sides['left'] or 'none'}, right "
-                     f"({RIGHT}) on {sides['right'] or 'none'}: one each is needed"))
+    out.append(_drive(p, controls))
     out.append(_heading(p))
     if "ARMING_SKIPCHK" in p:                                    # 4.7 names the checks left out; older ones those made
         skips = p["ARMING_SKIPCHK"] != 0
@@ -139,6 +162,50 @@ def param_checks(p: dict[str, float], relay: int | None) -> list[Check]:
                          ". Start it once, then RESTART the autopilot: OA_TYPE counts only from its start"
                          if "OA_TYPE" in differ else "") if differ else "already as the bridge wants them"))
     return out
+
+
+def _drive(p: dict[str, float], want: str | None = None) -> Check:
+    """What the autopilot drives with (`CONTROLS`), and whether all of it is there. It cannot be seen from here what the
+    machine has: without `want`, anything but two levers is for a person to confirm."""
+    name = "drive outputs"
+    on = {code: [i for i in OUTPUTS if p.get(f"SERVO{i}_FUNCTION") == code]
+          for _, worked, read in CONTROLS.values() for code in (*worked, *read)}
+    used = {code for code, where in on.items() if where}
+    # The kind whose own outputs are there. Those that the script works are told by those, and come first: they have
+    # the plain ones besides.
+    boxed = bool(used & {PEDAL, SELECTOR, BRAKE})
+    kind = "dozer" if boxed and TURN in used else "pedals" if boxed else "one" if used & {DRIVE, TURN} else \
+        "wheel" if used & {STEER, THROTTLE} and not used & {LEFT, RIGHT} else "levers"
+    what, worked, read = CONTROLS[kind]
+    wrong = [f"{worked.get(code, 'read by the script')} (SERVOn_FUNCTION {code}) on "
+             f"{on[code] or 'none'}" for code in (*worked, *read) if len(on[code]) != 1]
+    if wrong:
+        return Check(name, False, f"{what}: one output each is needed, but {'; '.join(wrong)}")
+    extra = sorted(used - set(worked) - set(read))
+    if extra:
+        return Check(name, False, f"{what}, and outputs of another kind of control as well (SERVOn_FUNCTION "
+                                  f"{', '.join(map(str, extra))}): set those to 0")
+    for code in worked:
+        if code not in SCRIPTED:
+            continue
+        s = f"SERVO{on[code][0]}"
+        low, mid, high = (p.get(f"{s}_{w}", math.nan) for w in ("MIN", "TRIM", "MAX"))
+        there = mid - low if p.get(f"{s}_REVERSED") == 1 else high - mid         # how far it can go the way it must
+        if not (low <= mid <= high and (low < mid < high if SCRIPTED[code] == "both" else there > 0)):
+            return Check(name, False, f"{what}: {s}_MIN, _TRIM and _MAX are {low:g}, {mid:g} and {high:g}, which gives "
+                                      f"the output for \"{worked[code]}\" no travel the way it has to go")
+    if kind in ("one", "pedals", "dozer") and (p.get("SCR_ENABLE") != 1 or p.get(CONTROLS_PARAM) != CONTROLS_VERSION):
+        return Check(name, False, f"{what}: drive_controls.lua is not running, or is not this version's. Copy it to "
+                                  "APM/scripts/ on the SD card, set SCR_ENABLE to 1 and restart the autopilot")
+    said = f"{what}: " + ", ".join(f"output {on[code][0]} {text}" for code, text in worked.items()) + (
+        f". Nothing may be wired to {' and '.join(str(on[code][0]) for code in read)}" if read else "")
+    if kind in ("wheel", "pedals"):
+        said += ". It cannot turn on the spot, and no room for a turn is planned: one way only"
+    if want is not None and want != kind:
+        return Check(name, False, f"{said}. The machine was said to have {CONTROLS[want][0]}: load the file for that")
+    if want is None and kind != "levers":
+        return Check(name, None, f"{said}. Is that what this machine has? (--controls {kind} says so)")
+    return Check(name, True, said)
 
 
 def _heading(p: dict[str, float]) -> Check:
@@ -385,7 +452,7 @@ def _rows(path: str | None) -> list[dict]:
 
 def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int | None = 0, min_fix: int = 6,
                   broker: str | None = None, mark: tuple[float, float] | None = None, marks: str | None = None,
-                  margin_m: float = 10.0, seconds: float = 10.0) -> list[Check]:
+                  margin_m: float = 10.0, seconds: float = 10.0, controls: str | None = None) -> list[Check]:
     """`dirtlathe preflight`: every check, in the order they are printed."""
     if machine not in model.machines:
         raise ValueError(f"no machine named {machine!r}")
@@ -396,7 +463,8 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
         out.append(version_check(v.version(), v.kind))
         names = [n for group, _, _ in VEHICLE_SETUP for n in group]
         params = v.read_params([*wanted_params(relay), *names, "PRX1_TYPE", "PRX2_TYPE", "RNGFND1_TYPE"])
-        out += param_checks(params, relay)
+        params |= v.read_params(script_params(params))
+        out += param_checks(params, relay, controls)
         from_gps = params.get("EK3_SRC1_YAW") in YAW_FROM_GPS
         second = bool(params.get("GPS2_TYPE") or params.get("GPS_TYPE2"))
         if from_gps and second:
