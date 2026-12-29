@@ -168,7 +168,7 @@ distances around the longest, not around the one run**, and a real machine may t
 | A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
-| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.09 m |
+| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.18 m |
 | GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
@@ -178,14 +178,14 @@ distances around the longest, not around the one run**, and a real machine may t
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
 
 **With a lidar on the machine** (`test_a_lidar_on_the_machine`; `lidar_stop 12 ft`, `lidar_slow 30 ft`, 3 mph, 29 December,
-seven runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
+nine runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
 the real firmware, the real bridge and the simulated rover. **No real lidar has been tried, and nothing on a machine.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 21 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
-| The lidar fails | 7 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
-| A thing in its way, seen from afar | 7 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 27 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
+| The lidar fails | 9 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
+| A thing in its way, seen from afar | 9 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
 
 A real lidar adds the time it takes to see, and may take longer to be found failed than the 0.5 s after which the
 firmware gives up the simulated one. With the lidar in the code but none declared, the stops of the table above were taken
@@ -269,7 +269,8 @@ GPS was lost, 1.38 s and 1.24 m after a jump of 11 m, 1.54 s and 1.08 m for a pe
 levers stuck, and 0.85 s after the bridge was killed. With the watchdog script stopped on the autopilot, the rover stood
 3.55 s and 3.91 m later. A stop that is ordered took 1.13 s once, 0.08 s more than the longest before, and a person near
 1.54 s, 0.02 s more: both are in the table now. The rest are within their "Longest", and all are under the 2 s the tests
-allow (the people sensor apart).
+allow (the people sensor apart). Two more runs the same day, with only this page changed, were within these but for the
+tilt stop's distance (1.18 m, in the table) and the relay with the levers stuck (1.66 s, as long as the longest before).
 
 **The tilt stop** was measured by telling the simulated autopilot that it is mounted askew, so that it reads a slope of
 25 % on flat ground, at 3 mph: the time and distance are of the stop, on the flat. **On a real slope a machine takes longer
