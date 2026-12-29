@@ -205,6 +205,12 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,
                       flush=True)
                 adapter.estop()
+            if fault == "vehicleRolledOver" and not escalated:
+                # On its side: levers in neutral are not enough. The engine is cut, for fire and for whoever comes to
+                # help; without a kill relay the vehicle is at least disarmed.
+                escalated = True
+                print(f"dirtlathe: {name}: ROLLED OVER: emergency stop", file=sys.stderr, flush=True)
+                adapter.estop()
             if fault == "killWatchdogLost" and not escalated and getattr(adapter, "relay_on", False) \
                     and time.monotonic() - getattr(adapter, "last_hb", time.monotonic()) < WATCHDOG_LINK_S:
                 # The script on the autopilot that cuts the engine when this bridge dies has not been heard for

@@ -34,9 +34,10 @@ from .. import wire
 from ..checker import Model
 from ..geo import Frame
 from ..grid import points_in_polygon
+from ..takeoff import slope_limit
 from .bus import Bus, parse_broker
 from .guard import site_limits
-from .mavlink import FIX_NAMES, GCS_RANGE, GCS_SYSTEM, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM
+from .mavlink import FIX_NAMES, GCS_RANGE, GCS_SYSTEM, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM, lean
 from .stoptime import Listener, standing
 
 FIRST_SPEED_M_S = 0.45                  # 1 mph, and a hair: the checklist's speed for the first movement
@@ -247,6 +248,19 @@ def mark_check(read: tuple[float, float], mark: tuple[float, float], unit_m: flo
                  f"{said}, and read {then['off_m'] * 100:.1f} cm {(now - then['wall']) / 60:.0f} minutes ago"), row
 
 
+def lean_check(attitude: Any, limit: float) -> Check:
+    """How far the autopilot says the machine leans. An autopilot mounted askew, or never levelled, reads a slope where
+    there is none and none where there is one: a person has to hold it against a level."""
+    if attitude is None:
+        return Check("lean", False, "the autopilot does not say how the machine leans (ATTITUDE): it would be stopped")
+    slope = lean(attitude.roll, attitude.pitch)
+    said = f"it reads {slope * 100:.0f} % (it is stopped at {limit * 100:g} %)" if math.isfinite(slope) else \
+        "it reads as lying on its side"
+    if slope > limit:
+        return Check("lean", False, f"{said}: is the autopilot mounted level, and AHRS_ORIENTATION right?")
+    return Check("lean", None, f"{said}: hold a level against the machine's frame and compare")
+
+
 def version_check(msg: Any, vehicle_type: int | None) -> Check:
     """The firmware: an ArduPilot Rover, and the version the failsafe times were measured on."""
     if vehicle_type != MAV_TYPE_ROVER:
@@ -360,10 +374,11 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
             # "Send me this message": the second receiver's report (GPS2_RAW, 124), twice a second. A port sends it
             # only if asked, and of two receivers that make a pair it is the second that has the heading.
             v.m.mav.command_long_send(v.system, v.component, 511, 0, 124, 1e6 / 2, 0, 0, 0, 0, 0)
+        v.m.mav.command_long_send(v.system, v.component, 511, 0, 30, 1e6 / 5, 0, 0, 0, 0, 0)    # ATTITUDE, 5 a second
         # The position is judged by what comes from here on: one that has stopped coming must not pass on its last word.
         v.track.clear()
         v.antenna.clear()
-        for old in ("GPS_RAW_INT", "GPS2_RAW", "GLOBAL_POSITION_INT"):
+        for old in ("GPS_RAW_INT", "GPS2_RAW", "GLOBAL_POSITION_INT", "ATTITUDE"):
             v.newest.pop(old, None)
         v.now.pop("ekf", None)
         v.listen(seconds)
@@ -378,6 +393,7 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
             x, y = frame.wgs84_to_local(where.lat / 1e7, where.lon / 1e7)
             at = (float(x), float(y))
         out += position_checks(gps, v.now.get("ekf"), wander, at, site_limits(model, margin_m)[0], min_fix)
+        out.append(lean_check(v.newest.get("ATTITUDE"), slope_limit(model.machines[machine])))
         if from_gps:
             out.append(yaw_check(gps, v.newest.get("GPS2_RAW"), second))
     finally:

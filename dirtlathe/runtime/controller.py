@@ -38,8 +38,10 @@ import numpy as np
 from .. import ast as A
 from .. import wire
 from ..checker import Model
+from ..density import Tests
 from ..schedule import CAUSES, Stoppage
-from ..sim import Events, Sim
+from ..sim import UNROLLED, Events, Sim
+from ..takeoff import steep, steep_text, work_area
 from .bus import Bus, Clock, tolerant
 from .guard import Beat
 
@@ -78,15 +80,22 @@ REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them wer
 CHILD_EXIT_S = 5.0         # how long the baseline's child process gets to end when asked, before it is killed
 
 
+# The words of `proximity(a, b)` that ask the people sensors. Nothing reports a vehicle that is not one of the program's
+# machines, so `vehicle` counts whatever the sensors report, as `person` does (the checker says so).
+PEOPLE = frozenset({"person", "vehicle"})
+
+
 def _r3(t: float | None) -> float | None:
     """A site time in minutes rounded to a thousandth of a minute (0.06 s), or None."""
     return None if t is None else round(t, 3)
 
 
 def _uses_proximity(node: Any) -> bool:
-    """Whether a condition calls `proximity(...)` (the only way a rule reads people sensors)."""
+    """Whether a condition calls `proximity(...)` with people on one side (the only way a rule reads people sensors).
+    A rule that keeps machines apart, `proximity(machine, machine)`, looks at no person and does not count."""
     if isinstance(node, A.Call):
-        return node.fn == "proximity" or any(_uses_proximity(a) for a in node.args)
+        return (node.fn == "proximity" and bool(PEOPLE & {getattr(a, "name", "") for a in node.args})) \
+            or any(_uses_proximity(a) for a in node.args)
     if isinstance(node, A.Attr):
         return _uses_proximity(node.obj)
     if isinstance(node, A.Not):
@@ -96,8 +105,17 @@ def _uses_proximity(node: Any) -> bool:
     return False
 
 
+def _keeps_apart(node: Any) -> bool:
+    """Whether a condition measures the distance between machines."""
+    if isinstance(node, A.Call):
+        return node.fn == "proximity" and not PEOPLE & {getattr(a, "name", "") for a in node.args}
+    if isinstance(node, A.Not):
+        return _keeps_apart(node.expr)
+    return isinstance(node, A.BinOp) and (_keeps_apart(node.left) or _keeps_apart(node.right))
+
+
 def _has_people_rule(model: Model) -> bool:
-    """Whether the program has any rule whose `when` condition calls `proximity(...)`."""
+    """Whether the program has any rule whose `when` condition asks how near people are."""
     return any(_uses_proximity(r.get("when")) for r in model.rules.values())
 
 
@@ -167,6 +185,10 @@ class Controller(Sim):
         self.rain = 0.0
         self.estop = False
         self.last_delivery: tuple | None = None                    # the delivery message booked last
+        # The density tests reported for each zone (see `density.py`), and the last such message booked.
+        self.density = {n: Tests(self.density_target(n), int(z.get("density_tests") or 0), self.u)
+                        for n, z in model.zones.items()}
+        self.last_test: tuple | None = None
         # Order ids must not repeat when the controller is restarted in the middle of a job: a machine (or the
         # simulated world) that has already done "strip_A-5" would take a new order of that name for the old one
         # and report it finished without working. So every run of the controller tags its ids with its start time.
@@ -186,6 +208,12 @@ class Controller(Sim):
             what = "sensor" if len(self.expected) == 1 else "sensors"
             self.log(f"WARNING: expected people {what} {names} will not stop anything: the program has no rule "
                      "about people (add a rule with proximity(person, machine))")
+        if live and len(model.machines) > 1 and not any(_keeps_apart(r.get("when")) for r in model.rules.values()):
+            # Two machines in one zone each keep to their own window, and nothing else keeps them apart.
+            self.log(f"NOTE: {len(model.machines)} machines and no rule to keep them apart. One is, for example: "
+                     "when proximity(machine, machine) < 40 ft do stop all")
+        if live and (st := steep(model, self.z_start, self.stages.subgrade, work_area(self), self.cell, self.u)):
+            self.log(steep_text(st))
 
     # -- outgoing -------------------------------------------------------------------------
     def emit(self, topic: str, msg: dict) -> None:
@@ -305,6 +333,8 @@ class Controller(Sim):
                                     msg.get("measure") == "loose", msg.get("measure") == "mass"):
                     self.log(f"delivery ignored: no stockpile '{name}' in the program" if name not in self.stock
                              else f"delivery to '{name}' ignored: its amount could not be counted")
+        elif kind == "density":
+            self.density_test(msg)
         elif kind == "estop":
             pressed = msg.get("pressed") is not False       # as on the machines: only a clear release is one
             if pressed != self.estop:
@@ -314,6 +344,49 @@ class Controller(Sim):
                 else:
                     self._close("estop")
             self.estop = pressed
+
+    def density_test(self, msg: dict) -> None:
+        """Book a density test (`dirtlathe density`), or take back a zone's last one. A message the broker delivers
+        twice is booked once. One that cannot be read is said and books nothing."""
+        key = (msg.get("headerId"), msg.get("timestamp"), msg.get("zone"))
+        if key == self.last_test:
+            return
+        self.last_test = key
+        name = str(msg.get("zone"))
+        tests = self.density.get(name)
+        if tests is None:
+            self.log(f"density test ignored: no zone '{name}' in the program")
+            return
+        if msg.get("strike") is True:
+            gone = tests.strike()
+            self.log(f"zone {name}: " + (f"density test of {gone.share * 100:g} % taken back" if gone else
+                                         "no density test to take back"))
+            self.events += 1
+            return
+        x, y = msg.get("x"), msg.get("y")
+        try:
+            at = (float(x), float(y)) if x is not None and y is not None else None
+            share = float(msg["percent"]) / 100
+            good = tests.add(share, at)
+        except (KeyError, TypeError, ValueError) as e:
+            self.log(f"density test for zone '{name}' ignored: {e}")
+            return
+        where = f" at ({at[0]:g}, {at[1]:g})" if at else ""
+        self.log(f"zone {name}: density test {share * 100:g} %{where}, " + ("passed" if good else
+                 f"FAILED (the zone asks for {tests.target * 100:g} %): rework that ground and test it again there"))
+        late = [n for n, t in self.m.tasks.items()
+                if t.get("zone") == name and t["op"] == "compact" and self.done_at[n] is not None]
+        if not good and late:
+            # The planner does not reopen a task: what was built on the strength of it may already lie on top.
+            self.log(f"zone {name}: {', '.join(late)} was already done when this test failed: nothing goes back to it "
+                     "by itself. Stop the site (`dirtlathe delay`) if work above it must wait")
+        self.events += 1
+
+    def compaction(self, zone: str) -> float:
+        """As the simulator's (where the roller has been), held down by the density tests that say otherwise."""
+        rolled = super().compaction(zone)
+        tests = self.density.get(zone)
+        return rolled if tests is None else min(rolled, tests.cap())
 
     def detection(self, msg: dict) -> None:
         """Take in what a people sensor says: somebody at a place, nobody, or that it cannot tell.
@@ -445,8 +518,8 @@ class Controller(Sim):
         """How far along each task is, 0 to 1, from the latest survey.
 
         Cut and fill: the share of the earth to move, as first measured after the task started, that has been moved.
-        Finish: the share of the zone within tolerance. Compaction: how far from 85 % to the target. A task with no
-        zone (a haul) counts as half done while under way.
+        Finish: the share of the zone within tolerance. Compaction: the share of the loose fill that is rolled. A task
+        with no zone (a haul) counts as half done while under way.
         """
         out: dict[str, float] = {}
         for n, t in self.m.tasks.items():
@@ -465,9 +538,7 @@ class Controller(Sim):
             if t["op"] == "finish":
                 out[n] = float((np.abs(r) <= tol).mean()) if r.size else 0.0
             elif t["op"] == "compact":
-                q = self.m.zones[zone].get("compaction")
-                want = float(q.si) if q is not None else 0.95
-                out[n] = float(np.clip((self.compaction(zone) - 0.85) / max(want - 0.85, 1e-6), 0, 1))
+                out[n] = float(np.clip(1 - (self.density_target(zone) - self.compaction(zone)) / UNROLLED, 0, 1))
             else:
                 # Earth still to move: how far each cell is beyond the tolerance (above it for a cut, below it for
                 # a fill), summed. Progress is that against the same sum at the first survey after the task began,
@@ -579,8 +650,11 @@ class Controller(Sim):
                 f[u] |= v
 
     def proximity(self, a: str, b: str) -> float:
-        """The smallest distance between any detected person and any machine, in metres (infinite when nobody is
-        detected). The arguments are the two names in the program's `proximity(a, b)`.
+        """The smallest distance in metres between any `a` and any `b`: `person` (`vehicle` counts the same), `machine`
+        (every machine) or one machine by name. Infinite when there is nothing to measure between.
+
+        Between machines it is the distance between their reported positions, not between their nearest edges, so a
+        limit has to allow for their size. A machine that has fallen silent counts where it was last seen.
 
         A detection with a radius means "somewhere within this circle", so the distance counts from the edge of
         the circle nearest the machine: the cautious reading.
@@ -588,6 +662,10 @@ class Controller(Sim):
         A people sensor silent for 15 s (4 s on a site of real machines) counts as seeing a person everywhere
         (distance 0) until it reports again.
         """
+        if not PEOPLE & {a, b}:
+            return self._between(self._named(a), self._named(b))
+        # The side that is not people. (`proximity(person, vehicle)`: the vehicles are the machines.)
+        near = self._named(b if a in PEOPLE else a)
         now = time.monotonic()
         if self.live and not self.sensor_seen:
             # The program has a rule about people and nothing on this site looks for them. Going on would look like
@@ -612,7 +690,18 @@ class Controller(Sim):
         if silent or any(r == math.inf for _, _, r in self.people.values()):
             return 0.0                               # a person who may be anywhere is near, wherever the machines are
         d = [max(0.0, math.hypot(px - s["x"], py - s["y"]) - r) for px, py, r in self.people.values()
-             for s in self.mstate.values() if s["x"] is not None]
+             for n, s in self.mstate.items() if n in near and s["x"] is not None]
+        return min(d) * self.u if d else math.inf
+
+    def _named(self, subject: str) -> set[str]:
+        """The machines a word of `proximity(a, b)` stands for: the one of that name, or all of them."""
+        return {subject} if subject in self.mstate else set(self.mstate)
+
+    def _between(self, one: set[str], other: set[str]) -> float:
+        """The smallest distance between a machine of `one` and a different one of `other`, in metres."""
+        at = {n: (s["x"], s["y"]) for n, s in self.mstate.items() if s["x"] is not None}
+        d = [math.hypot(at[m][0] - at[n][0], at[m][1] - at[n][1])
+             for m in one & at.keys() for n in other & at.keys() if m != n]
         return min(d) * self.u if d else math.inf
 
     def weather(self, kind: str) -> float:
@@ -683,6 +772,9 @@ class Controller(Sim):
             "stockpiles": {n: round(v * self.u ** 3, 2) for n, v in self.stock.items()},
             "fill": self.fill_short(),
             "measured": self._measured(),
+            # Only the zones where a density is asked for or was tested. `tests` 0: rolled, and no density known.
+            "density": {n: t.summary() for n, t in self.density.items()
+                        if t.taken or t.need or self.m.zones[n].get("compaction")},
             "stopped": [{"cause": s.cause, "label": s.label, "note": s.note, "since": s.start}
                         for s in self.open_stop.values()],
             "finds": self.finds[-40:], "by_hand": self.by_hand,
@@ -707,6 +799,7 @@ class Controller(Sim):
         r.pop("true_ground", None)           # the controller cannot know the truth; the world reports it
         r.pop("ledger_error", None)
         r["abandoned_passes"] = self.abandoned
+        r["density"] = self.status()["density"]
         return r
 
 

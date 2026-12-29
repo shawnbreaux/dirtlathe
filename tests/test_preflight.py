@@ -229,7 +229,7 @@ def test_against_the_stand_in_vehicle(tmp_path, capsys):
     marks = tmp_path / "marks.jsonl"
     try:
         got = of(run_preflight(model, "dz1", url, frame, 0, mark=(50.0, 50.0), marks=str(marks), seconds=3.0))
-        assert {k for k, ok in got.items() if ok is None} == {"firmware", "known mark"}, got  # no version; one reading
+        assert {k for k, ok in got.items() if ok is None} == {"firmware", "lean", "known mark"}, got   # one reading
         assert False not in got.values() and got["on the site"] and got["standing still"]
         assert json.loads(marks.read_text())["off_m"] < 0.02
         rover.pos_on = rover.gps_on = False                            # nothing comes any more: nothing passes

@@ -40,6 +40,8 @@ FLEX_COVER = 12 * INCH             # stone over a flexible pipe's crown
 BEDDING = ("no. 57", 6 * INCH)     # under any pipe
 TRENCH_CUT = 0.6096                # the most an excavator takes in one pass along the trench, m (2 ft)
 OSHA_DEPTH = 5 * 0.3048            # a trench this deep or deeper needs a protective system (29 CFR 1926.652)
+EGRESS_DEPTH = 4 * 0.3048          # and from here a way out within 25 ft of everyone in it (1926.651(c)(2))
+ENGINEER_DEPTH = 20 * 0.3048       # deeper than this an engineer designs the protection (Subpart P, Appendix F)
 
 
 def outside(m: Material, d: float) -> float:
@@ -126,7 +128,10 @@ def cells(p: Pipe, xs: np.ndarray, ys: np.ndarray, u: float) -> tuple[np.ndarray
     # side. The trench is the cells within half its width of the line, between the line's two ends.
     s, off = line.project(p.along, gx.ravel(), gy.ravel())
     total = line.length(p.along)
-    mk = ((np.abs(off) <= p.width / u / 2) & (s >= 0) & (s <= total)).reshape(gx.shape)
+    # A trench narrower than a cell takes the cells its line runs through. Whether it hit any cell's centre used to
+    # depend on where the line lay between them: a 0.8 m trench along the edge of 1 m cells was not dug at all.
+    cell = min(abs(float(xs[1] - xs[0])), abs(float(ys[1] - ys[0]))) if len(xs) > 1 and len(ys) > 1 else 0.0
+    mk = ((np.abs(off) <= max(p.width / u, cell * (1 + 1e-9)) / 2) & (s >= 0) & (s <= total)).reshape(gx.shape)
     frac = np.clip(s / max(total, 1e-9), 0, 1).reshape(gx.shape)
     inv = (p.invert[0] + (p.invert[1] - p.invert[0]) * frac) / u
     return mk, inv
@@ -219,6 +224,13 @@ def imply(model: Model, base: np.ndarray, xs: np.ndarray, ys: np.ndarray, u: flo
         log(f"pipe '{name}': added {', '.join(x[0] for x in tasks)} ({p.diameter / INCH:.0f} in {p.material.label}, "
             f"trench {p.width / INCH:.0f} in wide ({drawn / INCH:.0f} in on the grid), up to {deep / 0.3048:.1f} ft "
             "deep)")
+        if deep >= EGRESS_DEPTH:
+            log(f"pipe '{name}': the trench is {deep / 0.3048:.1f} ft deep at most: before anyone enters it, a ladder "
+                "or other way out within 25 ft of them, spoil and machines kept 2 ft or more from the edge, and a "
+                "competent person's inspection each day (29 CFR 1926.651)")
+        if deep > ENGINEER_DEPTH:
+            log(f"pipe '{name}': over 20 ft deep, its protective system must be designed by a registered professional "
+                "engineer (29 CFR 1926 Subpart P)")
         if deep >= OSHA_DEPTH:
             log(f"pipe '{name}': the trench is {deep / 0.3048:.1f} ft deep at most: 5 ft or deeper needs a protective "
                 "system (sloping, shoring or a trench box) before anyone enters it (29 CFR 1926.652)")

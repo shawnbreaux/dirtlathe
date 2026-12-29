@@ -27,6 +27,9 @@ Safety mapping:
 * the vehicle leaves AUTO or disarms without being told to (its own failsafe, or the transmitter) → it is not sent
   off again until a `resume`;
 * no vehicle heartbeat for 3 s → `safetyState` stopped (vehicleLinkLost);
+* the machine leans more than its `max_slope` (25 % unless the program says) for 0.3 s → HOLD (vehicleTilted); past
+  45 degrees → the e-stop, which cuts the engine (vehicleRolledOver); its lean not reported for 1 s → HOLD
+  (vehicleTiltUnknown). It needs a person's `resume` after any of them;
 * a person driving it (armed in MANUAL, ACRO, STEERING or SIMPLE, from the RC transmitter or a ground
   station) → `safetyState` stopped (vehicleManualMode), and the bridge sends it no mode or arming commands, so
   it never fights the person for the machine. Handing it back (switching to HOLD) leaves the machine stopped
@@ -54,8 +57,9 @@ from typing import Any
 # pymavlink chooses its protocol version when it is first imported: ask for MAVLink 2 before that can happen.
 os.environ.setdefault("MAVLINK20", "1")
 
-from ..checker import Model
+from ..checker import DEFAULT_MAX_SLOPE, Model
 from ..geo import Frame
+from ..takeoff import slope_limit
 from ..units import Quantity
 from .blade import Blade
 from .bridge import other_bridge, run_bridge
@@ -77,6 +81,9 @@ HEIGHT_FRESH_S = 1.0                  # a height older than this is not graded b
 VEHICLE_LINK_TIMEOUT_S = 3.0
 FIX_FRESH_S = 1.0                     # a fix type not reported again within this is no fix (GPS_RAW_INT comes at 5 Hz)
 POSITION_FRESH_S = 1.0                # nor is a position (GLOBAL_POSITION_INT comes at 10 Hz)
+TILT_FRESH_S = 1.0                    # nor is a lean (ATTITUDE comes at 10 Hz)
+TILT_FOR_S = 0.3                      # it must lean too far for this long: a clod under one track is over by then
+ROLLED_SLOPE = 1.0                    # 45 degrees, as rise over run: no machine works like this, it is going over
 MAX_H_ACC_M = 0.15                    # an RTK receiver that puts its own error above this is not working as one
 DISAGREE_M = 2.0                      # the receiver's position and the autopilot's estimate may differ by this much
 BEAT_S = 0.2                          # how often this bridge sends its heartbeat: three may be lost before the failsafe
@@ -140,6 +147,13 @@ VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
 GCS_RANGE = "MAV_GCS_SYSID_HI"
 
 
+def lean(roll: float, pitch: float) -> float:
+    """How far a machine leans, whichever way, from its roll and pitch (radians): the slope of the plane it stands on,
+    as rise over run. Infinite once it lies on its side or beyond."""
+    up = math.cos(roll) * math.cos(pitch)                # the cosine of the angle between its own "up" and the real one
+    return math.inf if not up > 1e-6 else math.sqrt(max(0.0, 1.0 - up * up)) / up
+
+
 def bearing_to_heading(bearing_deg: float, frame: Frame) -> float:
     """Compass bearing (degrees clockwise from north) to a site heading (radians from +x, CCW)."""
     return (math.pi / 2 - math.radians(bearing_deg - frame.rotation_deg)) % (2 * math.pi)
@@ -196,7 +210,8 @@ class Vehicle:
 
     def __init__(self, url: str, frame: Frame, min_fix: int = 6, timeout: float = 30.0,
                  fences: list[tuple] | None = None, blade_servo: int | None = None, blade_gps2: bool = False,
-                 kill_relay: int | None = None, top_speed: float | None = None):
+                 kill_relay: int | None = None, top_speed: float | None = None,
+                 max_slope: float = DEFAULT_MAX_SLOPE):
         """Connect and wait up to `timeout` seconds for the vehicle's heartbeat.
 
         `url` is a pymavlink connection string (for example `udpin:0.0.0.0:14550` or `/dev/ttyUSB0`). `frame`
@@ -212,7 +227,8 @@ class Vehicle:
         heartbeat, which the watchdog needs), and off again by an e-stop and by `close`. Wired so that the engine
         dies when the relay lets go, the engine also dies when the autopilot loses power or restarts, and when
         this bridge falls silent (see docs/FIELD.md). `top_speed` (m/s) is the machine's own limit, which becomes
-        the autopilot's default speed too, so that it holds whatever becomes of an order's limit.
+        the autopilot's default speed too, so that it holds whatever becomes of an order's limit. `max_slope` (rise
+        over run) is how far the machine may lean before it is stopped.
         """
         try:
             from pymavlink import mavutil
@@ -247,6 +263,11 @@ class Vehicle:
         self.disarming = False                  # an e-stop's disarm not yet confirmed by the vehicle's heartbeat
         self.stop_sent_at = self.estop_at = 0.0
         self.top_speed = top_speed
+        self.max_slope = max_slope
+        self.slope = 0.0                        # how far it leans, rise over run, and when it last said so
+        self.slope_at = time.monotonic()
+        self.over_since: float | None = None    # since when it leans further than it may
+        self.rolled_since: float | None = None  # and since when it lies past 45 degrees
         self.limit: float | None = None         # the current order's speed limit, m/s
         self.in_auto = False                    # it has been seen driving our mission since it was last released
         self.left_auto = False                  # and then stopped by itself, or was stopped by someone
@@ -281,6 +302,7 @@ class Vehicle:
                     self._watched()               # not set up here: at least see that the watchdog watches us
                 self.relay(False)                 # answered for, and off until the bridge is running
                 self.relay_wanted = True
+            self.slope_at = time.monotonic()      # asked for just now: it has `TILT_FRESH_S` to be heard
         except ValueError:
             self.close()
             raise
@@ -305,10 +327,10 @@ class Vehicle:
         """Ask the vehicle for the messages the bridge reads, and how often. An autopilot forgets this when it
         restarts, so it is asked again whenever its heartbeat comes back after a gap (see `poll`).
 
-        GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, EKF_STATUS_REPORT, and GPS2_RAW when the blade's antenna is
-        the second GPS.
+        ATTITUDE, GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, EKF_STATUS_REPORT, and GPS2_RAW when the blade's
+        antenna is the second GPS.
         """
-        for msg_id, hz in ((33, 10), (24, 5), (162, 2), (193, 5), *(((124, 10),) if self.blade_gps2 else ())):
+        for msg_id, hz in ((30, 10), (33, 10), (24, 5), (162, 2), (193, 5), *(((124, 10),) if self.blade_gps2 else ())):
             self.command(511, msg_id, 1e6 / hz)                # MAV_CMD_SET_MESSAGE_INTERVAL
 
     # -- adapter -------------------------------------------------------------------------
@@ -380,7 +402,9 @@ class Vehicle:
         `vehiclePositionDisagrees` when the receiver and the autopilot put it in different places;
         `vehicleStoppedItself` when it left our mission without being told to (its own failsafe, or someone on the
         transmitter: either way it is not to be sent off again); `stopUnconfirmed` when an e-stop has not been
-        confirmed: use the button on the machine; `vehicleEmergencyStopped` after an e-stop, for as long as this bridge
+        confirmed: use the button on the machine; `vehicleTilted` when it leans further than its `max_slope`,
+        `vehicleRolledOver` past 45 degrees, and `vehicleTiltUnknown` when its lean is no longer reported;
+        `vehicleEmergencyStopped` after an e-stop, for as long as this bridge
         runs: it arms the vehicle no more. Else None.
         """
         now = time.monotonic()                  # read once: every age below is measured from the same moment
@@ -400,6 +424,12 @@ class Vehicle:
             return "vehicleFenceBreach"
         if self.stopped_hard:
             return EMERGENCY_STOPPED
+        if self.rolled_since is not None and now - self.rolled_since >= TILT_FOR_S:
+            return "vehicleRolledOver"
+        if self.over_since is not None and now - self.over_since >= TILT_FOR_S:
+            return "vehicleTilted"
+        if now - self.slope_at > TILT_FRESH_S:
+            return "vehicleTiltUnknown"
         if self.disagree >= 2:
             return "vehiclePositionDisagrees"
         return "vehicleStoppedItself" if self.left_auto else None
@@ -471,6 +501,11 @@ class Vehicle:
             self.pose, self.pose_at = (float(x), float(y), h), now
             if not self.blade_gps2:
                 self._height(msg.alt)                  # as the autopilot's position estimate has it
+        elif t == "ATTITUDE":
+            slope = lean(msg.roll, msg.pitch)          # not a number: infinite, as `lean` has it, and so too far
+            self.slope, self.slope_at = slope, now
+            self.over_since = (self.over_since or now) if slope > self.max_slope else None
+            self.rolled_since = (self.rolled_since or now) if slope > ROLLED_SLOPE else None
         elif t == "GPS2_RAW" and self.blade_gps2 and msg.fix_type >= self.min_fix:
             self._height(msg.alt)                      # the antenna on the blade, and only on a fix good enough
         elif t == "GPS_RAW_INT":
@@ -974,7 +1009,8 @@ def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, mi
     vehicle = Vehicle(url, frame, min_fix, fences=fences, blade_servo=blade_servo if blade else None,
                       blade_gps2=bool(blade) and blade_gps2, kill_relay=kill_relay,
                       top_speed=float((model.machines[name].get("max_speed") or Quantity(3, "mph")).si)
-                      if name in model.machines else None)
+                      if name in model.machines else None,
+                      max_slope=slope_limit(model.machines.get(name, {})))
     return run_bridge(model, name, broker, vehicle, sim_world, max_wall_s, blade=(blade, vehicle) if blade else None,
                       margin_m=margin_m)
 

@@ -1,7 +1,7 @@
 """Lexer, parser, checker and evaluator."""
 import numpy as np
 import pytest
-from conftest import MINI, errors
+from conftest import EXAMPLE, MINI, errors
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -120,6 +120,13 @@ RULE = "rule r {{ when {cond}; do {act} }}\n"
     ("age(t) > 1 min", "stop all", "is a task, expected a probe"),
     ("residual(A) > 1 ft or done(t)", "pause [t, d1]", None),
     ("weather(wind) > 30 mph", "slow class dozer 3 mph", None),
+    ("weather(rain) > 30 mph", "stop all", "is a rate"),
+    ("weather(wind) > 1 in/h", "stop all", "is a speed"),
+    ("proximity(machine, machine) < 40 ft", "stop all", None),
+    ("proximity(person, d1) < 40 ft", "stop all", None),
+    ("proximity(person, A) < 40 ft", "stop all", "'A' is a zone"),
+    ("proximity(d1, d1) < 40 ft", "stop all", "distance to itself"),
+    ("proximity(person, person) < 40 ft", "stop all", "not measured"),
 ])
 def test_rule_checks(cond, act, message):
     """Rule conditions and actions are checked: units must match what is compared, names must exist, actions need
@@ -786,3 +793,33 @@ def test_a_task_field_nothing_acts_on_is_warned_of(field):
     name = field.split()[0]
     assert not [d for d in diags if d.level == "error"], [d.msg for d in diags]
     assert [d.msg for d in diags if f"`{name}` is read and not yet acted on" in d.msg]
+
+
+def test_programs_that_make_no_sense_are_refused():
+    """Each of these passed the check before 0.0.23, and ran: with a survey every -5 minutes, a zone that enclosed
+    nothing, or a task that could never be done."""
+    def said(old, new):
+        """The errors of the minimal program with one piece of it changed."""
+        assert old in MINI, old
+        return " ".join(errors(MINI.replace(old, new)))
+    assert "cannot be" in said("rate 10 min", "rate -5 min") and "cannot be" in said("rate 10 min", "rate 0 min")
+    area = MINI[MINI.index("area rect"):]
+    area = area[:area.index(")", area.index(")") + 1) + 1]
+    assert "enclose no area" in said(area, "area rect (0, 0) (0, 10)")
+    assert "crosses itself" in said(area, "area polygon [(0, 0), (10, 10), (10, 0), (0, 5)]")
+    assert "encloses no area" in said(area, "area polygon [(0, 0), (5, 5), (10, 10)]")
+    assert said(area, "area polygon [(0, 0), (10, 0), (10, 10), (5, 5), (0, 10)]") == ""        # a notch is no crossing
+
+
+def test_compaction_no_ground_can_reach_is_refused():
+    """`until compaction(C) >= 98 %` in a zone rolled to 95 % would wait for ever; under an `or` it may."""
+    with open(EXAMPLE, encoding="utf-8") as f:
+        src = f.read()
+    asks = "until  done(top_up_C) and compaction(C) >= 95 %"
+    assert errors(src) == []
+    errs = errors(src.replace(asks, asks.replace("95 %", "98 %")))
+    assert len(errs) == 1 and "never be done" in errs[0] and "98 %" in errs[0]
+    assert errors(src.replace(asks, asks.replace("95 %", "98 %")).replace("compaction 95 %", "compaction 98 %")) == []
+    assert errors(src.replace(asks, "until  done(top_up_C) or compaction(C) >= 98 %")) == []
+    assert "zone 'C' lies wholly outside" in " ".join(errors(src.replace("rect (85, 0) (160, 100)",
+                                                                       "rect (850, 0) (1600, 100)")))

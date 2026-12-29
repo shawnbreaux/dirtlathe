@@ -4,11 +4,13 @@
     Try it on a model        sim (the reference simulator)
     Start from a design      plan (LandXML grading model -> dirtlathe program), inspect (what a LandXML file holds),
                              level (design a levelled field), swale (design a drainage swale)
+    Price it                 takeoff (cut, fill, import and export, stone, trenches)
     Work with field data     export, terrain, score, nmea
     One page for all of it   ui (import, check, simulate, run, live map, e-stop, fill, in the browser;
                              --remote: on paired phones too)
     Run a site               run (controller), monitor (dashboard), estop, resume (after a stop), deliver (fill),
                              delay (stop work for a cause), obstacle (report a find: rock, material),
+                             density (report a compaction test),
                              schedule (files for project managers)
     Connect site sensors     sense (people from cameras, rain from a gauge), terrain --watch (scans as they arrive),
                              wifi-fit (fit the Wi-Fi distance model to a walk)
@@ -154,8 +156,14 @@ def main(argv=None) -> None:
     add_field_commands(sub)
     a = ap.parse_args(argv)
     from .session import recording
-    with recording(a.cmd, sys.argv[1:] if argv is None else argv, getattr(a, "file", None)):
-        _command(a)
+    try:
+        with recording(a.cmd, sys.argv[1:] if argv is None else argv, getattr(a, "file", None)):
+            _command(a)
+    except BrokenPipeError:
+        # Whoever read the output has gone (`dirtlathe sim ... | head`). Every command's own cleanup has run by now.
+        # Python would trip over the same pipe once more as it closes: give it somewhere to write.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(141)                                    # as a program ended by SIGPIPE
 
 
 def _command(a) -> None:
@@ -693,6 +701,22 @@ def add_field_commands(sub) -> None:
     p.add_argument("--loose", action="store_true",
                    help="the volume is as it lies in the truck or the pile, not bank volume")
     p.add_argument("--broker", default="localhost:1883")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("density", help="report a field density test: one that fails holds the zone back until its "
+                                       "retest passes")
+    p.add_argument("file")
+    p.add_argument("zone", help="the zone's name in the program")
+    p.add_argument("percent", type=float, nargs="?", help="the result, in percent of the reference (Proctor) density")
+    p.add_argument("--at", metavar="X,Y", type=_pair, help="where it was taken, in site coordinates (a retest within "
+                                                           "3 m of a failed test makes it good)")
+    p.add_argument("--strike", action="store_true", help="take back the zone's last test, entered by mistake")
+    p.add_argument("--note", default="", help="e.g. the test's number, or the lift")
+    p.add_argument("--broker", default="localhost:1883")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("takeoff", help="quantities before the job: cut, fill, import and export, stone by weight, "
+                                       "trenches, truck loads")
+    p.add_argument("file")
+    p.add_argument("--truck", metavar="VOLUME", help="the loose load of one truck, e.g. '14 yd3', to count loads")
     p.add_argument("--json", action="store_true")
     p = sub.add_parser("estop", help="press (or release) the site e-stop from the supervisor's computer")
     p.add_argument("file")
@@ -1481,6 +1505,52 @@ def cmd_deliver(model, a) -> None:
            "measure": "mass" if mass else "loose" if a.loose else "bank"}, a.json)
 
 
+def cmd_density(model, a) -> None:
+    """`dirtlathe density`: tell the running controller the result of a field density test, or take back the last."""
+    from . import wire
+    from .density import Tests
+    from .runtime.bus import Bus
+    from .units import length_unit_si
+    if a.zone not in model.zones:
+        raise ValueError(f"the program declares no zone '{a.zone}' (it has {', '.join(model.zones)})")
+    if (a.percent is None) != a.strike:
+        raise ValueError("give the test's result in percent, or --strike to take the last one back")
+    z = model.zones[a.zone]
+    q = z.get("compaction")
+    tests = Tests(float(q.si) if q is not None else 0.95, unit_m=length_unit_si(model.site["units"]))
+    passed = None if a.strike else tests.add(a.percent / 100, a.at)        # ValueError for a result no soil gives
+    poly = (z.get("area") or {}).get("polygon")
+    if a.at and poly:
+        import numpy as np
+
+        from .grid import points_in_polygon
+        if not points_in_polygon(poly, np.array([a.at[0]]), np.array([a.at[1]]))[0]:
+            raise ValueError(f"({a.at[0]:g}, {a.at[1]:g}) is not in zone '{a.zone}'")
+    site = model.site["name"]
+    topic = wire.topic(site, None, "density")
+    bus = Bus(a.broker, f"dirtlathe-density-{os.getpid()}").start([topic])
+    try:
+        x, y = a.at or (None, None)
+        msg = wire.density(site, int(time.time() * 1000) % 2 ** 31, a.zone, a.percent, x, y, a.note, ts=time.time())
+        sent = bus.pub(topic, msg, qos=1, wait=5.0) and _heard(bus, topic, msg)
+    finally:
+        bus.stop()
+    if not sent:
+        sys.exit("dirtlathe: the density test WAS NOT DELIVERED: the broker did not confirm it and pass it on. (A "
+                 "secured broker set up before 0.0.23 refuses it: write its files again with `dirtlathe broker`)")
+    _show({"zone": a.zone, **({"taken back": "the zone's last test"} if a.strike else
+                              {"density": f"{a.percent:g} %", "asked for": f"{tests.target * 100:g} %",
+                               "result": "passed" if passed else "FAILED: rework that ground, then test it again"})},
+          a.json)
+
+
+def cmd_takeoff(model, a) -> None:
+    """`dirtlathe takeoff`: the program's quantities, for an estimate and for ordering material."""
+    from .takeoff import takeoff, text, truck_size
+    r = takeoff(model, os.path.dirname(os.path.abspath(a.file)), truck_size(a.truck) if a.truck else None)
+    print(json.dumps(r, indent=2) if a.json else text(r))
+
+
 def cmd_ui(a) -> None:
     """`dirtlathe ui`: serve the one-page site console on this computer until stopped."""
     from .ui import run_ui
@@ -1614,6 +1684,7 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
                   "preflight": cmd_preflight, "vda5050": cmd_vda5050,
                   "soil-calibrate": cmd_soil_calibrate, "opera": cmd_opera,
                   "resume": cmd_resume, "estop": cmd_estop, "deliver": cmd_deliver, "delay": cmd_delay,
+                  "density": cmd_density, "takeoff": cmd_takeoff,
                   "obstacle": cmd_obstacle, "schedule": cmd_schedule, "sense": cmd_sense,
                   "broker": cmd_broker, "conform": cmd_conform, "drive": cmd_drive, "nav2": cmd_nav2,
                   "blade": cmd_blade,

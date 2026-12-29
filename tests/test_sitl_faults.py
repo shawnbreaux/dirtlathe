@@ -47,7 +47,7 @@ LAT, LON, FT = 34.4459, -85.7197, 0.3048
 SITE = """dirtlathe 0.0.2
 site yard { crs "LOCAL:ft"; units ft; design "d.xml"; existing "e.xml"; boundary rect (0, 0) (400, 200); grid 4 ft }
 probe p { kind static; sensor lidar; rate 5 s; accuracy 0.05 ft; stale_after 30 s }
-machine dz1 { class dozer; blade 10 ft; max_speed 3 mph }
+machine dz1 { class dozer; blade 10 ft; max_speed 3 mph; max_slope 15 % }
 zone pad { role cut; area rect (40, 40) (360, 160); tolerance ±0.1 ft }
 stockpile sp { area rect (370, 80) (395, 120); available 0 yd3 }
 task cut { op cut; zone pad; by dz1; max_cut 0.5 ft per pass; spoil -> sp; until residual(pad).high < 0.1 ft }
@@ -431,6 +431,23 @@ def test_the_controller_falls_silent(field):
     assert rest < 2.0
     ctl.stop_hb.clear()
     threading.Thread(target=ctl._hb, daemon=True).start()
+    stays(f)
+
+
+def test_a_lean_beyond_its_limit(field):
+    """The firmware reports how the machine leans, and past the limit it is at rest within 2 s and stays there. The
+    simulated ground is flat, so the autopilot is told that it sits askew (AHRS_TRIM, 10 degrees at most each way):
+    that is 25 % together, over the 15 % of this site's machine. In every other test here the same limit is in force,
+    and driving, turning and braking on the flat must not once look like a slope."""
+    f, _ = field
+    assert "vehicleTilt" not in f.text("bridge")
+    t0 = time.time()
+    f.rover.set(AHRS_TRIM_X=0.1745, AHRS_TRIM_Y=0.1745)
+    hold, rest, far = f.rover.stops(t0)
+    show("leans 25 %, limit 15 %", hold, rest, far)
+    assert rest < 2.0 and "vehicleTilted" in f.text("bridge"), f.text("bridge")[-500:]
+    assert f.rover.relay is True                                   # held; the engine is not cut
+    f.rover.set(AHRS_TRIM_X=0, AHRS_TRIM_Y=0)
     stays(f)
 
 
