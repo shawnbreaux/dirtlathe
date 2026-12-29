@@ -89,6 +89,8 @@ class Machine(threading.Thread):
                 continue
             except OSError:
                 return
+            if len(data) < 40:                           # not the simulator's
+                continue
             magic, rate, _, *pwm = struct.unpack("<HHI16H", data[:40])
             if magic != 18458:
                 continue
