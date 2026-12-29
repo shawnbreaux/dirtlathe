@@ -8,11 +8,37 @@ where [FIELD_CHECKLIST.md](FIELD_CHECKLIST.md) begins. What can go wrong and wha
 **None of this has been done on a machine.** The settings and commands are tried in ArduPilot Rover 4.7.3's own simulator.
 Pin numbers and port names are from ArduPilot's and the makers' pages, as of December 2026: check them on your board.
 
+## The parts chosen, and why
+
+Looked at again on 29 December 2026: prices, stock and what else there is. Prices are the sellers' that day, without
+tax, freight or duty. **None of these parts has been bought or tried.**
+
+| Part | Choice | Why | Looked at, and not taken |
+|---|---|---|---|
+| Autopilot | [Holybro Pixhawk 6C](https://holybro.com/products/pixhawk-6c), $199 alone, $219.99 with the PM06 power module | The cheapest board with a settings file here. A dearer one adds spare sensors, and what stops the machine is the engine's relay, on any board | Pixhawk 6X, from $388.99 and sold out: a third motion sensor. Cube Orange+, [$545.99 and back-ordered](https://www.getfpv.com/electronics/autopilot-systems/cubepilot-the-cube-orange-standard-set.html). Matek H743: discontinued (below) |
+| Position and heading | A Unicore UM982 with two antennas, as [Holybro's set](https://holybro.com/products/h-rtk-unicore-um982), $249.99 with both antennas and the cables for the Pixhawk | One receiver gives the position and the heading, standing still too | [ArduSimple's kit](https://www.ardusimple.com/product/gnss-compass-starter-kit/) with the same receiver, 399 €: take it if Holybro's is sold out, as it was at three resellers that day |
+| Corrections | A base station of your own: a second set of the same, $249.99 | It needs no mobile data and nobody's account, the two receivers are one make, and the base is a spare for the machine | ArduSimple's UM980 board (223 €) with an antenna (98 €): works as well, costs more, no spare. Alabama's network (ALDOT): lists disagree on whether it is free, and it needs steady mobile data at the field. A [$90 receiver of another make](https://www.waveshare.com/lg290p-gnss-rtk-module.htm) (Quectel LG290P): with it at one end and another make at the other, [one user got no further than RTK float](https://community.sparkfun.com/t/cant-get-better-than-rtk-float-with-the-sparkfun-lg290p-gnss-rtk-breakout-module/67085), and at float the machine does not drive |
+| Moved by hand | A key switch, MANUAL and AUTO, with the key out in both positions, for example [AutomationDirect GCX1420](https://cdn.automationdirect.com/static/specs/centskeyswitches.pdf), $24 with one normally open contact; the second contact block is extra | It works with every computer off, takes the power from the actuators, and the key locks it | A radio transmitter on the autopilot: the bridge's relay would still have to be on. A plug pulled by hand: nothing locks it |
+
+**On the Pixhawk 6C page choose the sensors "ICM42688 + BMI088".** Holybro says the other set (BMI423 + LSM6DSK320X)
+needs another firmware, and nothing here has been looked at for it.
+
+**For which machines.** The three choices are the same for everything dirtlathe is meant to drive; what changes is:
+
+| Machine | What changes |
+|---|---|
+| Tracks or wheels that turn on the spot (mini loader, skid steer, track loader, dozer) | Nothing |
+| Wheels or a frame that steer (truck, wheel loader, grader, scraper, roller) | It cannot turn on the spot, and the autopilot needs other settings than the kit's. If the frame bends in the middle, both antennas go on the same half |
+| An excavator | The antennas on the house give the way the house faces, not the tracks. ArduPilot drives the tracks at most; the digging is another controller's ([MACHINES.md](MACHINES.md)) |
+| 24 V electrics (common on large machines) | The power module takes it (2 to 14 lithium cells, up to 58.8 V). **The relays, the RC kill's supply, the actuators and their controllers have to be 24 V ones**, or run from a converter |
+| Controls worked by valves or over the machine's own network | The key's AUTO relay feeds the valves or the box that sends the messages. If the maker fitted a switch between operator and remote control, use that one and leave it as it is |
+| A rented machine | Everything has to come off again: clamps, and a plug-in lead between the solenoid's own plugs in place of a cut wire. Ask first, in writing |
+
 ## Four things to settle before buying or wiring
 
 - **Which autopilot.** The files here were written for a Matek H743. Its maker says the H743 boards were
   discontinued in June 2026, that none are in stock, and that nearly all sold new since are counterfeit (read on
-  its site, 24 December 2026). `loader_pixhawk6c.param` is the same setup for a Holybro Pixhawk 6C with a UM982:
+  its site, 24 December 2026). The one to buy is the Pixhawk 6C (above). `loader_pixhawk6c.param` is the same setup for a Holybro Pixhawk 6C with a UM982:
   the relay on the first "FMU PWM OUT" (pin 50), no safety switch to wait for, its own compass switched off, and
   its second USB port for `stoptime`. **It has not been tried on a board**: it is read from ArduPilot's page for
   the board and Holybro's list of its ports. Power it from a power module on `POWER1`, not from the Pi's USB.
@@ -21,7 +47,9 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
   - a receiver with two antennas (a Unicore **UM982**, both antennas on the machine a fixed distance apart): `GPS1_TYPE`
     25 and `EK3_SRC1_YAW` 2, with the antennas' offsets as
     [ArduPilot describes](https://ardupilot.org/copter/docs/common-gps-for-yaw.html).
-    `loader_um982.param` (below) holds these settings; or
+    `loader_um982.param` (below) holds these settings. **ArduPilot gives no heading, and does not say why, when the
+    distance between the antennas by those offsets differs from what the receiver measures by more than a fifth** (read in
+    the source of Rover 4.7.3): measure it, to the middle of each antenna; or
   - a compass on the autopilot's I2C port, on a mast well away from the engine and the steel, calibrated on the machine
     with the engine running; or
   - neither (`EK3_SRC1_YAW` 8): ArduPilot then works the heading out from movement. It has none until the machine has been
@@ -33,7 +61,8 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
 - **How the machine is moved by hand.** With the engine kill wired as [FIELD.md](FIELD.md) describes, the engine runs
   only while the bridge holds its relay on, and the bridge cuts it when the machine moves unasked: a person cannot
   drive it off a trailer. FIELD.md's key switch (MANUAL takes the autopilot's relay out of the kill circuit and the
-  power off the actuators' controllers) is what makes that possible. Fit it with the rest of the kill.
+  power off the actuators' controllers, by a relay) is what makes that possible. Fit it with the rest of the kill, and
+  find out how the engine stops before buying it: that decides its contacts.
 - **How the actuator's controller behaves when its signal stops.** dirtlathe keeps the autopilot sending the neutral pulse
   when it is disarmed. If the autopilot loses power there is no pulse, and a Pololu Jrk then stops its actuator **where it
   is**, lever pushed. Set the controller to return to neutral on a lost signal if it can; the engine's relay is what
@@ -116,7 +145,10 @@ engine's relay on. A person starts it, standing at the machine or having it in s
 
 ## 3. RTK corrections
 
-The receiver needs corrections all the time, from a base of your own or a network. RTKLIB's `str2str` on the Pi carries
+The receiver needs corrections all the time, from a base of your own or a network. On Holybro's UM982 the 10-pin plug
+(COM1, 230400 baud) goes to the autopilot's GPS1 port and the USB port (COM3) to the Pi; the base's USB port goes to the
+site computer. [Holybro names the ports](https://docs.holybro.com/gps-and-rtk-system/h-rtk-unicore-um982/factory-setting-and-com-port-allocation)
+and does not say which take corrections: that they come in by USB is to be tried on the bench. RTKLIB's `str2str` on the Pi carries
 them into the receiver's second serial port, apart from everything dirtlathe does:
 
 ```
