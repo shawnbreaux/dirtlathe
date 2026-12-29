@@ -28,6 +28,7 @@ dirtlathe/                  # Core package (~16k loc)
   cli.py                    # `dirtlathe` CLI entrypoint (~1600 loc)
   plan.py / fill.py         # LandXML → program, auto-fill logic
   materials.py              # Soils, aggregates, riprap catalogue
+  density.py / takeoff.py   # Density tests; quantities and steep ground
   pipes.py / stages.py      # Trenching stages, topsoil/subgrade/layer build
   cadfiles.py / surfaces.py # DXF, GeoTIFF, IFC, survey points
   pointcloud.py             # LAS/LAZ/PCD readers
@@ -89,6 +90,7 @@ dirtlathe check   examples/pad_north.dirt      # parse + validate
 dirtlathe explain examples/pad_north.dirt      # plain English summary
 dirtlathe compile examples/pad_north.dirt -o plan.json
 dirtlathe sim     examples/pad_north.dirt --plot result.png
+dirtlathe takeoff examples/pad_north.dirt      # quantities
 dirtlathe ui                              # one-page console on :8090
 ```
 

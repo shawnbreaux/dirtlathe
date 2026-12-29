@@ -180,6 +180,22 @@ def test_a_robot_is_paused_before_it_is_given_an_order():
     assert [t for t, _ in sent] == ["r/instantActions", "r/order"] and "startPause" in sent[0][1]
 
 
+def test_a_silent_robot_is_missed_whatever_the_clock_does(monkeypatch):
+    """How long a VDA 5050 robot had been silent was taken by the time of day: with the computer's clock put back an
+    hour, one that had fallen silent counted as heard from for that hour."""
+    from dirtlathe.runtime import vda5050
+    v = vda5050.Robot.__new__(vda5050.Robot)
+    state = {"operatingMode": "AUTOMATIC", "safetyState": {"activeEmergencyStop": "NONE"}}
+    v.__dict__.update(connection="ONLINE", map_id="yard", state={}, state_at=0.0,
+                      bus=types.SimpleNamespace(drain=lambda t: [("r/state", state)]))
+    v.poll()
+    assert v.fault is None
+    now, mono = time.time(), time.monotonic()
+    monkeypatch.setattr(vda5050, "time", types.SimpleNamespace(
+        time=lambda: now - 3600, monotonic=lambda: mono + vda5050.STATE_STALE_S + 1))
+    assert v.fault == "vehicleLinkLost"
+
+
 def test_an_order_starts_from_where_the_machine_is(monkeypatch):
     """An order that waits on the broker when the bridge starts is taken before the first state message. Its path
     used to begin at the site's origin and not at the machine."""

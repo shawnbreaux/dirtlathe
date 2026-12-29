@@ -20,6 +20,7 @@ control at a time, so a robot used here is taken out of openTCS for the job.
 """
 from __future__ import annotations
 
+import math
 import time
 from datetime import datetime, timezone
 
@@ -54,7 +55,9 @@ class Robot:
         self.header = 0
         self.pose: tuple[float, float, float] | None = None
         self.state: dict = {}
-        self.state_at = 0.0
+        # When the last state came, by a clock that cannot be set: by the time of day, a clock put back an hour let a
+        # robot that had fallen silent count as heard from for that hour.
+        self.state_at = -math.inf
         self.connection = "OFFLINE"
         self.order_id: str | None = None
         self.last_seq = 0
@@ -84,7 +87,7 @@ class Robot:
                 if topic.endswith("/connection"):
                     self.connection = msg.get("connectionState", "OFFLINE")
                 elif topic.endswith("/state"):
-                    self.state, self.state_at = msg, time.time()
+                    self.state, self.state_at = msg, time.monotonic()
                     p = msg.get("mobileRobotPosition")
                     if p and p.get("mapId") == self.map_id:
                         self.pose = (p["x"] / self.u, p["y"] / self.u, float(p["theta"]))
@@ -105,7 +108,7 @@ class Robot:
         is not in an automatic mode; it reports a critical or fatal error.
         """
         st = self.state
-        if self.connection != "ONLINE" or time.time() - self.state_at > STATE_STALE_S:
+        if self.connection != "ONLINE" or time.monotonic() - self.state_at > STATE_STALE_S:
             return "vehicleLinkLost"
         if (st.get("safetyState") or {}).get("activeEmergencyStop", "NONE") != "NONE":
             return "vehicleEstop"
@@ -121,7 +124,7 @@ class Robot:
         None.
         """
         if self.order_id is not None and self.state.get("orderId") != self.order_id \
-                and time.time() - self.ordered_at > ORDER_ACK_S:
+                and time.monotonic() - self.ordered_at > ORDER_ACK_S:
             return "vehicleOrderRejected"            # it never took the order: do not wait on it forever
         return None
 
@@ -141,7 +144,7 @@ class Robot:
         self.bus.pub(f"{self.base}/order", vda_order(self._msg, order, path, self.map_id, self.u, max_speed_ms),
                      qos=1)
         self.order_id, self.last_seq = order["orderId"], 2 * (len(path) - 1)
-        self.paused_sent, self.ordered_at = None, time.time()
+        self.paused_sent, self.ordered_at = None, time.monotonic()
 
     def pause(self, on: bool) -> None:
         """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1).

@@ -105,6 +105,7 @@ dirtlathe explain examples/pad_north.dirt      # the program in plain English
 dirtlathe compile examples/pad_north.dirt -o plan.json    # execution manifest and MQTT topics
 dirtlathe sim     examples/pad_north.dirt --wire messages.jsonl --plot result.png
 dirtlathe sim     examples/pad_north.dirt --open-loop     # same program, one survey, no feedback
+dirtlathe takeoff examples/pad_north.dirt --truck "14 yd3"  # cut, fill, import and truck loads
 ```
 
 ## One page for the whole site
@@ -211,6 +212,8 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe obstacle` | Report a rock, geode or material found; the work stops only if no machine here can deal with it |
 | `dirtlathe schedule` | The planned schedule as MS Project XML, P6 XER, CSV, calendar and PDF; `run --status-dir` keeps it current |
 | `dirtlathe deliver` | Tell the controller that fill or stone has been tipped at a stockpile (by volume or by weight), or how much the stockpile holds now |
+| `dirtlathe density` | Report a density test (nuclear gauge, sand cone): a failed one keeps its zone from counting as compacted until it is reworked and passes |
+| `dirtlathe takeoff` | Quantities before the job: cut, fill, import or export with swell and shrink, stone by weight, pipe trenches, truck loads, and ground too steep for the machines |
 | `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
 | `dirtlathe export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
 | `dirtlathe soil-calibrate` | Roller compaction curves from Project Chrono's soil model |
@@ -300,7 +303,7 @@ zone apron { role finish; area rect (0, 0) (20, 20); layer geotextile; layer "NC
 
 **Pipes** are laid in a trench in five steps: dig along the line to the bottom of the bedding, bed, lay, embed,
 backfill. An excavator does each, and a mixer truck pours flowable fill. Trench width, bedding and embedment follow
-ASTM D2321 and C1479 unless the program says otherwise, and a trench 5 ft or deeper is flagged for a trench box:
+ASTM D2321 and C1479 unless the program says otherwise, and a trench is flagged from 4 ft deep for a way out, from 5 ft for a trench box and over 20 ft for an engineer's design:
 
 ```
 pipe p1 { along [(20, 50), (140, 50)]; invert 94.0 ft 93.0 ft; diameter 15 in; material RCP; spoil -> dirt }
@@ -584,6 +587,7 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/brand.css`, `dirtlathe/brand.py` | The look the pages share: colours and heading font; the colours with a safety meaning stay in each page |
 | `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from, by its material; stockpiles counted by volume or weight |
 | `dirtlathe/materials.py` | The catalogue: soils, topsoil, aggregates, riprap, fabric, paving; their factors, densities and limits |
+| `dirtlathe/density.py`, `dirtlathe/takeoff.py` | Density tests and what they hold back; quantities, and ground too steep for the machines |
 | `dirtlathe/pipes.py` | Pipes: trench, bedding, pipe, embedment, backfill; widths and depths by national practice |
 | `dirtlathe/stages.py` | Topsoil off, earthwork to subgrade, each layer in turn: the targets and the tasks dirtlathe adds |
 | `dirtlathe/landxml_data.py` | Everything a LandXML file holds, and `dirtlathe inspect`'s report |

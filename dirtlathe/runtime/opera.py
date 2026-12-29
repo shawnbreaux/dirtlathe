@@ -43,7 +43,8 @@ from ..grid import SiteGrid, polygon_mask
 from .bridge import run_bridge
 from .bus import Bus, tolerant
 
-# Odometry or joint states older than this (seconds) count as a lost link.
+# Odometry or joint states older than this (seconds) count as a lost link. Measured, like every wait here, by a clock
+# that cannot be set: by the time of day, a computer clock put back hid a lost link for as long as it was put back.
 STALE_S = 1.0
 NAV_RETRIES = 3               # an aborted goal is retried this many times (2 s apart) before the order fails
 UNAVAILABLE_S = 10.0          # a missing action server is reported after this, and still retried
@@ -272,7 +273,7 @@ class _Odom:
     def __init__(self, ros: Ros, topic: str, frame: MapFrame):
         """Subscribe to a nav_msgs/Odometry topic."""
         from nav_msgs.msg import Odometry
-        self.frame, self.z, self.at, self.speed = frame, 0.0, 0.0, 0.0
+        self.frame, self.z, self.at, self.speed = frame, 0.0, -math.inf, 0.0
         self.pose: tuple[float, float, float] | None = None
         ros.node.create_subscription(Odometry, topic, self._cb, 10)
 
@@ -285,11 +286,11 @@ class _Odom:
         self.pose = (float(s[0]), float(s[1]), (_yaw(p.orientation) - self.frame.yaw) % (2 * math.pi))
         tw = m.twist.twist
         self.speed = max(math.hypot(tw.linear.x, tw.linear.y), abs(tw.angular.z))
-        self.z, self.at = float(s[2]), time.time()
+        self.z, self.at = float(s[2]), time.monotonic()
 
     def fresh(self) -> bool:
         """Has odometry arrived within the last second?"""
-        return time.time() - self.at < STALE_S
+        return time.monotonic() - self.at < STALE_S
 
 
 class Carrier:
@@ -367,7 +368,7 @@ class Carrier:
         """
         if not self.odom.fresh():
             return "vehicleLinkLost"
-        if self.state == "waiting" and time.time() - self.waiting_since > UNAVAILABLE_S:
+        if self.state == "waiting" and time.monotonic() - self.waiting_since > UNAVAILABLE_S:
             return "vehicleNavUnavailable"
         return None
 
@@ -378,17 +379,17 @@ class Carrier:
 
     def poll(self) -> None:
         """Retry a goal Nav2 was not ready for, and repeat the speed limit once a second."""
-        if self.state == "waiting" and time.time() - self.tried_at > 1.0:   # Nav2 not there yet: retry
+        if self.state == "waiting" and time.monotonic() - self.tried_at > 1.0:   # Nav2 not there yet: retry
             with self.lock:
                 if self.state == "waiting":
-                    self.tried_at = time.time()
+                    self.tried_at = time.monotonic()
                     self._send()
         # the limit is repeated: a message sent before the controller's subscription has matched is lost
-        if time.time() - self.speed_at > 1.0 and self.state in ("driving", "paused", "dumping"):
+        if time.monotonic() - self.speed_at > 1.0 and self.state in ("driving", "paused", "dumping"):
             msg = self.SpeedLimit(percentage=not self.max_speed, speed_limit=float(self.max_speed or 100.0))
             msg.header.frame_id = "map"
             self.speed_pub.publish(msg)
-            self.speed_at = time.time()
+            self.speed_at = time.monotonic()
 
     def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
         """Turn an order's path into steps: work lines inside the order's window, and navigation everywhere else.
@@ -469,8 +470,8 @@ class Carrier:
     def _wait_retry(self) -> None:
         """Note that Nav2 could not take the goal. `poll` tries again."""
         if self.state != "waiting":
-            self.state, self.waiting_since = "waiting", time.time()
-        self.tried_at = time.time()
+            self.state, self.waiting_since = "waiting", time.monotonic()
+        self.tried_at = time.monotonic()
 
     def _next_step(self) -> None:
         """Move on to the next step of the order."""
@@ -532,11 +533,11 @@ class Carrier:
                 # Nav2 gives up on a goal when the machine makes no progress, which is what standing in front of
                 # an obstacle looks like. That is no failure of the order: try again, without counting.
                 self._wait_retry()
-                self.tried_at = time.time() + 1.0
+                self.tried_at = time.monotonic() + 1.0
             elif self.aborts < NAV_RETRIES:            # e.g. Nav2 still waiting for its transforms
                 self.aborts += 1
                 self._wait_retry()
-                self.tried_at = time.time() + 1.0      # retried 2 s from now
+                self.tried_at = time.monotonic() + 1.0      # retried 2 s from now
             else:
                 self.state = "failed"
 
@@ -548,15 +549,15 @@ class Carrier:
         is not raised, and once it is down again the machine does not drive on: it used to be sent its next goal in the
         middle of an e-stop. It ends without a word when the order it belongs to has been replaced.
         """
-        still_since, end = None, time.time() + 30.0
-        while time.time() < end:                       # never raise the vessel on the move
+        still_since, end = None, time.monotonic() + 30.0
+        while time.monotonic() < end:                       # never raise the vessel on the move
             if self.state != "dumping":
                 return
             if self.held:
-                still_since, end = None, time.time() + 30.0      # the time held does not count
+                still_since, end = None, time.monotonic() + 30.0      # the time held does not count
             elif self.odom.speed < 0.02:
-                still_since = still_since or time.time()
-                if time.time() - still_since > 0.5:
+                still_since = still_since or time.monotonic()
+                if time.monotonic() - still_since > 0.5:
                     break
             else:
                 still_since = None
@@ -630,8 +631,8 @@ class Carrier:
 
 def _wait(fut, timeout: float):
     """Wait up to `timeout` seconds for a ROS future. Returns its result, or None if it did not finish."""
-    end = time.time() + timeout
-    while not fut.done() and time.time() < end:
+    end = time.monotonic() + timeout
+    while not fut.done() and time.monotonic() < end:
         time.sleep(0.01)
     return fut.result() if fut.done() else None
 
@@ -659,7 +660,7 @@ class Excavator:
         self.arm = ActionClient(ros.node, FollowJointTrajectory,
                                 f"/{self.ns}/upper_arm_controller/follow_joint_trajectory")
         self.q: dict[str, float] = {}
-        self.q_at = 0.0
+        self.q_at = -math.inf
         ros.node.create_subscription(JointState, f"/{self.ns}/joint_states", self._joints, 10)
         self.urdf = urdf
         if urdf is None:
@@ -695,9 +696,9 @@ class Excavator:
         """`vehicleLinkLost` without fresh odometry and joint states; `vehicleArmUnavailable` when the arm controller
         has not taken a trajectory for 10 s; else None.
         """
-        if not self.odom.fresh() or time.time() - self.q_at > STALE_S:
+        if not self.odom.fresh() or time.monotonic() - self.q_at > STALE_S:
             return "vehicleLinkLost"
-        if self.state == "waiting" and time.time() - self.waiting_since > UNAVAILABLE_S:
+        if self.state == "waiting" and time.monotonic() - self.waiting_since > UNAVAILABLE_S:
             return "vehicleArmUnavailable"
         return None
 
@@ -709,14 +710,14 @@ class Excavator:
     def _joints(self, m) -> None:
         """Store the newest joint angles."""
         self.q.update(dict(zip(m.name, (float(p) for p in m.position), strict=False)))
-        self.q_at = time.time()
+        self.q_at = time.monotonic()
 
     def poll(self) -> None:
         """Retry a trajectory the arm controller was not ready for, and take in new terrain surveys."""
-        if self.state == "waiting" and time.time() - self.tried_at > 1.0:   # arm controller not there yet
+        if self.state == "waiting" and time.monotonic() - self.tried_at > 1.0:   # arm controller not there yet
             with self.lock:
                 if self.state == "waiting":
-                    self.tried_at = time.time()
+                    self.tried_at = time.monotonic()
                     self._send()
         for _, msg in self.bus.drain(0.0):
             with tolerant("terrain"):
@@ -862,8 +863,8 @@ class Excavator:
             return
         if not self.arm.server_is_ready():
             if self.state != "waiting":
-                self.state, self.waiting_since = "waiting", time.time()
-            self.tried_at = time.time()
+                self.state, self.waiting_since = "waiting", time.monotonic()
+            self.tried_at = time.monotonic()
             return
         k0 = self.sent_from
         names = self.ik.names
@@ -880,7 +881,7 @@ class Excavator:
                                                              *(self.q.get(n, 0.0) for n in held)],
                                                   time_from_start=Duration(sec=int(sec),
                                                                            nanosec=int((sec % 1) * 1e9))))
-        self.state, self.started, self.t_base, self.lead = "driving", time.time(), t0, lead
+        self.state, self.started, self.t_base, self.lead = "driving", time.monotonic(), t0, lead
         fut = self.arm.send_goal_async(self.FJT.Goal(trajectory=tr))
         fut.add_done_callback(self._accepted)
 
@@ -890,8 +891,8 @@ class Excavator:
         with self.lock:
             if not h.accepted:                          # e.g. the controller not active yet: try again
                 if self.state != "waiting":
-                    self.state, self.waiting_since = "waiting", time.time()
-                self.tried_at = time.time()
+                    self.state, self.waiting_since = "waiting", time.monotonic()
+                self.tried_at = time.monotonic()
                 return
             if self.state != "driving":                 # paused or stopped while the goal was on its way
                 h.cancel_goal_async()
@@ -915,7 +916,7 @@ class Excavator:
         """The index of the trajectory point the arm should have reached by now, going by the clock."""
         if self.state != "driving":
             return self.sent_from
-        t = self.t_base + max(0.0, time.time() - self.started - self.lead)
+        t = self.t_base + max(0.0, time.monotonic() - self.started - self.lead)
         return int(np.searchsorted(self.times, t, side="right"))
 
     def _cancel(self) -> None:

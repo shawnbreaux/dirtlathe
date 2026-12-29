@@ -107,7 +107,10 @@ def write_params(vehicle: str, path: str) -> int:
     params = all_params(vehicle)
     with open(path, "w", encoding="utf-8") as f:
         f.write(f"# read from the autopilot on {time.strftime('%Y-%m-%d %H:%M:%S %z')}: {len(params)} parameters\n")
-        f.writelines(f"{name},{value:g}\n" for name, value in params.items())
+        # A whole number in full: six digits made 3997954, a sensor's number, into 3.99795e+06, and settings loaded back
+        # from the file then named another sensor. The rest to seven digits, which is what the autopilot sends.
+        f.writelines(f"{name},{value:.0f}\n" if float(value).is_integer() else f"{name},{value:.7g}\n"
+                     for name, value in params.items())
     return len(params)
 
 
@@ -119,7 +122,10 @@ def bundle(folder: str, files: list[str], vehicle: str | None = None, say: Any =
     os.makedirs(day)
     for path in files:
         if os.path.isfile(path):
-            shutil.copy2(path, os.path.join(day, os.path.basename(path)))
+            to, n = os.path.join(day, os.path.basename(path)), 2
+            while os.path.exists(to):               # two machines each have a bridge.log: keep both
+                to, n = os.path.join(day, f"{n}-{os.path.basename(path)}"), n + 1
+            shutil.copy2(path, to)
             say(f"kept {path}")
         else:
             say(f"NOT THERE: {path}")

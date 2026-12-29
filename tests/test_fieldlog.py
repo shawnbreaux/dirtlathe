@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import pathlib
 import re
 import threading
 import time
@@ -61,6 +62,25 @@ def test_the_day_is_gathered_into_one_dated_folder(tmp_path, capsys):
     assert sorted(os.listdir(folder)) == ["bridge.log", "versions.txt"]
     versions = (folder / "versions.txt").read_text()
     assert versions.startswith(f"dirtlathe {__version__}\npython ") and "numpy==" in versions
+
+
+def test_two_logs_of_one_name_are_both_kept(tmp_path):
+    """The second machine's bridge.log used to replace the first's without a word."""
+    for who in ("dz1", "dz2"):
+        (tmp_path / who).mkdir()
+        (tmp_path / who / "bridge.log").write_text(who)
+    day = fieldlog.bundle(str(tmp_path / "days"), [str(tmp_path / w / "bridge.log") for w in ("dz1", "dz2")],
+                          say=lambda s: None)
+    assert sorted(p.read_text() for p in pathlib.Path(day).glob("*bridge.log")) == ["dz1", "dz2"]
+
+
+def test_the_autopilots_settings_are_written_in_full(tmp_path, monkeypatch):
+    """A sensor's number has seven digits. Written with six it named another sensor when it was loaded back."""
+    have = {"COMPASS_DEV_ID": 3997954.0, "ATC_STR_RAT_P": 0.20000000298023224, "CRUISE_SPEED": 1.0}
+    monkeypatch.setattr(fieldlog, "all_params", lambda url: have)
+    path = tmp_path / "autopilot.param"
+    assert fieldlog.write_params("x", str(path)) == 3
+    assert path.read_text().splitlines()[1:] == ["COMPASS_DEV_ID,3997954", "ATC_STR_RAT_P,0.2", "CRUISE_SPEED,1"]
 
 
 def test_the_autopilots_settings_are_read_whole():

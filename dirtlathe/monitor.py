@@ -168,6 +168,9 @@ class Frames:
                 if f not in (prev.get("finds") or []):
                     self.event(f.get("time", ts), ("WORK STOPPED: " if f.get("stopped") else "found ") + f["note"],
                                "critical" if f.get("stopped") else "warning")
+            for zone, d in (msg.get("density") or {}).items():
+                if d["failing"] > (((prev.get("density") or {}).get(zone)) or {}).get("failing", 0):
+                    self.event(ts, f"{zone}: a density test failed: rework the ground and test it again", "warning")
             notes = {f["note"] for f in msg.get("finds") or []}
             for st in msg.get("stopped") or []:
                 if st not in (prev.get("stopped") or []) and st.get("note") not in notes:   # a find: said above
@@ -175,7 +178,7 @@ class Frames:
                                + (f" ({st['note']})" if st.get("note") else ""), "critical")
             s["status"] = {k: msg.get(k) for k in ("t", "tasks", "machines", "rules", "estop", "replans", "surveys",
                                                     "probe_age_min", "abandoned", "soil", "measured", "done",
-                                                    "stockpiles", "fill", "stopped", "finds")}
+                                                    "stockpiles", "fill", "stopped", "finds", "density")}
             return "status"
         if kind == "connection":
             self.event(ts, f"{msg['machine']}: {msg['connectionState']}",

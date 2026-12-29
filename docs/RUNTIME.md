@@ -133,6 +133,42 @@ Where the program strips topsoil or a zone has `layer` statements, the controlle
 `layer_<zone>_<n>` tasks at start-up and logs each, aims the earthwork at the subgrade, and sends each layer as
 `op place` orders whose target `surface` is `stage` while the work aims under the design.
 
+### Density tests
+
+`compaction(Z)` says how much of the fill has been rolled. Whether it is dense enough is for a test to say: a nuclear
+gauge or a sand cone. Report each one:
+
+```bash
+dirtlathe density job.dirt C 96.5 --at 40,25 --broker site-server:1883     # 96.5 % of the laboratory maximum
+dirtlathe density job.dirt C 91 --at 60,25 --note "wet" --broker site-server:1883
+dirtlathe density job.dirt C --strike --broker site-server:1883            # the last one was entered by mistake
+```
+
+A test can only hold the work back. While a failed one stands, `compaction(C)` stays under the zone's target, so a task
+that waits for it does not finish. Rework the ground and test it again: a passing test within 3 m of the
+failed one makes it good (any later pass does, for one entered without `--at`). With `density_tests 4` in the zone, four have to pass first. Who tests, how often and to which standard is
+the job's specification to say; dirtlathe checks none of that. The tests live in the running controller and are printed in
+its report: after a restart, report them again. The broker lets only the supervisor report them; a broker set up before
+this command existed refuses it until it is set up again (`dirtlathe broker`).
+
+### Machines and each other
+
+The controller never plans two passes over the same ground at once, but it does not watch the way there. On a real site
+with two machines or more it says so when it starts, if no rule keeps them apart:
+
+```
+rule apart { when proximity(machine, machine) < 40 ft; do stop all }
+```
+
+The distance is between the positions the machines report, not between their edges.
+
+### Steep ground
+
+At start-up on a real site the controller lists the ground, existing or finished, that is steeper than the machines'
+`max_slope` (25 % if the program does not say, which is dirtlathe's own cautious figure and no machine's rating). It does
+not plan around it. On the machine the MAVLink bridge holds it when it really leans that far
+([SAFETY.md](SAFETY.md)).
+
 ## 3. Simulated site: `dirtlathe simulate-site`
 
 ```bash

@@ -22,6 +22,8 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
       clone of the repository with ArduPilot's simulator built (how: `tests/test_sitl_faults.py`). Installed with
       pip there are no tests to run
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
+- [ ] The machine's `max_slope` is stated in the program, from its manual and no more than the ground of the test
+      needs: ______ % (without it the bridge stops the machine at 25 %, a figure that knows nothing of the machine)
 - [ ] Boundary and exclusion zones drawn on the map match the real field
 - [ ] Every `BY HAND` patch the program names (`dirtlathe sim site.dirt` prints them first) has somebody to cut,
       fill and compact it: no machine will. (`first_drive.dirt` names no ground surfaces, so `sim` cannot run on it,
@@ -92,6 +94,8 @@ engine off, the machine stands, so only "relay off" counts here.
       the wrong way round read 180 degrees out, and nothing else finds that). **Before the bridge is started**:
       `preflight` cannot share the autopilot's port with it, and a machine moved with the bridge running has its
       engine cut
+- [ ] `preflight`'s "lean" agrees with a level held against the machine's frame, along it and across it: within 2 %.
+      Read ______ % Level ______ %. A machine that reads wrong is stopped on good ground, or not on bad
 - [ ] The whole of `dirtlathe preflight`, with `--broker`, and with `dirtlathe drive` already waiting at the site
       computer so that the clocks are compared: nothing `NOT OK`, and `clocks` says `ok`
 - [ ] The machine was brought to its place by hand: bridge stopped, key in MANUAL, actuators unpinned. Now the pins

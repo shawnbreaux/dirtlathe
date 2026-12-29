@@ -48,6 +48,9 @@ review)*, each with a test that fails on the code as it was.
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
 | The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. With the script silent, the relay on and the vehicle itself still heard, the bridge also gives the e-stop and the relay goes off (`THE ENGINE'S WATCHDOG IS NOT HEARD`): the script was all that would stop the engine if the bridge crashed next. (A script that fails in its own protected calls cuts the engine itself, before it falls silent; one that ArduPilot takes away, out of memory for one, cuts nothing.) At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Told to stop (or stopped by losing its position), not yet seen to stand, and no position for 2 s | Bridge → e-stop and relay off (`NO POSITION`). One that stood when the position went keeps its engine | Bridge, autopilot |
+| The machine leans further than its `max_slope` (25 % if the program does not say) for 0.3 s | Bridge → HOLD (`vehicleTilted`). The engine stays on, because a machine on a slope may need its hydraulics | The autopilot's attitude, bridge |
+| The machine leans past 100 % (45 degrees) for 0.3 s | Bridge → e-stop and relay off (`vehicleRolledOver`) | The same, and the relay |
+| The autopilot's attitude does not come for 1 s | Bridge → HOLD (`vehicleTiltUnknown`) | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
