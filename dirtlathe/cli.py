@@ -19,7 +19,8 @@
     Connect real machines    mavlink, vda5050, nav2, opera; conform (check a machine keeps its side of the wire);
                              drive (one machine, one straight line, for its first movement);
                              preflight (before the bridge: settings, position, known mark, broker), stoptime (time
-                             and measure a stop, from the autopilot's own reports), blade (a grade box beside AgOpenGPS)
+                             and measure a stop, from the autopilot's own reports), sicklidar (a SICK TiM571 on the
+                             machine), blade (a grade box beside AgOpenGPS)
 
 Run `dirtlathe <command> --help` for a command's options. Heavy or optional modules are imported inside the
 commands that need them, so `dirtlathe check` starts fast and works with nothing but numpy installed.
@@ -113,7 +114,7 @@ def _heard(bus, topic: str, payload: dict, wait: float = 3.0) -> bool:
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
-                "sense", "terrain", "blade", "stoptime", "drive", "record"}
+                "sense", "terrain", "blade", "stoptime", "drive", "record", "sicklidar"}
 TIMED = {"mavlink", "drive"}                     # their lines are printed with the time of day (`fieldlog.Stamped`)
 
 
@@ -615,6 +616,19 @@ def add_field_commands(sub) -> None:
                    "not set off again (default 60)")
     p.add_argument("--kill-relay", type=int, default=0, metavar="N", help="the engine's kill relay, as in "
                    "`dirtlathe mavlink` (default 0: RELAY1)")
+    p = sub.add_parser("sicklidar", help="a SICK TiM571 lidar on an ArduPilot machine: read it over Ethernet and tell "
+                                         "the autopilot how far things are (never yet run against a real one)")
+    p.add_argument("--host", default="192.168.0.1", help="the lidar's address (default 192.168.0.1, as SICK delivers "
+                                                         "it)")
+    p.add_argument("--port", type=int, default=2112, help="its TCP port (default 2112)")
+    p.add_argument("--vehicle", metavar="URL", help="pymavlink connection to the autopilot, on a port the bridge does "
+                   "not use, e.g. /dev/ttyACM1")
+    p.add_argument("--bench", action="store_true", help="the bench test instead: is the lidar sound, and does it see a "
+                   "box where one is put? Needs no autopilot")
+    p.add_argument("--seconds", type=float, default=10.0, metavar="S", help="with --bench: how long to listen "
+                   "(default 10)")
+    p.add_argument("--no-box", action="store_true", help="with --bench: leave out the box, for want of a person at the "
+                   "keyboard. The test is then not passed")
     p = sub.add_parser("blade", help="a grade box that works alone, beside AgOpenGPS: hold a blade to the next-pass "
                                      "surface through an OpenGrade valve board")
     p.add_argument("file")
@@ -1358,6 +1372,30 @@ def cmd_fieldkit(a) -> None:
         print(path)
 
 
+def cmd_sicklidar(a) -> None:
+    """`dirtlathe sicklidar`: a SICK TiM571's distances to the autopilot, or its bench test (status 1: not passed)."""
+    from .runtime.sicklidar import run_bench, run_sicklidar
+    if a.bench:
+        if not 2 <= a.seconds <= 600:
+            raise ValueError("--seconds is 2 to 600")
+        from .session import note
+        if not (a.no_box or sys.stdin.isatty()):
+            raise ValueError("the bench test needs a person at the keyboard, to put a box in place (or --no-box)")
+        r = run_bench(a.host, a.port, a.seconds, not a.no_box)
+        note("bench", r)
+        if not r["ok"]:
+            sys.exit(1)
+        return
+    if not a.vehicle:
+        raise ValueError("--vehicle is needed (or --bench)")
+    from .fieldlog import Stamped
+    with contextlib.redirect_stdout(Stamped(sys.stdout)):       # read afterwards beside the bridge's log
+        try:
+            run_sicklidar(a.host, a.port, a.vehicle, lambda s: print(s, flush=True))
+        except KeyboardInterrupt:
+            print("stopped: the autopilot is told nothing any more, so a machine that relies on the lidar stops")
+
+
 def cmd_controls(a) -> None:
     """`dirtlathe controls`: list machines and their drive controls."""
     from .controls import machines, text
@@ -1712,8 +1750,9 @@ FIELD_COMMANDS = {"run": cmd_run, "simulate-site": cmd_simulate_site, "mavlink":
 
 # Sub-commands that take something other than a program.
 STANDALONE = {"plan": cmd_plan, "inspect": cmd_inspect, "level": cmd_level, "swale": cmd_swale,
-              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime, "fieldkit": cmd_fieldkit,
-              "fieldlog": cmd_fieldlog, "learn": cmd_learn, "controls": cmd_controls}
+              "wifi-fit": cmd_wifi_fit, "ui": cmd_ui, "stoptime": cmd_stoptime, "sicklidar": cmd_sicklidar,
+              "fieldkit": cmd_fieldkit, "fieldlog": cmd_fieldlog, "learn": cmd_learn,
+              "controls": cmd_controls}
 
 
 def print_report(r: dict) -> None:

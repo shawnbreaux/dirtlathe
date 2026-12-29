@@ -5,6 +5,11 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+- **`dirtlathe sicklidar`** reads a SICK TiM571 lidar over Ethernet on the machine's computer and tells an ArduPilot
+  machine how far things are, for `lidar_stop`. When in doubt it tells nothing, and the machine stops. `--bench` tests the
+  lidar on a table with a cardboard box. **Never run against a real SICK**: tried with a stand-in and ArduPilot's simulator
+  ([docs/SICK_LIDAR.md](docs/SICK_LIDAR.md)).
+
 **Settings for every kind of drive control, not two levers only.** Tried on ArduPilot's real firmware in its simulator; no
 board, actuator or machine has been tried.
 

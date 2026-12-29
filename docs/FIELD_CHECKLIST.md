@@ -112,6 +112,8 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
+- [ ] With a SICK TiM571: its bench test ([SICK_LIDAR.md](SICK_LIDAR.md)) ended with PASSED on ____________, before it was
+      mounted, and `dirtlathe sicklidar` is running. With its program stopped (Ctrl-C): `lidarSilent` within 2 s
 - [ ] With a lidar on the machine (`lidar_stop` in the program): `preflight`'s "lidar" is `ok`. Engine off, the bridge
       running, a person walks round the machine just inside `lidar_stop`, once upright and once crouching: the bridge
       says `lidarObstacle` on every side. Blind on: ______________. Its cable pulled: `lidarSilent` within 2 s

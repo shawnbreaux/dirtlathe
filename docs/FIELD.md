@@ -226,7 +226,8 @@ when it is less than the stop alone may take.
 
 1. `PRX1_TYPE` for the sensor: 5 RPLidar, 7 and 8 LightWare SF40C and SF45B, 16 LD06, 13 Cygbot D1; 2 for one that a
    companion computer reports over MAVLink (`OBSTACLE_DISTANCE`), which is the way for a depth camera. The serial ones
-   also need their port's `SERIALn_PROTOCOL` 11 and baud rate. Restart the autopilot.
+   also need their port's `SERIALn_PROTOCOL` 11 and baud rate. Restart the autopilot. A SICK TiM571 is read by
+   `dirtlathe sicklidar` on the machine's computer, with type 2: [SICK_LIDAR.md](SICK_LIDAR.md) (never tried on a real one).
 2. `PRX1_ORIENT` and `PRX1_YAW_CORR` for how it is mounted. Mask the machine's own parts with `PRX1_IGN_ANG1` and
    `PRX1_IGN_WID1` (up to 4): in a masked direction it sees nobody.
 3. `RNGFND1_TYPE` must be 0: with a rangefinder as well, ArduPilot does not say when the lidar fails.

@@ -50,9 +50,10 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   mavlink.py / vda5050.py / opera.py  # Vehicle bridges
   physics.py                # PyBullet integration
   guard.py / probe.py       # Safety guard, lidar probe
+  lidar.py / sicklidar.py   # A lidar on a machine; reading a SICK TiM571 (never run against a real one)
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,223 tests (conftest, 49 test_*.py)
+tests/                      # 1,251 tests (conftest, 50 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -67,7 +68,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,223 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,251 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns
