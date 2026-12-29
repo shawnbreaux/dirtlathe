@@ -10,6 +10,13 @@ before 1.0 any minor release may change the language.
   lidar on a table with a cardboard box. **Never run against a real SICK**: tried with a stand-in and ArduPilot's simulator
   ([docs/SICK_LIDAR.md](docs/SICK_LIDAR.md)).
 
+**Documentation**
+- `docs/FIELD_SETUP.md` says which autopilot, receiver, base station and key switch are planned, why, what was not taken,
+  and what changes for other machines. Prices and stock of 29 December 2026; nothing has been bought or tried.
+- The key switch's wiring (`docs/FIELD.md`): the key comes out in both positions, the actuators get their power through a
+  relay of their own, and which contacts it needs depends on how the engine stops. A switch stuck in MANUAL is in
+  `docs/SAFETY.md` and is looked for in part B of the checklist.
+
 ## [0.0.23] - 2026-12-29
 
 **A stop for steep ground, a lidar on the machine, and compaction that can fail a test.** From a review of the whole

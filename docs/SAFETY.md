@@ -160,15 +160,16 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 
 Measured on ArduPilot Rover 4.7.3 in its simulator (skid steer, 3 mph), from the fault until the rover stands still by
 the simulator's own position (`tests/test_sitl_faults.py`). The first three columns are one run. "Longest" is the
-longest time and the longest distance seen in that run, in 56 later ones, and in those for 0.0.22 and 0.0.23 below. **Plan
-distances around the longest, not around the one run**, and a real machine may take longer still:
+longest time and the longest distance seen in that run, in 56 later ones, and in those for 0.0.22, 0.0.23 and
+`dirtlathe sicklidar` below. **Plan distances around the longest, not around the one run**, and a real machine may take
+longer still:
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
 | A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
-| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.18 m |
+| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.45 s | 1.18 m |
 | GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
@@ -192,15 +193,15 @@ firmware gives up the simulated one. With the lidar in the code but none declare
 once more; none was longer than its "Longest".
 
 **With a SICK TiM571 read by `dirtlathe sicklidar`** (`test_a_sick_lidar_on_the_machine`; the same distances and speed, 29
-December, six runs, two of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK is a stand-in that sends
-15 scans a second. **The program has never run against a real SICK.**
+December, eight runs, four of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK
+is a stand-in that sends 15 scans a second. **The program has never run against a real SICK.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 18 | 0.11 to 0.29 s | 1.15 s | 0.88 m; 2.08 m were left, at the least |
-| The SICK falls silent | 6 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
-| It sends the same scan for ever | 6 | 0.53 to 0.64 s | 1.62 s | 1.49 m |
-| `dirtlathe sicklidar` is killed | 6 | 0.49 to 0.66 s | 1.50 s | 1.47 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 24 | 0.11 to 0.29 s | 1.15 s | 0.88 m; 2.08 m were left, at the least |
+| The SICK falls silent | 8 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
+| It sends the same scan for ever | 8 | 0.53 to 0.64 s | 1.62 s | 1.49 m |
+| `dirtlathe sicklidar` is killed | 8 | 0.49 to 0.66 s | 1.50 s | 1.47 m |
 
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
@@ -427,7 +428,9 @@ dropped.
 29. **With the key in MANUAL the autopilot's relay is out of the kill circuit**, so that a person can drive the
     machine by its levers ([FIELD.md](FIELD.md)): nothing the software does stops the engine then, and the software
     cannot see the key. The same switch takes the power off the actuators' controllers, so a machine left in MANUAL
-    does not drive itself; the stop button and the RC kill work in both positions.
+    does not drive itself; the stop button and the RC kill work in both positions. **A key switch, or a relay it operates,
+    that sticks in the MANUAL position leaves the autopilot's relay out of the kill with the key in AUTO**, and nothing
+    but part B of the checklist finds that.
 30. **A lidar on the machine is an added layer, not a protection to rely on alone.** It is tried in the simulator only.
     What is known not to be covered:
     - It sees shapes in one plane or a narrow band, and not who or what they are: it stops for a post or a pile as for a
