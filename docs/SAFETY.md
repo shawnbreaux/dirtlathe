@@ -168,8 +168,8 @@ longer still:
 |---|---|---|---|---|---|
 | A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.19 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
-| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
-| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.45 s | 1.18 m |
+| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.56 s | 1.09 m |
+| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.49 s | 1.21 m |
 | GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.64 s | 1.39 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
@@ -328,6 +328,10 @@ them CI's on commit e0d26da). A stop that is ordered took 1.19 s once, 0.06 s mo
 table now. The rover stood 3.46 m from the thing in its way once, 1 cm nearer than the least above. The rest are within
 their "Longest".
 
+Read again from the log of every firmware run that GitHub finished that day from 17:50 UTC on (16 to 18 stops of each
+kind). Two were longer than the table said, and are in it now: a person near, 1.56 s (it said 1.54 s), and the tilt stop,
+1.49 s and 1.21 m (1.45 s and 1.18 m).
+
 ### The other kinds of control
 
 One lever, a wheel with a travel lever, a wheel with pedals, and a dozer's controls ([DRIVE_CONTROLS.md](DRIVE_CONTROLS.md)),
@@ -338,16 +342,19 @@ are the longest:
 
 | Fault | One lever or joystick | Wheel, travel lever | Wheel, pedal, brake | Dozer |
 |---|---|---|---|---|
-| Runs | 8 | 8 | 6 | 5 |
-| A stop is ordered | 0.16 s, 0.17 m | 0.31 s, 0.29 m | 0.64 s, 0.64 m | 0.58 s, 0.62 m |
-| Bridge killed | 1.02 s, 1.27 m | 1.18 s, 1.42 m | 1.63 s, 2.24 m | **1.64 s, 2.27 m** |
-| The scripts stop on the autopilot | 0.35 s, 0.36 m | 2.85 s, 3.79 m | 0.85 s, 0.92 m | 0.85 s, 0.97 m |
-| Turned round on the spot, off its line (6 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
+| Runs | 15 | 15 | 13 | 12 |
+| A stop is ordered | 0.17 s, 0.17 m | 0.31 s, 0.29 m | 0.64 s, 0.64 m | 0.65 s, 0.63 m |
+| Bridge killed | 1.04 s, 1.30 m | 1.19 s, 1.42 m | 1.63 s, 2.24 m | **1.64 s, 2.27 m** |
+| The scripts stop on the autopilot | 0.36 s, 0.36 m | **3.16 s, 4.09 m** | 0.86 s, 0.94 m | 0.85 s, 0.97 m |
+| Turned round on the spot, off its line (27 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
 
 - One lever, and wheel with travel lever, stop so quickly because the simulated machine stands when its lever is in the
   middle. A real one takes longer.
 - With a wheel and a travel lever no script drives, so scripts that stop are noticed by the bridge, 3 s after it last heard
-  the watchdog.
+  the watchdog. The watchdog speaks twice a second, so HOLD comes 2.5 to 3 s after the scripts stop, and a little later on a
+  slow link: 2.57 to 3.05 s in GitHub's nine runs. The longest here is a late HOLD, not a slower stop. **It is not a 2 s
+  stop**: at 3 mph the machine goes on for 4 m. The 10 m `--fence-margin` it has unless told otherwise covers that; one of
+  5 m leaves less than 1 m. A stop or an e-stop given meanwhile does not go through the scripts.
 - With a brake that took 1 s to come on, the machine with pedals stood 1.95 s after its bridge was killed. The limit is 2 s:
   the brake's actuator has to be quick.
 - **Not tried with these kinds**: the other faults of the table above, a slope, a load, a stuck actuator, an autopilot that
