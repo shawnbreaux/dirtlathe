@@ -5,6 +5,18 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+**Settings for every kind of drive control, not two levers only.** Tried on ArduPilot's real firmware in its simulator; no
+board, actuator or machine has been tried.
+
+- **`dirtlathe controls`** lists how machines of every class are driven, by maker, with the manual and page, what is known of
+  their interlocks, and which settings fit. The same, with wiring and limits: [docs/DRIVE_CONTROLS.md](docs/DRIVE_CONTROLS.md).
+- **The field kit has settings for four more kinds**: one lever or joystick, a steering wheel with a travel lever, a wheel with
+  pedal, selector and brake, and a dozer's joystick with decelerator and brake. Each is loaded after the board's file.
+- **`drive_controls.lua`**, a second script for the autopilot, works the controls that ArduPilot cannot. A stop puts them in
+  neutral with the brake on, and so does the end of the script. It leaves the engine's kill to the watchdog.
+- **`dirtlathe preflight --controls KIND`** checks the outputs against the machine in front of you. Without it,
+  outputs set up for another kind than two levers are left to a person to confirm; until now they failed.
+
 ## [0.0.23] - 2026-12-29
 
 **A stop for steep ground, a lidar on the machine, and compaction that can fail a test.** From a review of the whole
