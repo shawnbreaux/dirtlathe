@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -173,6 +174,13 @@ class Rover(threading.Thread):
         got = [p for p in self.track if now - p[0] <= seconds]
         return math.hypot(got[-1][1] - got[0][1], got[-1][2] - got[0][2]) * FT / max(got[-1][0] - got[0][0], 0.05) \
             if len(got) > 3 else math.nan
+
+    def speeds(self, seconds: float) -> list[float]:
+        """How fast it has really been going, m/s, second by second, up to now."""
+        end = time.time()
+        at = [min(self.track, key=lambda p: abs(p[0] - (end - s))) for s in np.arange(seconds, -0.1, -1.0)]
+        return [math.hypot(b[1] - a[1], b[2] - a[2]) * FT / max(b[0] - a[0], 0.05)
+                for a, b in pairwise(at)]
 
     def stops(self, t0: float, timeout: float = 8.0) -> tuple[float, float, float]:
         """Wait until it stands still: seconds from `t0` until HOLD was seen and until it stood, and metres covered."""
@@ -483,6 +491,115 @@ def test_the_autopilot_or_a_person_stops_it(field):
     stays(f)
     ctl.ready()
     assert until(lambda: f.rover.speed() > 1.0, timeout=30)
+
+
+class Scanner(threading.Thread):
+    """A lidar on the rover: tells the autopilot ten times a second how far things are, all round, as a companion
+    computer does for a depth camera or a scanner (OBSTACLE_DISTANCE; the firmware's proximity sensor of type 2). It
+    works from where the simulator says the rover really is. What becomes of it from there on is the real firmware's
+    doing."""
+
+    def __init__(self, rover: Rover):
+        """Start looking: nothing is near. `things` are places on the site."""
+        super().__init__(daemon=True)
+        self.rover, self.things, self.works, self.running = rover, [], True, True
+        self.start()
+
+    def nearest(self) -> float:
+        """Metres to the nearest thing, really."""
+        x, y = self.rover.xy
+        return min((math.hypot(a - x, b - y) * FT for a, b in self.things), default=math.inf)
+
+    def run(self):
+        """Look, and tell. The rover's heading is the way it last went by."""
+        away = 0.0
+        while self.running:
+            time.sleep(0.1)
+            x, y = self.rover.xy
+            was = next((p for p in reversed(self.rover.track) if math.hypot(p[1] - x, p[2] - y) * FT > 0.3), None)
+            if was is not None:
+                away = math.atan2(y - was[2], x - was[1])
+            seen = [2001] * 72                                      # cm, every 5 degrees; beyond the farthest: nothing
+            for a, b in self.things:
+                turn = round(math.degrees(away - math.atan2(b - y, a - x)) / 5) % 72          # clockwise from ahead
+                seen[turn] = min(seen[turn], round(math.hypot(a - x, b - y) * FT * 100))
+            if self.works:
+                self.rover.m.mav.obstacle_distance_send(0, 0, seen, 5, 20, 2000)
+
+    def end(self):
+        """Stop looking."""
+        self.running = False
+        self.join(5)
+
+
+def test_a_lidar_on_the_machine(tmp_path, mqtt_broker):
+    """The rover carries a lidar, through the real firmware. Something ahead: it slows, and stops short of it. Somebody
+    steps out close in front of it at full speed: it stops. The lidar fails: it stops. Each time it stays stopped when
+    all is well again and goes on after a person's resume, and never while the thing is still there."""
+    f = Field(tmp_path, mqtt_broker, next(INSTANCES), "PRX1_TYPE 2\n")
+    f.program.write_text(SITE.replace("max_speed 3 mph", "max_speed 3 mph; lidar_stop 12 ft; lidar_slow 30 ft"))
+    stop_m = 12 * FT
+    ctl, eye = Controller(mqtt_broker, "yard", "dz1"), Scanner(f.rover)
+
+    def lidar() -> dict:
+        """What the machine's latest state says of it."""
+        return ctl.latest().get("lidar") or {}
+
+    def why() -> set[str]:
+        """What it is stopped for, now or as far as it remembers."""
+        return {str(v) for e in ctl.latest()["errors"] for v in (e["code"], e.get("text"))}
+
+    def goes() -> None:
+        """A person's resume, and it is at speed again."""
+        ctl.ready(timeout=30)
+        assert until(lambda: f.rover.speed() > 1.2, timeout=30), (f.rover.speed(), why(), f.rover.said[-6:])
+    try:
+        f.bridge()
+        ctl.ready(timeout=120)
+        drive(f, ctl, "o1")
+        assert lidar() == {"declared": True, "working": True, "nearestM": None}
+
+        # 1. A thing in its way, seen from afar. It slows down on the way there.
+        x = f.rover.xy[0]
+        eye.things = [(x + 70.0, 100.0)]
+        assert until(lambda: lidar().get("slowedTo", 9.0) < 0.9, timeout=30), lidar()
+        assert until(lambda: f.rover.speed() < 0.05, timeout=30), f.rover.speed()
+        left, speeds = eye.nearest(), [round(v, 2) for v in f.rover.speeds(12.0)]
+        print(f"\nSITL  lidar: a thing in the way         stood {left:.2f} m from it, told to stop at {stop_m:.2f} m; "
+              f"speed on the way {speeds}", flush=True)
+        assert "lidarObstacle" in why() and stop_m - 1.0 < left < stop_m, (left, why())
+        ctl.send("instantAction", wire.instant_action("yard", "dz1", 9, "resume", "test", ts=time.time()))
+        stays(f, 4.0)                                               # it is still there: a resume does nothing
+        eye.things = []
+        stays(f, 6.0)                                               # it has gone: nor does it go on by itself
+        goes()
+
+        # 2. Somebody steps out 3 m ahead of it at full speed.
+        assert until(lambda: f.rover.speed() > 1.25, timeout=20)
+        for k in range(3):
+            v, t0 = f.rover.speed(), time.time()
+            eye.things = [(f.rover.xy[0] + 3.0 / FT, 100.0)]
+            hold, rest, far = f.rover.stops(t0)
+            show(f"lidar: somebody 3 m ahead ({k + 1})", hold, rest, far,
+                 f"from {v:.2f} m/s, {eye.nearest():.2f} m left")
+            assert rest < 2.0 and "lidarObstacle" in why() and eye.nearest() > 0.5
+            eye.things = []
+            goes()
+
+        # 3. The lidar fails.
+        eye.works, t0 = False, time.time()
+        hold, rest, far = f.rover.stops(t0)
+        show("lidar fails", hold, rest, far)
+        assert rest < 4.0 and "lidarSilent" in why()
+        eye.works = True
+        stays(f, 5.0)
+        goes()
+    except AssertionError as e:
+        raise AssertionError(f"{e}\n{f.text('bridge')[-1500:]}\n{f.rover.said[-20:]}") from e
+    finally:
+        eye.end()
+        ctl.close()
+        f.end()
 
 
 class Senses(threading.Thread):

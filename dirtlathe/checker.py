@@ -76,6 +76,7 @@ STAT_ATTRS = {"p95", "high", "low", "max", "min", "mean"}
 # more than the second. They are wide, so that no real job meets them; a wrong sign or a badly wrong unit does.
 SANE: dict[tuple[str, str], tuple[float, float]] = {
     ("max_speed", "speed"): (0, 20), ("speed", "speed"): (0, 20), ("max_cut", "length"): (0, 2),
+    ("lidar_stop", "length"): (0, 100), ("lidar_slow", "length"): (0, 200),
     ("lift", "length"): (0, 3), ("buffer", "length"): (0, 1000), ("grid cell size", "length"): (0, 100),
     ("tolerance", "length"): (0, 2), ("blade", "length"): (0, 30), ("drum", "length"): (0, 30),
     ("width", "length"): (0, 50)}
@@ -575,7 +576,8 @@ class Checker:
         """
         tool_keys = {"blade": "length", "bucket": "volume", "drum": "length", "capacity": "volume",
                      "width": "length", "weight": "mass", "blade_height": "length", "bucket_width": "length",
-                     "lift": "mass", "max_object": "length", "max_object_mass": "mass"}
+                     "lift": "mass", "max_object": "length", "max_object_mass": "mass",
+                     "lidar_stop": "length", "lidar_slow": "length"}
         self.unknown_keys(d, {"class", "caps", "max_speed", "endpoint", *tool_keys})
         self.required(d, ["class"])
         out: dict[str, Any] = {"name": d.name}
@@ -595,12 +597,29 @@ class Checker:
             out["max_speed"] = self.qty(s.args[0], "speed", "max_speed")
         if (s := d.get("endpoint")) and self.one(s):
             out["endpoint"] = self.string(s.args[0], "endpoint")
+        self._lidar(d, out)
         self.model.machines[d.name] = out
         from .obstacle import missing
         if need := missing(out):
             self.warn(f"machine '{d.name}' declares no {' or '.join(need)}: what it can move out of the way is "
                       "unknown, so a rock reported with a size stops the work unless another machine can move it",
                       d.pos)
+
+    def _lidar(self, d: A.Decl, out: dict[str, Any]) -> None:
+        """A lidar on the machine (see `runtime/lidar.py`): it slows from `lidar_slow` in and stops at `lidar_stop`."""
+        stop, slow = out.get("lidar_stop"), out.get("lidar_slow")
+        if d.get("lidar_slow") and not d.get("lidar_stop"):
+            self.error("lidar_slow needs lidar_stop: the distance at which the lidar stops the machine", d.pos)
+        if stop is None:
+            return
+        if slow is not None and slow.si <= stop.si:
+            self.error("lidar_slow must be farther out than lidar_stop: it is where the machine begins to slow", d.pos)
+        from .runtime.lidar import stopping_m
+        speed = (out.get("max_speed") or Quantity(3, "mph")).si        # as the bridge takes it where none is given
+        if stop.si < (need := stopping_m(speed)):
+            self.warn(f"machine '{d.name}': lidar_stop is {stop.si / 0.3048:.1f} ft, and from its max_speed a machine "
+                      f"may need {need / 0.3048:.1f} ft to come to rest (simulated, not measured on a machine), "
+                      "counted from the lidar and not from the blade", d.pos)
 
     def decl_zone(self, d: A.Decl) -> None:
         """A zone: a part of the site with a role (cut, fill, finish, or an exclusion nothing may enter), a finish

@@ -185,6 +185,44 @@ outright (`kill -9`; within 2 s), when the site e-stop is pressed, when the auto
 when the stop button is pressed, when the RC kill is thrown, and when the transmitter is switched off. Then once
 more with the engine running, everyone clear.
 
+### A lidar on the machine
+
+A lidar (or a depth camera) wired to the machine's autopilot is one more reason to stop: for something near the
+machine, whoever or whatever it is. Say in the program that the machine has one:
+
+```
+machine dz1 { class ctl; max_speed 3 mph; lidar_stop 12 ft; lidar_slow 30 ft }
+```
+
+- **Nearer than `lidar_stop`, in any direction it looks, the machine stops** (`lidarObstacle`), and stays stopped until
+  the thing has gone **and** a person sends `dirtlathe resume`.
+- **From `lidar_slow` in it drives slower, the nearer the slower** (twice `lidar_stop` if you leave it out). It only ever
+  lowers the speed an order allows.
+- **If the lidar fails or falls silent, the machine stops** (`lidarSilent`). If the autopilot has none set up, the bridge
+  does not start.
+- **It serves the other machines too.** For a minute, a pass beside a place where a machine's lidar saw something (that is
+  not another machine) is ordered at 1 mph, also for machines without a lidar. The way to a stockpile is not covered.
+- A lidar that the program does not mention is noticed and told of. It stops nothing.
+
+**It replaces nothing.** Cameras, phones, the RC kill, the button and its holder stay as they are.
+[SAFETY.md](SAFETY.md), "Still open", 30, says what it does not see. **It has been tried only on ArduPilot's simulator, with
+a lidar played by a test**: no real sensor, and no machine.
+
+**How far.** Both distances count from the lidar, not from the blade or bucket. `lidar_stop` must hold the reach of the
+machine beyond the lidar on its farthest side, the distance it takes to stop, and room to spare. `dirtlathe check` warns
+when it is less than the stop alone may take.
+
+**Setting it up** on ArduPilot (parameters of Rover 4.7.3):
+
+1. `PRX1_TYPE` for the sensor: 5 RPLidar, 7 and 8 LightWare SF40C and SF45B, 16 LD06, 13 Cygbot D1; 2 for one that a
+   companion computer reports over MAVLink (`OBSTACLE_DISTANCE`), which is the way for a depth camera. The serial ones
+   also need their port's `SERIALn_PROTOCOL` 11 and baud rate. Restart the autopilot.
+2. `PRX1_ORIENT` and `PRX1_YAW_CORR` for how it is mounted. Mask the machine's own parts with `PRX1_IGN_ANG1` and
+   `PRX1_IGN_WID1` (up to 4): in a masked direction it sees nobody.
+3. `RNGFND1_TYPE` must be 0: with a rangefinder as well, ArduPilot does not say when the lidar fails.
+4. `dirtlathe preflight` says whether it is there, works and sees far enough. Then walk round the standing machine, engine
+   off, and see that it stops for you on every side ([FIELD_CHECKLIST.md](FIELD_CHECKLIST.md), D).
+
 ### A blade with nobody aboard
 
 A machine that drives itself has nobody to load a design into its grade control. `dirtlathe mavlink --blade-servo N`

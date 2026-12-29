@@ -600,6 +600,7 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/level.py` | `dirtlathe level`: a levelling design (best-fit plane, slope limits, cut/fill balance) from the ground alone |
 | `dirtlathe/swale.py`, `dirtlathe/line.py` | `dirtlathe swale`: a channel that drains, designed along a line; stations and offsets along a line, for tasks that run `along` one |
 | `dirtlathe/runtime/` | Controller over MQTT, simulated world, machines (optionally PyBullet physics) and probe |
+| `dirtlathe/runtime/lidar.py` | A lidar on a machine: stops it for what is near, slows it on the way there, and has other machines pass that place slowly |
 | `dirtlathe/runtime/bridge.py`, `mavlink.py`, `vda5050.py`, `opera.py` | Real vehicles as dirtlathe machines: one safety loop, three protocols |
 | `dirtlathe/runtime/blade.py` | A blade held to the next-pass surface by the bridge, for a machine with nobody aboard |
 | `dirtlathe/runtime/gradebox.py`, `dirtlathe/aog.py` | `dirtlathe blade`: the grade box, its valve calibration, and the AgOpenGPS family's message formats |

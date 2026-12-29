@@ -42,6 +42,7 @@ from ..schedule import CAUSES, Stoppage
 from ..sim import Events, Sim
 from .bus import Bus, Clock, tolerant
 from .guard import Beat
+from .lidar import PASS_M_S, Things, distances
 
 # A machine not heard from for this long gets no new orders.
 STATE_TIMEOUT_S = 3.0
@@ -164,6 +165,7 @@ class Controller(Sim):
         self.awaited: set[str] = set()            # those of them already logged as not reporting
         self.garbled: set[str] = set()            # sensors whose last message could not be read (logged once)
         self.sensor_beat: dict[str, Beat] = {}    # per people sensor: whether its messages arrive promptly
+        self.things = Things(self.u)              # what the machines' lidars have seen on the site lately
         self.rain = 0.0
         self.estop = False
         self.last_delivery: tuple | None = None                    # the delivery message booked last
@@ -210,6 +212,17 @@ class Controller(Sim):
         """Send an order as the simulator would, but leave its finish time open: the pass is done when the machine
         says so.
         """
+        # One machine's lidar serves them all: a pass by a place where one of them has just seen something is driven
+        # slowly, also by a machine that has no lidar. The speed is only ever lowered. (The way to a stockpile and back
+        # is not looked at.)
+        slow = PASS_M_S / self.u * 60                                  # site units a minute, as `speed` is
+        line = list(path) if path else [(p[0], p[1]) for p in self._window_poly(w)] if w is not None else []
+        if line and not path:
+            line.append(line[0])                                       # the window, all the way round
+        who = self.things.beside(line, m.width * self.u / 2, time.monotonic()) if line and speed > slow else None
+        if who is not None:
+            self.log(f"{m.name}: this pass at {PASS_M_S / 0.44704:.0f} mph: {who}'s lidar has seen something beside it")
+            speed = slow
         super()._issue(m, name, op, w, parts, speed, dist, limits, deposit_msg, target, path)
         m.busy_until = math.inf                     # lands when the machine says so
         self.order_of[m.name] = self.order_id(name)
@@ -248,6 +261,12 @@ class Controller(Sim):
                      order=msg.get("orderId"), progress=msg.get("progress", 0.0), ts=max(s["ts"], ts))
             if s["conn"] == "unknown":
                 s["conn"] = "online"
+            if (lidar := distances(self.m.machines[n])) is not None:
+                # What cannot be read is left out, and must not cost the rest of the message (a finished pass, say).
+                with contextlib.suppress(KeyError, TypeError, ValueError):
+                    self.things.report(n, msg["pose"], msg.get("lidar"), lidar[1],
+                                       [(o["x"], o["y"]) for k, o in self.mstate.items() if k != n
+                                        and o["x"] is not None], time.monotonic())
             # Only a report about the order this controller is waiting for counts; a state left over from an earlier
             # order must not complete or fail the current one.
             mine = n in self.inflight and msg.get("orderId") == self.order_of.get(n)

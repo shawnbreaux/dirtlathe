@@ -48,6 +48,8 @@ review)*, each with a test that fails on the code as it was.
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
 | The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. With the script silent, the relay on and the vehicle itself still heard, the bridge also gives the e-stop and the relay goes off (`THE ENGINE'S WATCHDOG IS NOT HEARD`): the script was all that would stop the engine if the bridge crashed next. (A script that fails in its own protected calls cuts the engine itself, before it falls silent; one that ArduPilot takes away, out of memory for one, cuts nothing.) At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Told to stop (or stopped by losing its position), not yet seen to stand, and no position for 2 s | Bridge → e-stop and relay off (`NO POSITION`). One that stood when the position went keeps its engine | Bridge, autopilot |
+| Something nearer than `lidar_stop` to the machine's lidar, for a machine that declares one | Bridge → HOLD, told five times a second how far things are (`lidarObstacle`). A person's resume does nothing while it is still there | Lidar, autopilot, bridge |
+| A declared lidar failed, or not heard to be working for 1 s, or it cannot see as far as `lidar_stop` | Bridge → HOLD (`lidarSilent`, `lidarRangeShort`) | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
@@ -166,6 +168,20 @@ distances around the longest, not around the one run**, and a real machine may t
 | Levers stuck, stop ordered | | engine relay off after 1.6 s | | engine relay off after 1.66 s | |
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
 
+**With a lidar on the machine** (`test_a_lidar_on_the_machine`; `lidar_stop 12 ft`, `lidar_slow 30 ft`, 3 mph, 29 December,
+four runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
+the real firmware, the real bridge and the simulated rover. **No real lidar has been tried, and nothing on a machine.**
+
+| | Stops | HOLD after | At rest after, longest | Distance, longest |
+|---|---|---|---|---|
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 12 | 0.10 to 0.34 s | 1.16 s | 0.93 m; 2.03 m were left, at the least |
+| The lidar fails | 4 | 0.50 to 0.64 s | 1.60 s | 1.45 m |
+| A thing in its way, seen from afar | 4 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
+
+A real lidar adds the time it takes to see, and may take longer to be found failed than the 0.5 s after which the
+firmware gives up the simulated one. With the lidar in the code but none declared, the stops of the table above were taken
+once more; none was longer than its "Longest".
+
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
 second, so HOLD came between 3.61 and 4.11 s after the freeze, and braking took another 0.75 to 1.12 s. The table's one
@@ -275,11 +291,11 @@ dropped.
 1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.5, `FS_TIMEOUT` 0.3) are below the ranges
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
-2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (at 3 mph the
+2. **No sensing of people on the machine unless it has a lidar and the program declares it** (30 below), and a people sensor that freezes is noticed only after 4 s (at 3 mph the
    machine takes up to 5.13 s and 5.93 m to come to rest after the freeze, and longer on a slow link);
    a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
-   set up, and by the person with the RC kill. Nothing on the machine sees anybody.
+   set up, and by the person with the RC kill. Without a lidar nothing on the machine sees anybody.
    **A single camera that dies is noticed only at Frigate's next statistics message**: a minute by default, 15 s at
    best (`mqtt: stats_interval: 15`). Until then its last picture stands. And a statistics message is believed until
    the next one comes: if Frigate stopped sending statistics while still answering, the old rates would stand.
@@ -376,3 +392,19 @@ dropped.
     machine by its levers ([FIELD.md](FIELD.md)): nothing the software does stops the engine then, and the software
     cannot see the key. The same switch takes the power off the actuators' controllers, so a machine left in MANUAL
     does not drive itself; the stop button and the RC kill work in both positions.
+30. **A lidar on the machine is an added layer, not a protection to rely on alone.** It is tried in the simulator only.
+    What is known not to be covered:
+    - It sees shapes in one plane or a narrow band, and not who or what they are: it stops for a post or a pile as for a
+      person, and does not see somebody lying down, or in a hole, below that plane.
+    - **Nearer than its shortest range it sees nothing**, and ArduPilot then reports nothing there. The machine has
+      stopped by then and stays stopped, but a resume given with somebody that close goes through: look before a resume.
+    - Dust, rain, fog, a dirty window or low sun can blind it, or make it see things. A window that is covered may read as
+      "nothing near" while the sensor says that it works.
+    - **ArduPilot sends no distances when it sees nothing**, so if the distances alone are lost on the way (a radio
+      link with no room for them) that looks like a clear view. Connect the machine computer by cable.
+    - With two lidars ArduPilot says only that one of them works. The bridge warns at the start and does not notice when
+      the other fails.
+    - The parts of the machine it must not see have to be masked (`PRX1_IGN_ANG1`, `PRX1_IGN_WID1`), and in a masked
+      direction it is blind.
+    - While a person drives the machine by the transmitter the bridge keeps its hands off, for the lidar too.
+    - Only `dirtlathe mavlink` reads it. `vda5050`, `nav2` and `opera` do not start for a machine that declares one.
