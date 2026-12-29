@@ -354,7 +354,10 @@ def test_the_stop_timer_agrees_with_the_simulator(field):
     hold, rest, far = f.rover.stops(float(at.read_text()))
     show("stop timer: the simulator", hold, rest, far)
     show("stop timer: what it said", r["hold_s"], r["rest_s"] or math.nan, r["distance_m"] or math.nan, r["why"])
-    assert r["ok"] is True and r["do_status"] == 0 and r["moved_again_m"] < 0.3, r
+    # The stop itself has to be within the limit. The timer may read up to 0.4 s long, so a stop just within it can be
+    # called too slow (1.96 s, read as 2.02 s, on 29 December): what it calls it has to follow from what it read.
+    assert rest < 2.0 and r["do_status"] == 0 and r["moved_again_m"] < 0.3, (r, rest)
+    assert (r["ok"], r["why"]) == ((True, "") if r["rest_s"] <= 2.0 else (False, "over the limit of 2 s")), r
     assert abs(r["hold_s"] - hold) < 0.4, (r, hold)
     # Never short: 0.06 s is how well the simulator's own time is known here (`SimClock`). It was let be 0.15 s short,
     # and was 0.16 to 0.20 s short in one stop of 27, while it went by the autopilot's position alone.

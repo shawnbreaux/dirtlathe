@@ -170,7 +170,7 @@ longer still:
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
 | It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.45 s | 1.18 m |
-| GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
+| GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.64 s | 1.35 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
 | Broker killed | 0.7 s | 1.5 s | 1.5 m | 1.94 s | 1.64 m |
@@ -179,29 +179,29 @@ longer still:
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
 
 **With a lidar on the machine** (`test_a_lidar_on_the_machine`; `lidar_stop 12 ft`, `lidar_slow 30 ft`, 3 mph, 29 December,
-nine runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
-the real firmware, the real bridge and the simulated rover. **No real lidar has been tried, and nothing on a machine.**
+fifteen runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest
+is the real firmware, the real bridge and the simulated rover. **No real lidar has been tried, and nothing on a machine.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 27 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
-| The lidar fails | 9 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
-| A thing in its way, seen from afar | 9 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 45 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
+| The lidar fails | 15 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
+| A thing in its way, seen from afar | 15 | slowed from 1.3 to 0.3 m/s first | | stood 3.46 m from it, at the least, for a `lidar_stop` of 3.66 m |
 
 A real lidar adds the time it takes to see, and may take longer to be found failed than the 0.5 s after which the
 firmware gives up the simulated one. With the lidar in the code but none declared, the stops of the table above were taken
 once more; none was longer than its "Longest".
 
 **With a SICK TiM571 read by `dirtlathe sicklidar`** (`test_a_sick_lidar_on_the_machine`; the same distances and speed, 29
-December, eight runs, four of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK
+December, ten runs, six of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK
 is a stand-in that sends 15 scans a second. **The program has never run against a real SICK.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 24 | 0.11 to 0.29 s | 1.15 s | 0.88 m; 2.08 m were left, at the least |
-| The SICK falls silent | 8 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
-| It sends the same scan for ever | 8 | 0.53 to 0.64 s | 1.62 s | 1.49 m |
-| `dirtlathe sicklidar` is killed | 8 | 0.49 to 0.66 s | 1.50 s | 1.47 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 30 | 0.11 to 0.29 s | 1.15 s | 0.88 m; 2.08 m were left, at the least |
+| The SICK falls silent | 10 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
+| It sends the same scan for ever | 10 | 0.53 to 0.72 s | 1.62 s | 1.54 m |
+| `dirtlathe sicklidar` is killed | 10 | 0.49 to 0.71 s | 1.69 s | 1.56 m |
 
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
