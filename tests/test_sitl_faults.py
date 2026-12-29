@@ -93,16 +93,25 @@ class Rover(threading.Thread):
 
     The observer is not the ground station the failsafe watches. It also works the simulator's faults."""
 
-    def __init__(self, folder, instance: int, more: str = ""):
+    def __init__(self, folder, instance: int, more: str = "", machine=None):
         """Start the firmware at (40, 100) on the site, with the kill relay set up and the watchdog script on board.
-        `more`: further parameters, as in a parameter file."""
+        The script for other controls than two levers is there too, as the kit has it: here it has to do nothing.
+        `more`: further parameters, as in a parameter file. `machine`: one of `machine_model.py` in place of
+        ArduPilot's own simulated rover, for that script to drive."""
         super().__init__(daemon=True)
         os.environ.setdefault("MAVLINK20", "1")
         from pymavlink import mavutil
         root = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(ARDUROVER)))), "Tools",
                             "autotest", "default_params")
         (folder / "scripts").mkdir()
-        shutil.copy(watchdog_script(), folder / "scripts")
+        for script in (watchdog_script(), Path(watchdog_script()).with_name("drive_controls.lua")):
+            shutil.copy(script, folder / "scripts")
+        self.machine = machine
+        model = ["--model", "rover-skid"]
+        if machine is not None:
+            model = ["--model", "JSON:127.0.0.1", "--sim-port-out", str(machine.port),
+                     "--sim-port-in", str(free_port())]
+            machine.start()
         (folder / "kill.parm").write_text("SCR_ENABLE 1\nRELAY1_FUNCTION 1\nRELAY1_PIN 1\nRELAY1_DEFAULT 0\n"
                                           "OA_TYPE 2\n"        # as after the first start, which sets it
                                           + more)
@@ -110,7 +119,7 @@ class Rover(threading.Thread):
         lat, lon = self.frame.local_to_wgs84(40.0, 100.0)
         self.log = open(folder / "rover.log", "w")  # noqa: SIM115 (closed in `end`)
         self.proc = subprocess.Popen(
-            [ARDUROVER, "--model", "rover-skid", "--home", f"{lat:.7f},{lon:.7f},200,0", "--speedup", "1",
+            [ARDUROVER, *model, "--home", f"{lat:.7f},{lon:.7f},200,0", "--speedup", "1",
              "-I", str(instance), "--defaults", ",".join([os.path.join(root, "rover.parm"),
                                                           os.path.join(root, "rover-skid.parm"),
                                                           str(folder / "kill.parm")])],
@@ -198,15 +207,17 @@ class Rover(threading.Thread):
         self.m.close()
         self.proc.terminate()
         self.proc.wait(10)
+        if self.machine is not None:
+            self.machine.end()
         self.log.close()
 
 
 class Field:
     """The site in a folder, the rover on it, and the bridge as a process of its own."""
 
-    def __init__(self, folder, broker: str, instance: int, more: str = ""):
+    def __init__(self, folder, broker: str, instance: int, more: str = "", machine=None):
         """Write the program and its two surfaces (the ground a foot above design) and start the rover (`more`: with
-        these further parameters)."""
+        these further parameters; `machine`: with these controls)."""
         self.folder, self.broker = folder, broker
         xs, ys = np.arange(-4.0, 409.0, 8.0), np.arange(-4.0, 209.0, 8.0)
         flat = np.ones((len(ys), len(xs)))
@@ -216,7 +227,7 @@ class Field:
         self.program.write_text(SITE)
         self.procs: dict[str, subprocess.Popen] = {}
         self.logs = []
-        self.rover = Rover(folder, instance, more)
+        self.rover = Rover(folder, instance, more, machine)
 
     def run(self, name: str, *argv: str) -> None:
         """Start a program of the site; what it prints goes to NAME.log."""
@@ -256,7 +267,8 @@ class Field:
             log.close()
 
 
-INSTANCES = iter(range(10, 60))
+# SITL_FIRST: another first number, for a second run beside the first one on the same computer.
+INSTANCES = iter(range(int(os.environ.get("SITL_FIRST", "10")), 200))
 
 
 @pytest.fixture
