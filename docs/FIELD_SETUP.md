@@ -11,7 +11,8 @@ Pin numbers and port names are from ArduPilot's and the makers' pages, as of Dec
 ## The parts chosen, and why
 
 Looked at again on 29 December 2026: prices, stock and what else there is. Prices are the sellers' that day, without
-tax, freight or duty. **None of these parts has been bought or tried.**
+tax, freight or duty. **This is a plan, not an order: the design is still being worked on, and none of these parts has
+been bought or tried.**
 
 | Part | Choice | Why | Looked at, and not taken |
 |---|---|---|---|
@@ -38,7 +39,7 @@ needs another firmware, and nothing here has been looked at for it.
 
 - **Which autopilot.** The files here were written for a Matek H743. Its maker says the H743 boards were
   discontinued in June 2026, that none are in stock, and that nearly all sold new since are counterfeit (read on
-  its site, 24 December 2026). The one to buy is the Pixhawk 6C (above). `loader_pixhawk6c.param` is the same setup for a Holybro Pixhawk 6C with a UM982:
+  its site, 24 December 2026). The one planned is the Pixhawk 6C (above). `loader_pixhawk6c.param` is the same setup for a Holybro Pixhawk 6C with a UM982:
   the relay on the first "FMU PWM OUT" (pin 50), no safety switch to wait for, its own compass switched off, and
   its second USB port for `stoptime`. **It has not been tried on a board**: it is read from ArduPilot's page for
   the board and Holybro's list of its ports. Power it from a power module on `POWER1`, not from the Pi's USB.

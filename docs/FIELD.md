@@ -123,7 +123,7 @@ can give the actuators power while a person is at the controls.
 - The other pole, closed in AUTO, energizes **a relay of its own** that feeds the actuators' controllers (or the valves,
   on a machine worked by valves). In MANUAL, or with a wire off, that relay drops and no control is moved by a computer
   while a person stands on the machine. An actuator without power holds its place: pull its pin to free the lever.
-- **So the contacts to buy depend on the engine.** Power to run: one normally open and one normally closed, taking
+- **So which contacts it needs depends on the engine.** Power to run: one normally open and one normally closed, taking
   MANUAL as the switched position. Ground to kill: two normally closed.
 - **A switch like this carries little current.** A common 22 mm one is rated 1.5 A at 24 V DC for a coil or a solenoid
   (AutomationDirect's GCX series), and one stalled actuator takes 7 A (Pololu's LACT6P-12V-20). That is why the actuators have a relay. For
