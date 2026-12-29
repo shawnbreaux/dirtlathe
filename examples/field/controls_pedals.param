@@ -42,6 +42,7 @@ SERVO8_FUNCTION,0
 SCR_ENABLE,1
 
 # -- how tightly it turns, in metres: MEASURE IT ON THE MACHINE -------------------------------------------------------
-# The radius of its tightest circle. 8 is a guess. Too small, and it swings wide of every corner; the bridge stops a
-# machine that is 4 m off its path. It cannot turn on the spot: give it room.
+# The radius of its tightest circle. 8 is a guess. IT DRIVES ONE WAY ONLY: it cannot turn on the spot, and dirtlathe plans
+# no room for a turn. Sent back the way it came it swings wide, and the bridge stops it 4 m off its path. A person turns
+# it round.
 TURN_RADIUS,8

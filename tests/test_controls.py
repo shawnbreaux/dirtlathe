@@ -108,7 +108,7 @@ def test_the_list_of_machines(capsys):
     for k, kind in controls.KINDS.items():
         files = re.findall(r"\w+\.(?:param|lua)", kind.settings)
         assert set(files) <= {*fieldkit.FILES, *fieldkit.SCRIPTS} and bool(files) == (k != "unknown")
-        assert kind.status in ("simulated only", "not tested")
+        assert kind.status.startswith("simulated only") or kind.status == "not tested"
     main(["controls", "--class", "roller"])
     out = capsys.readouterr().out
     assert "Dynapac CA2500" in out and "controls_wheel.param" in out and "Toro" not in out

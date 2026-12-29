@@ -12,6 +12,7 @@ board, actuator or machine has been tried.
   their interlocks, and which settings fit. The same, with wiring and limits: [docs/DRIVE_CONTROLS.md](docs/DRIVE_CONTROLS.md).
 - **The field kit has settings for four more kinds**: one lever or joystick, a steering wheel with a travel lever, a wheel with
   pedal, selector and brake, and a dozer's joystick with decelerator and brake. Each is loaded after the board's file.
+  The two with a wheel drive one way only: dirtlathe plans no room for them to turn, and a person has to turn them round.
 - **`drive_controls.lua`**, a second script for the autopilot, works the controls that ArduPilot cannot. A stop puts them in
   neutral with the brake on, and so does the end of the script. It leaves the engine's kill to the watchdog.
 - **`dirtlathe preflight --controls KIND`** checks the outputs against the machine in front of you. Without it,

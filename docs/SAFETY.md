@@ -321,7 +321,7 @@ are the longest:
 
 | Fault | One lever or joystick | Wheel, travel lever | Wheel, pedal, brake | Dozer |
 |---|---|---|---|---|
-| Runs | 5 | 5 | 4 | 3 |
+| Runs | 5 | 6 | 4 | 3 |
 | A stop is ordered | 0.16 s, 0.17 m | 0.29 s, 0.27 m | 0.60 s, 0.64 m | 0.58 s, 0.60 m |
 | Bridge killed | 1.02 s, 1.27 m | 1.12 s, 1.41 m | **1.63 s, 2.24 m** | 1.56 s, 2.10 m |
 | The scripts stop on the autopilot | 0.32 s, 0.36 m | 2.84 s, 3.74 m | 0.85 s, 0.92 m | 0.85 s, 0.95 m |

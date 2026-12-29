@@ -199,6 +199,8 @@ def _drive(p: dict[str, float], want: str | None = None) -> Check:
                                   "APM/scripts/ on the SD card, set SCR_ENABLE to 1 and restart the autopilot")
     said = f"{what}: " + ", ".join(f"output {on[code][0]} {text}" for code, text in worked.items()) + (
         f". Nothing may be wired to {' and '.join(str(on[code][0]) for code in read)}" if read else "")
+    if kind in ("wheel", "pedals"):
+        said += ". It cannot turn on the spot, and no room for a turn is planned: one way only"
     if want is not None and want != kind:
         return Check(name, False, f"{said}. The machine was said to have {CONTROLS[want][0]}: load the file for that")
     if want is None and kind != "levers":

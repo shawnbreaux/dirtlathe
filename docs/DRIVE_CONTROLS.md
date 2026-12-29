@@ -12,8 +12,8 @@ The same list is in the program: `dirtlathe controls`, `dirtlathe controls --cla
 | --- | --- | --- | --- | --- |
 | `levers` | Two levers, one for each side | none: the board's file is for these | none | simulated only |
 | `one` | One lever or joystick: push and pull to drive, turn it or move it aside to turn | `controls_one.param` | `drive_controls.lua` | simulated only |
-| `wheel` | A steering wheel, and one travel lever that also stops the machine | `controls_wheel.param` | none | simulated only |
-| `pedals` | A steering wheel, a pedal for speed, a selector for the direction, a brake | `controls_pedals.param` | `drive_controls.lua` | simulated only |
+| `wheel` | A steering wheel, and one travel lever that also stops the machine | `controls_wheel.param` | none | simulated only, one way only |
+| `pedals` | A steering wheel, a pedal for speed, a selector for the direction, a brake | `controls_pedals.param` | `drive_controls.lua` | simulated only, one way only |
 | `dozer` | One joystick (forward, neutral, reverse; aside to turn), a decelerator, a brake | `controls_dozer.param` | `drive_controls.lua` | simulated only |
 
 `dirtlathe fieldkit` writes all of these files. The kind is a matter of the machine in front of you, not of its class: the
@@ -77,8 +77,10 @@ touches the engine's relay.
 
 ## Limits
 
-- `wheel` and `pedals` cannot turn on the spot. `TURN_RADIUS` in their files is a guess: measure the tightest circle. The bridge
-  stops a machine that is 4 m off its path.
+- **`wheel` and `pedals` drive one way only, so they cannot work a site back and forth yet.** They cannot turn on the spot, and
+  dirtlathe plans no room for a turn. Sent straight back the way they came, both simulated machines drove 4 to 5 m past the end
+  and were stopped by the bridge as off their path (`vehicleOffPath`, tried once each). For now a person turns them round.
+  `TURN_RADIUS` in their files is a guess: measure the tightest circle.
 - A `dozer` that turns on the spot has its brake off and its selector in neutral. In the simulator it moved up to 1.1 m off its
   line while it turned round. On a slope it may roll. Give it room, and do not turn it on a slope.
 - A dozer's gear is chosen by a person, low, before the run. The script does not change gears.

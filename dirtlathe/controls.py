@@ -20,14 +20,17 @@ class Kind(NamedTuple):
 
 
 SIMULATED = "simulated only"
+# Sent back the way it came, such a machine swings wide and the bridge stops it: no room for a turn is planned.
+ONE_WAY = "simulated only, and one way only: a person has to turn it round"
 KINDS = {
     "levers": Kind("two levers, one for each side", "loader.param, loader_um982.param or loader_pixhawk6c.param",
                    SIMULATED),
     "one": Kind("one control: pushed and pulled to drive, turned or moved aside to turn", "controls_one.param with "
                 "drive_controls.lua", SIMULATED),
-    "wheel": Kind("a steering wheel, and one travel lever that also stops it", "controls_wheel.param", SIMULATED),
+    "wheel": Kind("a steering wheel, and one travel lever that also stops it", "controls_wheel.param",
+                  ONE_WAY),
     "pedals": Kind("a steering wheel, a pedal for speed, a selector for the direction, and a brake",
-                   "controls_pedals.param with drive_controls.lua", SIMULATED),
+                   "controls_pedals.param with drive_controls.lua", ONE_WAY),
     "dozer": Kind("a dozer's joystick (forward, neutral, reverse, and aside to turn), a decelerator, and a brake",
                   "controls_dozer.param with drive_controls.lua", SIMULATED),
     "unknown": Kind("not established", "none until somebody has looked", "not tested"),
