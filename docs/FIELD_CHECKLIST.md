@@ -22,6 +22,8 @@ Holds the RC kill, and does nothing else ____________________  At the computer _
       clone of the repository with ArduPilot's simulator built (how: `tests/test_sitl_faults.py`). Installed with
       pip there are no tests to run
 - [ ] `dirtlathe check site.dirt` has no errors, and `max_speed` is **1 mph**
+- [ ] The machine's `max_slope` is stated in the program, from its manual and no more than the ground of the test
+      needs: ______ % (without it the bridge stops the machine at 25 %, a figure that knows nothing of the machine)
 - [ ] Boundary and exclusion zones drawn on the map match the real field
 - [ ] Every `BY HAND` patch the program names (`dirtlathe sim site.dirt` prints them first) has somebody to cut,
       fill and compact it: no machine will. (`first_drive.dirt` names no ground surfaces, so `sim` cannot run on it,
@@ -92,6 +94,8 @@ engine off, the machine stands, so only "relay off" counts here.
       the wrong way round read 180 degrees out, and nothing else finds that). **Before the bridge is started**:
       `preflight` cannot share the autopilot's port with it, and a machine moved with the bridge running has its
       engine cut
+- [ ] `preflight`'s "lean" agrees with a level held against the machine's frame, along it and across it: within 2 %.
+      Read ______ % Level ______ %. A machine that reads wrong is stopped on good ground, or not on bad
 - [ ] The whole of `dirtlathe preflight`, with `--broker`, and with `dirtlathe drive` already waiting at the site
       computer so that the clocks are compared: nothing `NOT OK`, and `clocks` says `ok`
 - [ ] The machine was brought to its place by hand: bridge stopped, key in MANUAL, actuators unpinned. Now the pins
@@ -105,6 +109,9 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
+- [ ] With a lidar on the machine (`lidar_stop` in the program): `preflight`'s "lidar" is `ok`. Engine off, the bridge
+      running, a person walks round the machine just inside `lidar_stop`, once upright and once crouching: the bridge
+      says `lidarObstacle` on every side. Blind on: ______________. Its cable pulled: `lidarSilent` within 2 s
 - [ ] Bucket or blade empty, and just off the ground
 - [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` (on a port the bridge
       does not use, `/dev/ttyACM1` on the boards of the kit) says it would be taken for
@@ -172,6 +179,8 @@ passes at 1.8 s, not at 2.
       farther), and then the resume. The machine does not move, the
       bridge prints `order ... failed: orderOutsideWorkArea`, and `drive` says `stopped (orderFailed)` and `THE ORDER
       IS OVER`
+- [ ] With a lidar: an **empty cardboard box**, not a person, put in its way 15 m ahead: it slows, and stops short of it.
+      Lidar to box ______ (`lidar_stop` is ______). A resume with the box still there does nothing
 - [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on
 
 Longest time ______ s. Longest distance ______. **Keep people at least five times that distance away.**

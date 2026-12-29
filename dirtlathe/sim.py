@@ -89,6 +89,7 @@ def soil_of(model: Model) -> Soil:
     return Soil(swell=b.swell * Soil.swell / Beliefs.swell, keep=min(b.keep * Soil.keep / Beliefs.keep, 1.0))
 
 
+UNROLLED = 0.10              # how far under its target a zone reads with none of its loose fill rolled
 RULE_LOG_MAX = 2000          # rule changes kept for the report
 # The operations the planner makes no passes for (see `Sim.plan_pass`): the language has them, for a task that
 # people or another system carry out, and the check says so (`checker.UNPLANNED`).
@@ -422,14 +423,22 @@ class Sim(Context):
 
     def compaction(self, zone: str) -> float:
         """How compacted the zone is, 0 to 1."""
-        # Stand-in for an intelligent-compaction roller's coverage map: 95 % once every
-        # loose lift in the zone has been rolled, falling linearly to 85 % with unrolled area.
+        # Stand-in for an intelligent-compaction roller's coverage map: the zone's target once every loose lift in the
+        # zone has been rolled, falling to 10 points under it with unrolled area. It says where the roller has been,
+        # not what density it left: that takes a test (`dirtlathe density`).
+        # It used to run from 85 to 95 % whatever the zone asked for. One at 98 % was never done, and one at 90 % was
+        # called done with half of it still loose, and could then not be finished.
         mk = self.mask(zone)
         if self.open_loop:
             frac = float((self.p_loose[mk] > 1e-9).mean()) if mk.any() else 0.0
         else:
             frac = float((self.loose[mk] > 1e-9).mean()) if mk.any() else 0.0
-        return 0.95 - 0.10 * frac
+        return self.density_target(zone) - UNROLLED * frac
+
+    def density_target(self, zone: str) -> float:
+        """The compaction the zone asks for, 0 to 1: 95 % if it states none."""
+        q = self.m.zones.get(zone, {}).get("compaction")
+        return float(q.si) if q is not None else 0.95
 
     def age(self, probe: str) -> float:
         """Seconds since the last survey (0 in open loop, which never looks again)."""
@@ -437,6 +446,9 @@ class Sim(Context):
 
     def proximity(self, a: str, b: str) -> float:
         """Distance in metres between people and machines."""
+        # Passes land whole here: no machine has a position between them, so none is ever near another one.
+        if not {"person", "vehicle"} & {a, b}:
+            return float("inf")
         # Scripted: the only people on site are the event's visitor.
         return self.ev.person_distance_m if in_window(self.t, self.ev.person) else float("inf")
 

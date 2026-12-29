@@ -48,6 +48,11 @@ review)*, each with a test that fails on the code as it was.
 | Told to stop and still moving | Bridge, 1.5 s after the stop, at 0.10 m/s or faster → e-stop and relay off. Slower than that, once it has drifted 0.5 m from where it stood | Good position, bridge, autopilot |
 | The watchdog script silent, another copy or on another relay | Bridge → HOLD, 3 s after the script last said that it watches the relay (counted from when it said so, not from when that arrived), or at once when it says something else. With the script silent, the relay on and the vehicle itself still heard, the bridge also gives the e-stop and the relay goes off (`THE ENGINE'S WATCHDOG IS NOT HEARD`): the script was all that would stop the engine if the bridge crashed next. (A script that fails in its own protected calls cuts the engine itself, before it falls silent; one that ArduPilot takes away, out of memory for one, cuts nothing.) At the start the relay stays off until the script is heard | Bridge, autopilot |
 | Told to stop (or stopped by losing its position), not yet seen to stand, and no position for 2 s | Bridge → e-stop and relay off (`NO POSITION`). One that stood when the position went keeps its engine | Bridge, autopilot |
+| The machine leans further than its `max_slope` (25 % if the program does not say) for 0.3 s | Bridge → HOLD (`vehicleTilted`). The engine stays on, because a machine on a slope may need its hydraulics | The autopilot's attitude, bridge |
+| The machine leans past 100 % (45 degrees) for 0.3 s | Bridge → e-stop and relay off (`vehicleRolledOver`) | The same, and the relay |
+| The autopilot's attitude does not come for 1 s | Bridge → HOLD (`vehicleTiltUnknown`) | Bridge, autopilot |
+| Something nearer than `lidar_stop` to the machine's lidar, for a machine that declares one | Bridge → HOLD, told five times a second how far things are (`lidarObstacle`). A person's resume does nothing while it is still there | Lidar, autopilot, bridge |
+| A declared lidar failed, or not heard to be working for 1 s, or it cannot see as far as `lidar_stop` | Bridge → HOLD (`lidarSilent`, `lidarRangeShort`) | Bridge, autopilot |
 | Fence | Bridge → HOLD; also ArduPilot's own fence → HOLD | Good position |
 | A person takes the transmitter | Autopilot changes mode; the bridge stands back | Transmitter |
 
@@ -121,6 +126,11 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A second program sends the controller's heartbeat *(last review, 22 Dec)* | **The machine drove on** by the second one's when the controller that had sent it off was dead. The heartbeats did not say whose they were | Each names its sender. A real machine goes by one and stops when it hears two (`machine._ours`). `dirtlathe run --real-time` does not start beside another; `drive` already did not |
 | A held machine creeps while its fix drops from RTK fixed to float for a moment every few seconds *(last review, 22 Dec)* | **Never found out**: each drop forgot where it had stood, so the half metre started anew | The place is kept, and what the machine creeps while the fix is good adds up (`guard._settle`). What the position does while the fix is poor is not held against it |
 | Told to stop, the machine reverses at once; or it has stood, and sets off by itself. Then nothing more is heard from the vehicle *(last review, 22 Dec)* | **The engine ran on.** Back where it had been half a second before, the reversing machine counted as standing (for 1.0 to 2.6 s while it drove); the one that set off counted as standing until it had gone half a metre (1.1 s at 1 mph, 2.5 s at 0.2 m/s) | With an RTK fix a machine does not stand while its last two positions lie more than 15 cm from where it was within 1.2 s (`guard._stirs`): at no time in the reversals above, and 0.6 s at worst in 57 random ones with noise and lost reports; 0.5 to 0.9 s after it sets off (1 mph to 0.2 m/s, ten reports a second). Not shown to stand: e-stop and relay off 3 s after the vehicle's last heartbeat. When a machine that is heard from is cut has not changed |
+| The machine drives onto ground too steep for it *(review, 29 Dec)* | **Not looked at**: it drove on until it slid or went over | Held once it leans more than its `max_slope` for 0.3 s (`vehicleTilted`), until a resume |
+| The machine rolls over *(review, 29 Dec)* | **The engine ran on**, with a machine that seemed to stand | Engine cut past 45 degrees (`vehicleRolledOver`), also when it is already held for something else |
+| Two machines come near each other *(review, 29 Dec)* | `proximity(machine, machine)` passed the check and **measured to people instead**, so a rule to keep machines apart never fired for machines | Measures between the machines. A real site with two or more and no such rule is told so at the start |
+| A zone's fill fails its density test *(review, 29 Dec)* | **No way to say so**: rolled counted as compacted, and the next lift went on | The zone stays uncompacted until the ground passes (`dirtlathe density`) |
+| A VDA 5050 robot or OPERA machine falls silent, and the computer's clock is set back *(review, 29 Dec)* | It **counted as heard from** for as long as the clock had been set back | Timed by a clock that cannot be set |
 | An unhandled error in the bridge or controller | Held: the bridge holds and drops the relay on its way out (`run_bridge`'s `finally`); a dead controller's heartbeat ends | The same, and it makes sure of the HOLD |
 | A flood on the broker while the bridge gives its vehicle an order *(second review)* | Everything that arrived during the upload (up to 10 s) was kept, without limit | The newest 1,000 are kept and the bridge says how many it dropped. Stops are never among them: they are acted on at once, as before |
 | The controller's schedule child process does not end when asked *(second review)* | The controller waited for it without limit on its way out, its broker connection never closed | Killed after 5 s, and collected (`controller.StatusFiles.close`) |
@@ -150,14 +160,15 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 
 Measured on ArduPilot Rover 4.7.3 in its simulator (skid steer, 3 mph), from the fault until the rover stands still by
 the simulator's own position (`tests/test_sitl_faults.py`). The first three columns are one run. "Longest" is the
-longest time and the longest distance seen in that run, in 56 later ones and in the two for 0.0.22 below. **Plan
+longest time and the longest distance seen in that run, in 56 later ones, and in those for 0.0.22 and 0.0.23 below. **Plan
 distances around the longest, not around the one run**, and a real machine may take longer still:
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
-| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.05 s | 0.59 m |
+| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
-| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.52 s | 1.09 m |
+| A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
+| It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.18 m |
 | GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.63 s | 1.35 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
@@ -165,6 +176,20 @@ distances around the longest, not around the one run**, and a real machine may t
 | Bridge killed (autopilot and watchdog script alone) | 0.8 s | 1.7 s | 1.6 m | 1.96 s | 1.70 m |
 | Levers stuck, stop ordered | | engine relay off after 1.6 s | | engine relay off after 1.66 s | |
 | People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
+
+**With a lidar on the machine** (`test_a_lidar_on_the_machine`; `lidar_stop 12 ft`, `lidar_slow 30 ft`, 3 mph, 29 December,
+nine runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest is
+the real firmware, the real bridge and the simulated rover. **No real lidar has been tried, and nothing on a machine.**
+
+| | Stops | HOLD after | At rest after, longest | Distance, longest |
+|---|---|---|---|---|
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 27 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
+| The lidar fails | 9 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
+| A thing in its way, seen from afar | 9 | slowed from 1.3 to 0.3 m/s first | | stood 3.47 m from it, at the least, for a `lidar_stop` of 3.66 m |
+
+A real lidar adds the time it takes to see, and may take longer to be found failed than the 0.5 s after which the
+firmware gives up the simulated one. With the lidar in the code but none declared, the stops of the table above were taken
+once more; none was longer than its "Longest".
 
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
@@ -236,6 +261,22 @@ version changed after it). The larger of the two: at rest 1.68 s and 1.61 m afte
 broker was killed is 2 cm more than the longest before, and is in the table now; none of the others is longer than its
 "Longest". With the watchdog script stopped on the autopilot, the rover stood 3.55 s and 4.03 m later.
 
+Measured again for 0.0.23, whose bridge and controller changed (three runs, 29 December, two of them on commit
+4cc571f; only documents changed after it). The largest of the three: at rest 1.90 s and 1.67 m after the bridge was
+killed, 1.69 s and 1.56 m after the site's controller was, 1.75 s and 1.54 m after the broker was, 1.40 s and 1.20 m after
+GPS was lost, 1.38 s and 1.24 m after a jump of 11 m, 1.54 s and 1.08 m for a person near, 0.88 s and 0.43 m for
+`dirtlathe estop`, and 4.85 s and 5.59 m for a people sensor that froze. The relay was off 1.59 s after a stop with the
+levers stuck, and 0.85 s after the bridge was killed. With the watchdog script stopped on the autopilot, the rover stood
+3.55 s and 3.91 m later. A stop that is ordered took 1.13 s once, 0.08 s more than the longest before, and a person near
+1.54 s, 0.02 s more: both are in the table now. The rest are within their "Longest", and all are under the 2 s the tests
+allow (the people sensor apart). Two more runs the same day, with only this page changed, were within these but for the
+tilt stop's distance (1.18 m, in the table) and the relay with the levers stuck (1.66 s, as long as the longest before).
+
+**The tilt stop** was measured by telling the simulated autopilot that it is mounted askew, so that it reads a slope of
+25 % on flat ground, at 3 mph: the time and distance are of the stop, on the flat. **On a real slope a machine takes longer
+to stop going down, and can slide.** The engine cut of a machine on its side was tried on the stand-in vehicle only
+(`tests/test_tilt.py`).
+
 Not in the simulator's table, and tried on the stand-in vehicle only (`tests/test_faults.py`,
 `tests/test_safety.py`): told to stop with a jammed lever and no position, relay off 2 s after the position went
 (between 1.5 and 5 s is what the test allows); the bridge ended with two relay-off commands lost, relay off within
@@ -275,11 +316,11 @@ dropped.
 1. **Never run on a machine.** The failsafe times (`FS_GCS_TIMEOUT` 0.5, `FS_TIMEOUT` 0.3) are below the ranges
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
-2. **No sensing of people on the machine**, and a people sensor that freezes is noticed only after 4 s (at 3 mph the
-   machine takes up to 5.13 s and 5.93 m to come to rest after the freeze, and longer on a slow link);
+2. **No sensing of people on the machine unless it has a lidar and the program declares it** (30 below), and a people
+   sensor that freezes is noticed only after 4 s (at 3 mph the machine takes up to 5.13 s and 5.93 m to come to rest after the freeze, and longer on a slow link);
    a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
-   set up, and by the person with the RC kill. Nothing on the machine sees anybody.
+   set up, and by the person with the RC kill. Without a lidar nothing on the machine sees anybody.
    **A single camera that dies is noticed only at Frigate's next statistics message**: a minute by default, 15 s at
    best (`mqtt: stats_interval: 15`). Until then its last picture stands. And a statistics message is believed until
    the next one comes: if Frigate stopped sending statistics while still answering, the old rates would stand.
@@ -376,3 +417,27 @@ dropped.
     machine by its levers ([FIELD.md](FIELD.md)): nothing the software does stops the engine then, and the software
     cannot see the key. The same switch takes the power off the actuators' controllers, so a machine left in MANUAL
     does not drive itself; the stop button and the RC kill work in both positions.
+30. **A lidar on the machine is an added layer, not a protection to rely on alone.** It is tried in the simulator only.
+    What is known not to be covered:
+    - It sees shapes in one plane or a narrow band, and not who or what they are: it stops for a post or a pile as for a
+      person, and does not see somebody lying down, or in a hole, below that plane.
+    - **Nearer than its shortest range it sees nothing**, and ArduPilot then reports nothing there. The machine has
+      stopped by then and stays stopped, but a resume given with somebody that close goes through: look before a resume.
+    - Dust, rain, fog, a dirty window or low sun can blind it, or make it see things. A window that is covered may read as
+      "nothing near" while the sensor says that it works.
+    - **ArduPilot sends no distances when it sees nothing**, so if the distances alone are lost on the way (a radio
+      link with no room for them) that looks like a clear view. Connect the machine computer by cable.
+    - With two lidars ArduPilot says only that one of them works. The bridge warns at the start and does not notice when
+      the other fails.
+    - The parts of the machine it must not see have to be masked (`PRX1_IGN_ANG1`, `PRX1_IGN_WID1`), and in a masked
+      direction it is blind.
+    - While a person drives the machine by the transmitter the bridge keeps its hands off, for the lidar too.
+    - Only `dirtlathe mavlink` reads it. `vda5050`, `nav2` and `opera` do not start for a machine that declares one.
+31. **The tilt stop sees a slope once the machine is on it**, not before: it is no substitute for keeping machines off
+    ground that is too steep, and it cannot see an edge that gives way. It goes by the autopilot's idea of level, so one
+    mounted askew reads wrong (the checklist holds a level against it). The 25 % it uses when the program states no
+    `max_slope` is a cautious guess and no machine's rating. A blade, a raised bucket, soft ground and a turn all lower what
+    a machine can stand on. `vda5050`, `nav2` and `opera` do not look at the lean. While a person drives by the
+    transmitter the bridge keeps its hands off, for the lean too.
+32. **`proximity(machine, machine)` goes by the positions the machines report**, each up to a second old and measured to
+    its antenna, not its edge. Leave room for both machines' lengths and for the longest stop.

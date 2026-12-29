@@ -414,6 +414,45 @@
           ],
           "additionalProperties": false
         },
+        "lidar": {
+          "type": "object",
+          "description": "What a lidar on the machine shows, for a machine that declares one (lidar_stop) or shows one all the same",
+          "properties": {
+            "declared": {
+              "type": "boolean",
+              "description": "Whether the program declares it. Only then does it stop and slow the machine"
+            },
+            "working": {
+              "type": "boolean",
+              "description": "Whether it was said to work within the last second"
+            },
+            "nearestM": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Metres from the lidar to the nearest thing it sees; null: nothing within its range"
+            },
+            "direction": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 315,
+              "description": "Where that is: degrees clockwise from straight ahead, to the nearest 45"
+            },
+            "slowedTo": {
+              "type": "number",
+              "minimum": 0,
+              "description": "The speed limit it has lowered the order's to, m/s"
+            }
+          },
+          "required": [
+            "declared",
+            "working",
+            "nearestM"
+          ],
+          "additionalProperties": false
+        },
         "errors": {
           "type": "array",
           "items": {
@@ -783,6 +822,68 @@
       ],
       "additionalProperties": false
     },
+    "density": {
+      "type": "object",
+      "description": "dirtlathe/v0/<site>/density \u2014 a field density test of a zone, reported by the supervisor (`dirtlathe density`). Exactly one of 'percent' (the result) and 'strike' (take back the zone's last test). Not retained.",
+      "properties": {
+        "version": {
+          "type": "string",
+          "const": "0.0.1"
+        },
+        "headerId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "site": {
+          "type": "string"
+        },
+        "zone": {
+          "type": "string",
+          "description": "A zone the site program declares"
+        },
+        "percent": {
+          "type": "number",
+          "minimum": 30,
+          "maximum": 150,
+          "description": "Percent of the reference (Proctor) density"
+        },
+        "strike": {
+          "const": true
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "headerId",
+        "timestamp",
+        "zone"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "percent"
+          ]
+        },
+        {
+          "required": [
+            "strike"
+          ]
+        }
+      ],
+      "additionalProperties": false
+    },
     "delay": {
       "type": "object",
       "description": "dirtlathe/v0/<site>/delay \u2014 work stopped for a cause (`dirtlathe delay`), retained; sent with a site stop on the safety topic. active=false, or a site resume, ends it.",
@@ -1101,6 +1202,33 @@
                   "number",
                   "null"
                 ]
+              }
+            }
+          }
+        },
+        "density": {
+          "type": "object",
+          "description": "Per zone that asks for compaction or was tested: percent asked for, density tests taken, passed, and failed ones not made good, how many must pass, and the lowest result. With no test the compaction is roller coverage only.",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "number"
+              },
+              "tests": {
+                "type": "number"
+              },
+              "passed": {
+                "type": "number"
+              },
+              "failing": {
+                "type": "number"
+              },
+              "need": {
+                "type": "number"
+              },
+              "lowest": {
+                "type": "number"
               }
             }
           }

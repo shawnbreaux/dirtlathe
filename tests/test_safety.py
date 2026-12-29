@@ -276,6 +276,7 @@ class FakeRover(threading.Thread):
         self.fix = 6                              # its fix type (6: RTK fixed)
         self.yaw = 0                              # its receiver's heading, 0.01 degrees (0: gives none, 65535: not now)
         self.no_arm = False                       # refuse to arm (a pre-arm check fails)
+        self.roll = self.pitch = 0.0              # how it leans, radians; None: it does not say (ATTITUDE)
         self.dog = 3                              # the version of the watchdog script on board, where there is one
 
     def send_state(self):
@@ -291,6 +292,8 @@ class FakeRover(threading.Thread):
         if self.pos_on:
             at = (lat + self.shift[0], lon + self.shift[1]) if self.origin else (0.0, 0.0)
             mav.global_position_int_send(0, round(at[0] * 1e7), round(at[1] * 1e7), self.alt_mm, 0, 0, 0, 0, 9000)
+        if self.roll is not None:
+            mav.attitude_send(round((time.time() - self.started) * 1000), self.roll, self.pitch, 0, 0, 0, 0)
         if self.gps_on:
             mav.gps_raw_int_send(0, self.fix, round(self.lat * 1e7), round(self.lon * 1e7), 0, 50, 50, 0, 0, 20,
                                  h_acc=self.h_acc, yaw=self.yaw)

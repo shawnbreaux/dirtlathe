@@ -147,7 +147,7 @@ class Pub:
 
 def odom(x=0.0, y=0.0, speed=0.0):
     """Fresh odometry at (x, y), moving at `speed`."""
-    return types.SimpleNamespace(pose=(x, y, 0.0), z=0.0, speed=speed, at=time.time(),
+    return types.SimpleNamespace(pose=(x, y, 0.0), z=0.0, speed=speed, at=time.monotonic(),
                                  fresh=lambda: True)
 
 
@@ -402,7 +402,7 @@ def excavator(points, times):
     e.__dict__.update(ik=ik, arm=Client(), points=points, times=times, targets=[None] * len(points),
                       sent_from=0, goal=None, state="paused", reason=None, lock=threading.Lock(),
                       waiting_since=0.0, tried_at=0.0, scale=0.5, vmax={}, q={n: 0.0 for n in ik.names},
-                      odom=odom(), q_at=time.time(), bus=types.SimpleNamespace(drain=lambda t: []))
+                      odom=odom(), q_at=time.monotonic(), bus=types.SimpleNamespace(drain=lambda t: []))
     from nav2_msgs.action import FollowJointTrajectory
     e.FJT = FollowJointTrajectory
     return e

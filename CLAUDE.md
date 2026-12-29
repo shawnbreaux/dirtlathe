@@ -2,7 +2,7 @@
 
 **What it is:** An open language (CC BY 4.0) + reference implementation (Apache 2.0) for programmable, closed-loop earthmoving. A `.dirt` program states the finished ground, machines, sensors, and safety rules; a runtime turns it into passes and checks real ground from overhead until the site is in tolerance. Think G-code for a CNC machine — but soil moves.
 
-**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.22 · **Branch:** `main`; work goes on a branch off it and in through a pull request
+**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.23 · **Branch:** `main`; work goes on a branch off it and in through a pull request
 
 ## Tech stack
 
@@ -28,6 +28,7 @@ dirtlathe/                  # Core package (~16k loc)
   cli.py                    # `dirtlathe` CLI entrypoint (~1600 loc)
   plan.py / fill.py         # LandXML → program, auto-fill logic
   materials.py              # Soils, aggregates, riprap catalogue
+  density.py / takeoff.py   # Density tests; quantities and steep ground
   pipes.py / stages.py      # Trenching stages, topsoil/subgrade/layer build
   cadfiles.py / surfaces.py # DXF, GeoTIFF, IFC, survey points
   pointcloud.py             # LAS/LAZ/PCD readers
@@ -49,7 +50,7 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   guard.py / probe.py       # Safety guard, lidar probe
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,146 tests (conftest, 42 test_*.py)
+tests/                      # 1,201 tests (conftest, 47 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -64,7 +65,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,146 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,201 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns
@@ -89,6 +90,7 @@ dirtlathe check   examples/pad_north.dirt      # parse + validate
 dirtlathe explain examples/pad_north.dirt      # plain English summary
 dirtlathe compile examples/pad_north.dirt -o plan.json
 dirtlathe sim     examples/pad_north.dirt --plot result.png
+dirtlathe takeoff examples/pad_north.dirt      # quantities
 dirtlathe ui                              # one-page console on :8090
 ```
 
@@ -108,3 +110,4 @@ dirtlathe ui                              # one-page console on :8090
 - Versions v0.0.15-v0.0.20 focused on safety margins, heartbeat enforcement, and engine kill watchdogs. Pre-alpha: language/wire subject to change.
 - v0.0.21 added session records and `dirtlathe learn`, the pages' new look, and the longest measured stops in docs/SAFETY.md.
 - v0.0.22 made `dirtlathe stoptime` stop reading short; times taken with older versions need 0.2 s added.
+- v0.0.23 added the tilt stop (`max_slope`), density tests, `dirtlathe takeoff`, a lidar on a machine, distance between machines, and stricter checks.

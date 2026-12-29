@@ -14,6 +14,7 @@ Topics (all JSON, UTF-8):
     dirtlathe/v0/<site>/detection                site sensors -> controller (a person, unknown, or clear)
     dirtlathe/v0/<site>/weather                  site sensors -> controller
     dirtlathe/v0/<site>/stockpile                supervisor -> controller (fill delivered to a stockpile)
+    dirtlathe/v0/<site>/density                  supervisor -> controller (a field density test of a zone)
     dirtlathe/v0/<site>/delay                    supervisor -> controller (work stopped for a cause)
     dirtlathe/v0/<site>/obstacle                 supervisor, sensors -> controller (something found in the ground)
     dirtlathe/v0/<site>/<machine>/obstacle       machine -> controller (what it met and could, or could not, move)
@@ -280,6 +281,19 @@ def weather(site: str, sensor: str, seq: int, rain_m_per_s: float = 0.0, ts: flo
     """A weather reading; `rain` is a rate in metres per second."""
     msg = header(seq, ts)
     msg.update({"site": site, "sensor": sensor, "rain": rain_m_per_s})
+    return msg
+
+
+def density(site: str, seq: int, zone: str, percent: float | None, x: float | None = None, y: float | None = None,
+            note: str = "", ts: float = 0) -> dict:
+    """A field density test of a zone: `percent` of the reference (Proctor) density, and where it was taken. Without a
+    percent the message takes back the zone's last test (`strike`). Not retained: a test is an event."""
+    msg = header(seq, ts)
+    msg.update({"site": site, "zone": zone, **({"strike": True} if percent is None else {"percent": percent})})
+    if x is not None and y is not None:
+        msg.update({"x": x, "y": y})
+    if note:
+        msg["note"] = note
     return msg
 
 

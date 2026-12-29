@@ -34,9 +34,11 @@ from .. import wire
 from ..checker import Model
 from ..geo import Frame
 from ..grid import points_in_polygon
+from ..takeoff import slope_limit
 from .bus import Bus, parse_broker
 from .guard import site_limits
-from .mavlink import FIX_NAMES, GCS_RANGE, GCS_SYSTEM, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM
+from .lidar import distances
+from .mavlink import FIX_NAMES, GCS_RANGE, GCS_SYSTEM, LASER, MAX_H_ACC_M, VEHICLE_SETUP, WATCHDOG_PARAM, lean
 from .stoptime import Listener, standing
 
 FIRST_SPEED_M_S = 0.45                  # 1 mph, and a hair: the checklist's speed for the first movement
@@ -198,6 +200,34 @@ def yaw_check(gps: Any, gps2: Any = None, second: bool = False) -> Check:
                  if yaws else "the receiver did not report")
 
 
+def lidar_check(declared: tuple[float, float] | None, p: dict[str, float], status: Any,
+                distance: Any) -> list[Check]:
+    """A lidar on the machine: what the program says (`declared`, from `lidar.distances`) against what the autopilot
+    has and reports. Nothing for a machine that has none and says so. Whether it sees a person where one stands is for
+    the checklist: that takes a person, not a message."""
+    fitted = p.get("PRX1_TYPE", 0.0)
+    if declared is None:
+        return [Check("lidar", None, "the autopilot has one (PRX1_TYPE is not 0) and the program does not say so: IT "
+                                     "STOPS NOTHING. Give the machine a lidar_stop to use it")] if fitted else []
+    if not fitted:
+        return [Check("lidar", False, "the program declares one (lidar_stop) and the autopilot has none: PRX1_TYPE is "
+                                      + ("0" if "PRX1_TYPE" in p else "not there"))]
+    if p.get("RNGFND1_TYPE"):
+        return [Check("lidar", False, "RNGFND1_TYPE is not 0: with a rangefinder as well the autopilot does not say "
+                                      "when the lidar has failed")]
+    if status is None or not status.onboard_control_sensors_present & status.onboard_control_sensors_health & LASER:
+        return [Check("lidar", False, "it does not work" if status is not None else
+                      "the autopilot does not say whether it works")]
+    reach = distance.max_distance / 100.0 if distance is not None else 0.0
+    if 0 < reach < declared[0]:
+        return [Check("lidar", False, f"it sees {reach:.1f} m, and is to stop the machine at {declared[0]:.1f} m")]
+    if p.get("PRX2_TYPE"):
+        return [Check("lidar", None, "the autopilot has two and says only that one of them works: the bridge does not "
+                                     "notice when the other fails")]
+    return [Check("lidar", True, f"works; stops the machine at {declared[0]:.1f} m and slows it from {declared[1]:.1f} "
+                                 "m, measured from the lidar")]
+
+
 def position_checks(gps: Any, ekf: bool | None, wander: dict | None, at: tuple[float, float] | None,
                     inside: Sequence | None, min_fix: int) -> list[Check]:
     """The position: the receiver's fix and its own error estimate, the autopilot's trust in it, whether a standing
@@ -245,6 +275,19 @@ def mark_check(read: tuple[float, float], mark: tuple[float, float], unit_m: flo
     then = before[-1]
     return Check("known mark", then["off_m"] <= MARK_OFF_M,
                  f"{said}, and read {then['off_m'] * 100:.1f} cm {(now - then['wall']) / 60:.0f} minutes ago"), row
+
+
+def lean_check(attitude: Any, limit: float) -> Check:
+    """How far the autopilot says the machine leans. An autopilot mounted askew, or never levelled, reads a slope where
+    there is none and none where there is one: a person has to hold it against a level."""
+    if attitude is None:
+        return Check("lean", False, "the autopilot does not say how the machine leans (ATTITUDE): it would be stopped")
+    slope = lean(attitude.roll, attitude.pitch)
+    said = f"it reads {slope * 100:.0f} % (it is stopped at {limit * 100:g} %)" if math.isfinite(slope) else \
+        "it reads as lying on its side"
+    if slope > limit:
+        return Check("lean", False, f"{said}: is the autopilot mounted level, and AHRS_ORIENTATION right?")
+    return Check("lean", None, f"{said}: hold a level against the machine's frame and compare")
 
 
 def version_check(msg: Any, vehicle_type: int | None) -> Check:
@@ -352,7 +395,7 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
     try:
         out.append(version_check(v.version(), v.kind))
         names = [n for group, _, _ in VEHICLE_SETUP for n in group]
-        params = v.read_params([*wanted_params(relay), *names])
+        params = v.read_params([*wanted_params(relay), *names, "PRX1_TYPE", "PRX2_TYPE", "RNGFND1_TYPE"])
         out += param_checks(params, relay)
         from_gps = params.get("EK3_SRC1_YAW") in YAW_FROM_GPS
         second = bool(params.get("GPS2_TYPE") or params.get("GPS_TYPE2"))
@@ -360,10 +403,14 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
             # "Send me this message": the second receiver's report (GPS2_RAW, 124), twice a second. A port sends it
             # only if asked, and of two receivers that make a pair it is the second that has the heading.
             v.m.mav.command_long_send(v.system, v.component, 511, 0, 124, 1e6 / 2, 0, 0, 0, 0, 0)
+        v.m.mav.command_long_send(v.system, v.component, 511, 0, 30, 1e6 / 5, 0, 0, 0, 0, 0)    # ATTITUDE, 5 a second
+        if params.get("PRX1_TYPE"):
+            for msg_id in (1, 132):                              # SYS_STATUS and DISTANCE_SENSOR, for `lidar_check`
+                v.m.mav.command_long_send(v.system, v.component, 511, 0, msg_id, 1e6 / 5, 0, 0, 0, 0, 0)
         # The position is judged by what comes from here on: one that has stopped coming must not pass on its last word.
         v.track.clear()
         v.antenna.clear()
-        for old in ("GPS_RAW_INT", "GPS2_RAW", "GLOBAL_POSITION_INT"):
+        for old in ("GPS_RAW_INT", "GPS2_RAW", "GLOBAL_POSITION_INT", "ATTITUDE", "SYS_STATUS", "DISTANCE_SENSOR"):
             v.newest.pop(old, None)
         v.now.pop("ekf", None)
         v.listen(seconds)
@@ -378,8 +425,11 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
             x, y = frame.wgs84_to_local(where.lat / 1e7, where.lon / 1e7)
             at = (float(x), float(y))
         out += position_checks(gps, v.now.get("ekf"), wander, at, site_limits(model, margin_m)[0], min_fix)
+        out.append(lean_check(v.newest.get("ATTITUDE"), slope_limit(model.machines[machine])))
         if from_gps:
             out.append(yaw_check(gps, v.newest.get("GPS2_RAW"), second))
+        out += lidar_check(distances(model.machines[machine]), params, v.newest.get("SYS_STATUS"),
+                           v.newest.get("DISTANCE_SENSOR"))
     finally:
         v.close()
     if mark is not None:

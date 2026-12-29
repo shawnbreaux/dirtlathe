@@ -105,6 +105,7 @@ dirtlathe explain examples/pad_north.dirt      # the program in plain English
 dirtlathe compile examples/pad_north.dirt -o plan.json    # execution manifest and MQTT topics
 dirtlathe sim     examples/pad_north.dirt --wire messages.jsonl --plot result.png
 dirtlathe sim     examples/pad_north.dirt --open-loop     # same program, one survey, no feedback
+dirtlathe takeoff examples/pad_north.dirt --truck "14 yd3"  # cut, fill, import and truck loads
 ```
 
 ## One page for the whole site
@@ -211,6 +212,8 @@ These are results of a simplified model with assumed soil factors, not field mea
 | `dirtlathe obstacle` | Report a rock, geode or material found; the work stops only if no machine here can deal with it |
 | `dirtlathe schedule` | The planned schedule as MS Project XML, P6 XER, CSV, calendar and PDF; `run --status-dir` keeps it current |
 | `dirtlathe deliver` | Tell the controller that fill or stone has been tipped at a stockpile (by volume or by weight), or how much the stockpile holds now |
+| `dirtlathe density` | Report a density test (nuclear gauge, sand cone): a failed one keeps its zone from counting as compacted until it is reworked and passes |
+| `dirtlathe takeoff` | Quantities before the job: cut, fill, import or export with swell and shrink, stone by weight, pipe trenches, truck loads, and ground too steep for the machines |
 | `dirtlathe broker` | Write a secured Mosquitto setup for the site, with its install script |
 | `dirtlathe export`, `score` | Next-pass surfaces and field files for grade control and guidance (AgOpenGPS curve tracks included); score a survey against the design |
 | `dirtlathe soil-calibrate` | Roller compaction curves from Project Chrono's soil model |
@@ -300,7 +303,7 @@ zone apron { role finish; area rect (0, 0) (20, 20); layer geotextile; layer "NC
 
 **Pipes** are laid in a trench in five steps: dig along the line to the bottom of the bedding, bed, lay, embed,
 backfill. An excavator does each, and a mixer truck pours flowable fill. Trench width, bedding and embedment follow
-ASTM D2321 and C1479 unless the program says otherwise, and a trench 5 ft or deeper is flagged for a trench box:
+ASTM D2321 and C1479 unless the program says otherwise, and a trench is flagged from 4 ft deep for a way out, from 5 ft for a trench box and over 20 ft for an engineer's design:
 
 ```
 pipe p1 { along [(20, 50), (140, 50)]; invert 94.0 ft 93.0 ft; diameter 15 in; material RCP; spoil -> dirt }
@@ -584,6 +587,7 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/brand.css`, `dirtlathe/brand.py` | The look the pages share: colours and heading font; the colours with a safety meaning stay in each page |
 | `dirtlathe/fill.py` | Fill the design needs and the program does not ask for; which stockpile a load comes from, by its material; stockpiles counted by volume or weight |
 | `dirtlathe/materials.py` | The catalogue: soils, topsoil, aggregates, riprap, fabric, paving; their factors, densities and limits |
+| `dirtlathe/density.py`, `dirtlathe/takeoff.py` | Density tests and what they hold back; quantities, and ground too steep for the machines |
 | `dirtlathe/pipes.py` | Pipes: trench, bedding, pipe, embedment, backfill; widths and depths by national practice |
 | `dirtlathe/stages.py` | Topsoil off, earthwork to subgrade, each layer in turn: the targets and the tasks dirtlathe adds |
 | `dirtlathe/landxml_data.py` | Everything a LandXML file holds, and `dirtlathe inspect`'s report |
@@ -600,6 +604,7 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/level.py` | `dirtlathe level`: a levelling design (best-fit plane, slope limits, cut/fill balance) from the ground alone |
 | `dirtlathe/swale.py`, `dirtlathe/line.py` | `dirtlathe swale`: a channel that drains, designed along a line; stations and offsets along a line, for tasks that run `along` one |
 | `dirtlathe/runtime/` | Controller over MQTT, simulated world, machines (optionally PyBullet physics) and probe |
+| `dirtlathe/runtime/lidar.py` | A lidar on a machine: stops it for what is near, slows it on the way there, and has other machines pass that place slowly |
 | `dirtlathe/runtime/bridge.py`, `mavlink.py`, `vda5050.py`, `opera.py` | Real vehicles as dirtlathe machines: one safety loop, three protocols |
 | `dirtlathe/runtime/blade.py` | A blade held to the next-pass surface by the bridge, for a machine with nobody aboard |
 | `dirtlathe/runtime/gradebox.py`, `dirtlathe/aog.py` | `dirtlathe blade`: the grade box, its valve calibration, and the AgOpenGPS family's message formats |
@@ -616,13 +621,13 @@ Every integration is an optional, FOSS extra (`pip install "dirtlathe[all]"`); t
 | `dirtlathe/photo.py` | An aerial photo under the map: PNG or JPEG with a world file, or a GeoTIFF |
 | `dirtlathe/target.py`, `dirtlathe/export.py` | Next-pass surface; LandXML (Cat Grade 3D), OpenGrade3D `.agd`, AgOpenGPS field folder with AB lines and curve tracks |
 | `examples/` | Example program and surfaces, comparison plot, Monte Carlo study |
-| `tests/` | 1,146 tests: the console on a phone over HTTPS, paired by QR code (in a real browser too), pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), parser fuzzing; every test also fails on a leaked thread, process or file |
+| `tests/` | 1,201 tests: the console on a phone over HTTPS, paired by QR code (in a real browser too), pipes trenched, bedded, laid, embedded and backfilled in order (simulator and live controller), flowable fill poured, soils, stone and riprap kept where they belong, a pad built in order (topsoil, subgrade, stone) by the simulator and by the live controller against the simulated site, deliveries by weight, every part of a Civil 3D LandXML file read and planned from, the overview map in a real browser (photo, trails, finds, stoppages), finds the machines move and finds that stop the work, schedule files read back by MPXJ, a cave-in stoppage through a whole run, surfaces from DXF, survey points and ASCII grids checked against LandXML, the one-page console (imports, unsafe zips, other sites refused, a simulated run with its own broker), language, I/O, simulator invariants, field adapters, planner, fill from stockpiles (added tasks, the nearest stockpile, running out, deliveries), field levelling from rasters and boundary files, passes along a line and the swale designer, controller loopback, a full multi-process MQTT run with faults in which every message is validated against the schema, reconnects and restarts, vehicle bridges (ArduPilot SITL and a fake ArduPilot, VDA 5050, RTKLIB, OPERA on Nav2 and ros2_control, ArduPilot fences and failsafe, Nav2's Collision Monitor), e-stop and SIGTERM safety, a TLS broker with access rules (also on a system-installed Mosquitto), site sensors (a stand-in Frigate, rtl_433 on recorded gauges), people located by phone and matched with cameras and scans (3,000 random sites), a blade held by the bridge and the conformance check (both against a fake ArduPilot), the grade box and its valve calibration against stand-ins for both OpenGrade valve boards on real serial and UDP ports, Chrono soil, integrations (PDAL cross-check included), a machine that leans too far or rolls over, a lidar on a machine, density tests, takeoff quantities against the simulator, parser fuzzing; every test also fails on a leaked thread, process or file |
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest -q --cov=dirtlathe          # 1,146 tests, about 25 min; the MQTT tests need mosquitto
+pytest -q --cov=dirtlathe          # 1,201 tests, about 25 min; the MQTT tests need mosquitto
 python tools/site_soak.py out/ --speed 60     # a whole simulated site, watched; about 4 min
 ruff check dirtlathe tests examples
 mypy dirtlathe
@@ -634,7 +639,7 @@ tests against it, and runs lint, type checks and a reproducibility check of the 
 
 ## Status and safety
 
-v0.0.22 is an early draft; the language and wire format will change. Releases are pre-releases on
+v0.0.23 is an early draft; the language and wire format will change. Releases are pre-releases on
 [GitHub](https://github.com/shawnbreaux/dirtlathe/releases); [CHANGELOG.md](https://github.com/shawnbreaux/dirtlathe/blob/main/CHANGELOG.md) says what each one changed. **dirtlathe does not make a
 machine safe.** Machines directed by dirtlathe need their own certified safety systems and a site risk
 assessment (ISO 17757). The reference simulator is a test tool, not a planner for real equipment.

@@ -5,6 +5,47 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+## [0.0.23] - 2026-12-29
+
+**A stop for steep ground, a lidar on the machine, and compaction that can fail a test.** From a review of the whole
+project, by an AI, as a construction job and as software. Nothing here has run on a machine. **Coming from 0.0.22:** put
+this version on every computer of the site, give each machine its `max_slope`, and set the broker up again
+(`dirtlathe broker`) if density tests are to be reported. The watchdog script and the autopilot's settings are the same.
+Programs that passed the check before may not now: see "Stricter checks".
+
+**Safety**
+- **A machine that leans too far is stopped.** `max_slope 15 %` in the machine's block (25 % if it does not say, a
+  cautious figure and no machine's rating). `dirtlathe mavlink` holds a machine that leans more for 0.3 s, and one that
+  no longer says how it leans; past 45 degrees it cuts the engine. `preflight` shows the lean, to compare with a level.
+- **A machine can declare a lidar** (`lidar_stop`, `lidar_slow`): `dirtlathe mavlink` stops it for what is near and when
+  the lidar fails, and slows it on the way there. Tried in the simulator only. `dirtlathe preflight` checks the lidar, and
+  the machine's state message reports it (`lidar`).
+- The controller orders passes beside something a machine's lidar has just seen at 1 mph.
+- **`proximity(machine, machine)` measures between machines.** It measured to people whatever it was given, so a rule
+  that should keep machines apart did not. A real site with several machines and no such rule is told so.
+- A VDA 5050 robot or an OPERA machine that fell silent counted as heard from if the computer's clock was set back.
+
+**Earthwork**
+- **`dirtlathe density`** reports a density test. While a failed one stands, `compaction(Z)` stays under the zone's target;
+  a passing retest within 3 m makes it good. `density_tests 4` in a zone asks for four that pass.
+- **`dirtlathe takeoff`** gives the quantities before the job: cut, fill, import or export with swell and shrink, stone by
+  weight, pipe trenches, truck loads, and the ground too steep for the machines.
+- **Compaction targets other than 95 % work.** A zone at 98 % could never finish, and one at 90 % was done with half its
+  fill still loose.
+- Trenches are flagged from 4 ft deep for a way out and over 20 ft for an engineer's design, besides the trench box at
+  5 ft (29 CFR 1926, Subpart P). A trench narrower than a grid cell is dug; it could be left out.
+
+**Stricter checks.** `dirtlathe check` now refuses: probe rates, compactions, slopes, volumes and depths no site has; areas
+that enclose nothing or cross themselves; a zone wholly outside the boundary; more in a stockpile than its capacity; a
+`proximity` of things without a position; a wind compared with a rain rate; and an `until compaction(Z)` above what Z
+asks for, which could never hold.
+
+**Smaller**
+- `dirtlathe fieldlog` kept one of two files with the same name; it keeps both. It wrote the autopilot's settings with six
+  digits, so a sensor's number loaded back from the file was another sensor's; it writes them in full.
+- A command whose output is cut short (`| head`) ends quietly.
+- SPEC.md gave results of an older study, and two times that the code does not use.
+
 ## [0.0.22] - 2026-12-26
 
 **A stop timer that does not read short.** Nothing here has run on a machine. The controller, the bridges, the guard,

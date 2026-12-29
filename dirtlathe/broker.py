@@ -45,13 +45,14 @@ user controller
 topic readwrite dirtlathe/v0/#
 
 # The supervisor's laptop (dashboard, `dirtlathe resume`, `dirtlathe estop`, `dirtlathe deliver`, `dirtlathe delay`,
-# `dirtlathe obstacle`).
+# `dirtlathe obstacle`, `dirtlathe density`).
 user supervisor
 topic read dirtlathe/v0/#
 topic write dirtlathe/v0/+/safety
 topic write dirtlathe/v0/+/+/instantAction
 topic write dirtlathe/v0/+/estop
 topic write dirtlathe/v0/+/stockpile
+topic write dirtlathe/v0/+/density
 topic write dirtlathe/v0/+/delay
 topic write dirtlathe/v0/+/obstacle
 

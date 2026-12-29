@@ -165,7 +165,8 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
     times a second, so the machine's movement is judged); `plans_around` (the vehicle finds its own way round
     exclusion zones); `can_drive` (it is armed or its engine may be running); `pose_at` (when `pose` was reported, on
     the monotonic clock); `position_known` (its position is measured, not guessed); `in_auto` (the vehicle has been
-    seen driving the mission it was given: one that does not move, and never was, is reported as refusing to start).
+    seen driving the mission it was given: one that does not move, and never was, is reported as refusing to start);
+    `lidar` (a `lidar.Lidar`: what a lidar on the machine shows; the adapter's `fault` and its speed go by it).
     """
     if name not in model.machines:
         adapter.close()
@@ -177,6 +178,11 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
         adapter.close()
         raise ValueError("the program names no area (site boundary, zone or stockpile), so nothing would keep the "
                          "machine on the site: give the site a boundary")
+    if real and model.machines[name].get("lidar_stop") is not None and getattr(adapter, "lidar", None) is None:
+        adapter.close()
+        raise ValueError(f"the program says machine {name!r} has a lidar (lidar_stop), and this bridge cannot read "
+                         "one, so nothing would stop the machine for what it sees. Only `dirtlathe mavlink` reads it; "
+                         "without it, take lidar_stop out of the program")
     bus: Bus | None = None
     try:                                     # the vehicle is held and closed on every way out
         bus = ms.connect((wire.topic(ms.site, None, "terrain"),) if blade else ())
@@ -204,6 +210,12 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
                 escalated = True
                 print(f"dirtlathe: {name}: STILL MOVING after it was told to stop: emergency stop", file=sys.stderr,
                       flush=True)
+                adapter.estop()
+            if fault == "vehicleRolledOver" and not escalated:
+                # On its side: levers in neutral are not enough. The engine is cut, for fire and for whoever comes to
+                # help; without a kill relay the vehicle is at least disarmed.
+                escalated = True
+                print(f"dirtlathe: {name}: ROLLED OVER: emergency stop", file=sys.stderr, flush=True)
                 adapter.estop()
             if fault == "killWatchdogLost" and not escalated and getattr(adapter, "relay_on", False) \
                     and time.monotonic() - getattr(adapter, "last_hb", time.monotonic()) < WATCHDOG_LINK_S:
@@ -438,4 +450,8 @@ def bridge_state(ms: MachineSim, adapter: Adapter, clock: Clock, t: float) -> di
     st["driving"] = bool(ms.order is not None and not ms.waiting and safety == "ok")
     if ms.stop_latency_s is not None:
         st["stopLatencyS"] = round(ms.stop_latency_s, 4)
+    lidar = getattr(adapter, "lidar", None)
+    seen = lidar.report(time.monotonic()) if lidar is not None else None
+    if seen is not None:
+        st["lidar"] = seen
     return st

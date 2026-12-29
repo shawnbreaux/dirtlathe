@@ -76,9 +76,48 @@ STAT_ATTRS = {"p95", "high", "low", "max", "min", "mean"}
 # more than the second. They are wide, so that no real job meets them; a wrong sign or a badly wrong unit does.
 SANE: dict[tuple[str, str], tuple[float, float]] = {
     ("max_speed", "speed"): (0, 20), ("speed", "speed"): (0, 20), ("max_cut", "length"): (0, 2),
+    ("lidar_stop", "length"): (0, 100), ("lidar_slow", "length"): (0, 200),
     ("lift", "length"): (0, 3), ("buffer", "length"): (0, 1000), ("grid cell size", "length"): (0, 100),
     ("tolerance", "length"): (0, 2), ("blade", "length"): (0, 30), ("drum", "length"): (0, 30),
-    ("width", "length"): (0, 50)}
+    ("width", "length"): (0, 50),
+    # The fields below had no limits: a survey every -5 min, 950 % compaction and -5 yd3 on hand all passed the check.
+    ("probe rate", "time"): (0, 86400), ("stale_after", "time"): (0, 7 * 86400), ("probe accuracy", "length"): (0, 2),
+    ("compaction", "ratio"): (0.5, 1.1),        # of the reference density: 80 to 100 % is what is asked for
+    ("max_slope", "ratio"): (0, 1),
+    ("available", "volume"): (0, 1e8), ("available", "mass"): (0, 1e11), ("capacity", "volume"): (0, 1e8),
+    ("density", "density"): (100, 5000),        # kg/m3: loose bark to solid rock
+    ("topsoil depth", "length"): (0, 2), ("layer thickness", "length"): (0, 10),
+    ("diameter", "length"): (0, 10), ("outside", "length"): (0, 12)}
+# The steepest ground a machine is to stand on when its declaration does not say (`max_slope`), as rise over run: 1 in
+# 4, 14 degrees. It is a cautious figure of dirtlathe's own, not a rating: the machine's manual has that.
+DEFAULT_MAX_SLOPE = 0.25
+# Fields that may be exactly 0: no buffer, nothing on hand yet, no topsoil to strip.
+ZERO_OK = {"buffer", "available", "topsoil depth"}
+
+
+# The outline check compares every side with every other one; a longer outline came from a survey file, not from a hand.
+MAX_CROSS_POINTS = 1000
+
+
+def twice_area(pts: list[tuple[float, float]]) -> float:
+    """Twice the signed area of a polygon (the shoelace formula)."""
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1], strict=True))
+
+
+def crossing(pts: list[tuple[float, float]]) -> tuple[int, int] | None:
+    """The first two sides of a polygon that properly cross (each has its ends on both sides of the other), by the
+    index of their first points, or None. Sides that only touch, as at a shared corner, do not count."""
+    def side(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]) -> float:
+        """Which side of the line p-q the point r lies on: the sign says, 0 is on it."""
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    n = len(pts)
+    for i in range(n):
+        a, b = pts[i], pts[(i + 1) % n]
+        for j in range(i + 2, n):
+            c, d = pts[j], pts[(j + 1) % n]
+            if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+                return i, j
+    return None
 
 
 @dataclass
@@ -177,9 +216,10 @@ class Checker:
         # A number no machine could mean: a sign, a decimal point or a unit gone wrong.
         lo, hi = SANE.get((what, d), (-math.inf, math.inf))
         if not math.isfinite(node.q.si) or not (lo <= node.q.si <= hi) or (node.q.si == 0 and lo == 0
-                                                                           and what != "buffer"):
-            self.error(f"{what} cannot be {node.q}" + (f": the most that makes sense is {Quantity(hi, 'm')}"
-                       if d == "length" and node.q.si > hi else "") + " (is the unit right?)", node.pos)
+                                                                           and what not in ZERO_OK):
+            most = {"length": f"{Quantity(hi, 'm')}", "ratio": f"{hi:.0%}"}.get(d)
+            self.error(f"{what} cannot be {node.q}" + (f": the most that makes sense is {most}"
+                       if most and node.q.si > hi else "") + " (is the unit right?)", node.pos)
             return None
         return node.q
 
@@ -258,6 +298,7 @@ class Checker:
             if len(pts) < 3:
                 self.error("a polygon needs at least 3 points", s.pos)
                 return None
+            self.shape(pts, s)
             return {"polygon": pts}
         if form == "rect":
             if len(a) != 3 or not all(isinstance(p, A.Point) for p in a[1:]):
@@ -266,6 +307,9 @@ class Checker:
             (x1, y1), (x2, y2) = (a[1].x, a[1].y), (a[2].x, a[2].y)
             x1, x2 = sorted((x1, x2))
             y1, y2 = sorted((y1, y2))
+            if x1 == x2 or y1 == y2:
+                self.error("a rect needs two opposite corners: these two enclose no area", s.pos)
+                return None
             return {"polygon": [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]}
         if form == "file":
             if len(a) != 2 or not isinstance(a[1], A.Str):
@@ -279,6 +323,17 @@ class Checker:
             return {"where": a[1]}
         self.error(f"unknown area form '{form}'", a[0].pos)
         return None
+
+    def shape(self, pts: list[tuple[float, float]], s: A.Stmt) -> None:
+        """Report a polygon that encloses nothing or whose outline crosses itself. Which side of a crossed outline is
+        inside depends on who asks: an exclusion drawn that way would leave open part of what it was to close.
+        """
+        if abs(twice_area(pts)) < 1e-9:
+            self.error("this polygon encloses no area", s.pos)
+        elif len(pts) <= MAX_CROSS_POINTS and (hit := crossing(pts)) is not None:
+            i, j = hit
+            self.error(f"this polygon's outline crosses itself: the side after point {i + 1} meets the side after "
+                       f"point {j + 1}. Give the corners in order round the edge", s.pos)
 
     # -- expressions -----------------------------------------------------
     def expr_type(self, node: Any, scope: frozenset[str] = frozenset()) -> str | None:
@@ -327,12 +382,27 @@ class Checker:
                 elif kind == "task":
                     self.ref(arg, ("task",), f"{node.fn}()")
                 elif kind == "subject":
+                    # A zone, a task or a stockpile passed here, and was then measured as if it were a machine.
                     if not (isinstance(arg, A.Ident) and (arg.name in ENUMS["subject"]
                                                           or arg.name in self.names)):
                         self.error(f"{node.fn}() arguments must be person, machine, vehicle or a declared name",
                                    arg.pos)
-                elif kind == "weather":
-                    self.enum(arg, "weather", "weather input")
+                    elif arg.name in self.names and self.names[arg.name].kind != "machine":
+                        self.error(f"{node.fn}() measures between people and machines: '{arg.name}' is a "
+                                   f"{self.names[arg.name].kind} (to keep machines out of a place, use an exclusion "
+                                   "zone)", arg.pos)
+                elif kind == "weather" and self.enum(arg, "weather", "weather input") == "wind":
+                    self.warn("nothing measures wind yet: weather(wind) reads 0, so a rule on high wind never acts",
+                              node.pos)
+            if node.fn == "proximity":
+                a, b = (x.name if isinstance(x, A.Ident) else "" for x in node.args)
+                if "vehicle" in (a, b):
+                    self.warn("no sensor tells a vehicle from a person yet: `vehicle` counts whatever the people "
+                              "sensors report. A machine of the program is `machine`, or its name", node.pos)
+                if a == b == "person":
+                    self.error("proximity(person, person) is not measured: give a machine as the other", node.pos)
+                elif a == b and a in self.names:
+                    self.error(f"proximity({a}, {b}) is a machine's distance to itself, always 0", node.pos)
             return result
         if isinstance(node, A.Attr):
             t = self.expr_type(node.obj, scope)
@@ -366,8 +436,14 @@ class Checker:
                 # accepted.
                 if "any_rate" in (lt, rt):
                     other = rt if lt == "any_rate" else lt
+                    call = node.left if lt == "any_rate" else node.right
                     if other not in ("rate", "speed"):
                         self.error("weather() compares against a rate (in/h) or a speed (mph)", node.pos)
+                    elif isinstance(call, A.Call) and call.args and isinstance(call.args[0], A.Ident) \
+                            and (call.args[0].name, other) in (("rain", "speed"), ("wind", "rate")):
+                        # Both are metres per second inside, so `rain > 30 mph` was compared, and never true.
+                        self.error(f"weather({call.args[0].name}) is a "
+                                   f"{'rate, e.g. 0.25 in/h' if other == 'speed' else 'speed, e.g. 25 mph'}", node.pos)
                     return "bool"
                 if (lt == "number") != (rt == "number"):
                     dim = rt if lt == "number" else lt
@@ -443,6 +519,7 @@ class Checker:
         # wants the whole list at once.
         self.check_tasks_graph()
         self.check_materials()
+        self.check_sense()
         self.diags.sort(key=lambda d: (d.line, d.col))
         return self.model, self.diags
 
@@ -575,8 +652,9 @@ class Checker:
         """
         tool_keys = {"blade": "length", "bucket": "volume", "drum": "length", "capacity": "volume",
                      "width": "length", "weight": "mass", "blade_height": "length", "bucket_width": "length",
-                     "lift": "mass", "max_object": "length", "max_object_mass": "mass"}
-        self.unknown_keys(d, {"class", "caps", "max_speed", "endpoint", *tool_keys})
+                     "lift": "mass", "max_object": "length", "max_object_mass": "mass",
+                     "lidar_stop": "length", "lidar_slow": "length"}
+        self.unknown_keys(d, {"class", "caps", "max_speed", "max_slope", "endpoint", *tool_keys})
         self.required(d, ["class"])
         out: dict[str, Any] = {"name": d.name}
         if (s := d.get("class")) and self.one(s):
@@ -593,8 +671,11 @@ class Checker:
                 out[k] = self.qty(s.args[0], dim, k)
         if (s := d.get("max_speed")) and self.one(s):
             out["max_speed"] = self.qty(s.args[0], "speed", "max_speed")
+        if (s := d.get("max_slope")) and self.one(s):
+            out["max_slope"] = self.qty(s.args[0], "ratio", "max_slope")
         if (s := d.get("endpoint")) and self.one(s):
             out["endpoint"] = self.string(s.args[0], "endpoint")
+        self._lidar(d, out)
         self.model.machines[d.name] = out
         from .obstacle import missing
         if need := missing(out):
@@ -602,12 +683,28 @@ class Checker:
                       "unknown, so a rock reported with a size stops the work unless another machine can move it",
                       d.pos)
 
+    def _lidar(self, d: A.Decl, out: dict[str, Any]) -> None:
+        """A lidar on the machine (see `runtime/lidar.py`): it slows from `lidar_slow` in and stops at `lidar_stop`."""
+        stop, slow = out.get("lidar_stop"), out.get("lidar_slow")
+        if d.get("lidar_slow") and not d.get("lidar_stop"):
+            self.error("lidar_slow needs lidar_stop: the distance at which the lidar stops the machine", d.pos)
+        if stop is None:
+            return
+        if slow is not None and slow.si <= stop.si:
+            self.error("lidar_slow must be farther out than lidar_stop: it is where the machine begins to slow", d.pos)
+        from .runtime.lidar import stopping_m
+        speed = (out.get("max_speed") or Quantity(3, "mph")).si        # as the bridge takes it where none is given
+        if stop.si < (need := stopping_m(speed)):
+            self.warn(f"machine '{d.name}': lidar_stop is {stop.si / 0.3048:.1f} ft, and from its max_speed a machine "
+                      f"may need {need / 0.3048:.1f} ft to come to rest (simulated, not measured on a machine), "
+                      "counted from the lidar and not from the blade", d.pos)
+
     def decl_zone(self, d: A.Decl) -> None:
         """A zone: a part of the site with a role (cut, fill, finish, or an exclusion nothing may enter), a finish
         tolerance (±0.1 ft unless stated) and, for fill, lift thickness and compaction.
         """
         self.unknown_keys(d, {"role", "area", "tolerance", "lift", "compaction", "buffer", "layer", "fill_with",
-                              "structural"})
+                              "structural", "density_tests"})
         self.required(d, ["role", "area"])
         out: dict[str, Any] = {"name": d.name}
         if (s := d.get("role")) and self.one(s):
@@ -630,6 +727,12 @@ class Checker:
                 out["compaction_method"] = s.args[1].name
             elif len(s.args) > 2:
                 self.error("compaction takes a percent and an optional method, e.g. 95 % proctor", s.pos)
+        if (s := d.get("density_tests")) and self.one(s):
+            n = s.args[0]
+            if isinstance(n, A.Num) and n.value == int(n.value) and 1 <= n.value <= 10_000:
+                out["density_tests"] = int(n.value)
+            else:
+                self.error("density_tests is how many density tests must pass, a whole number from 1", s.pos)
         if (s := d.get("buffer")) and self.one(s):
             out["buffer"] = self.qty(s.args[0], "length", "buffer")
             if out.get("role") != "exclusion":
@@ -712,6 +815,10 @@ class Checker:
                     and "density" not in out:
                 self.error(f"stockpile '{d.name}' gives soil by weight: give its density too (bank, e.g. "
                            "1.6 ton/yd3), or give the volume", s.pos)
+        # Only where the two are measured alike: soil on hand is stated in bank volume and a capacity as the pile lies.
+        have, most = out.get("available"), out.get("capacity")
+        if have is not None and most is not None and have.dim == "volume" and have.si > most.si:
+            self.error(f"stockpile '{d.name}' has {have} on hand and room for only {most}", d.pos)
         self.model.stockpiles[d.name] = out
 
     def decl_task(self, d: A.Decl) -> None:
@@ -1072,6 +1179,35 @@ class Checker:
             self.warn("the site strips topsoil: declare a stockpile with material topsoil to keep it in",
                       pos.get(md.site.get("name", ""), A.Pos(1, 1)))
 
+    def check_sense(self) -> None:
+        """Programs that are well formed and cannot do what they say: a zone off the site, a condition no ground can
+        meet, a survey that is stale before the next one is due.
+        """
+        md = self.model
+        edge = (md.site.get("boundary") or {}).get("polygon")
+        if edge:
+            bx, by = [p[0] for p in edge], [p[1] for p in edge]
+            for zn, z in md.zones.items():
+                pts = (z.get("area") or {}).get("polygon")
+                if pts and (max(p[0] for p in pts) <= min(bx) or min(p[0] for p in pts) >= max(bx)
+                            or max(p[1] for p in pts) <= min(by) or min(p[1] for p in pts) >= max(by)):
+                    self.error(f"zone '{zn}' lies wholly outside the site's boundary", self.names[zn].pos)
+        for pn, p in md.probes.items():
+            rate, stale = p.get("rate"), p.get("stale_after")
+            if rate is not None and stale is not None and stale.si < rate.si:
+                self.warn(f"probe '{pn}' surveys every {rate} and its survey is stale after {stale}: the machines "
+                          "would hold before every survey", self.names[pn].pos)
+        for tn, t in md.tasks.items():
+            for zone, asked, pos in _compaction_asked(t.get("until")):
+                z = md.zones.get(zone, {})
+                stated = z.get("compaction")
+                most = stated.si if stated is not None else 0.95
+                if asked > most + 1e-9:
+                    # The coverage map reads the zone's own target once all of it is rolled, and no more.
+                    self.error(f"task '{tn}' waits for {asked * 100:g} % compaction in zone '{zone}', which is only "
+                               f"compacted to {most * 100:g} %: it would never be done. Give the zone `compaction "
+                               f"{asked * 100:g} %`", pos)
+
     def check_tasks_graph(self) -> None:
         """Order the tasks by their `after ... done` dependencies and report cycles; then check the program as a
         whole.
@@ -1121,6 +1257,20 @@ class Checker:
             if by.get("cap") and not any(by["cap"] in (m.get("caps") or []) for m in self.model.machines.values()):
                 self.error(f"task '{name}' needs capability '{by['cap']}' but no machine has it",
                            self.names[name].pos)
+
+
+def _compaction_asked(node: Any) -> list[tuple[str, float, A.Pos]]:
+    """Every `compaction(zone) >= x` a condition needs (joined by `and` at the top): the zone, x (1 is 100 %) and where
+    it is written. Under an `or` or a `not` it need not hold, and is left out."""
+    if not isinstance(node, A.BinOp):
+        return []
+    if node.op == "and":
+        return _compaction_asked(node.left) + _compaction_asked(node.right)
+    for call, q, ops in ((node.left, node.right, (">", ">=", "==")), (node.right, node.left, ("<", "<=", "=="))):
+        if isinstance(call, A.Call) and call.fn == "compaction" and isinstance(q, A.Qty) and node.op in ops \
+                and call.args and isinstance(call.args[0], A.Ident):
+            return [(call.args[0].name, q.q.si, node.pos)]
+    return []
 
 
 def check(prog: A.Program) -> tuple[Model, list[Diagnostic]]:

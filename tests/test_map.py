@@ -102,6 +102,13 @@ def test_frames_carry_trails_finds_and_stoppages(tmp_path):
     texts = [e["text"] for e in fr.state["events"]]
     assert texts == ["WORK STOPPED: " + boulder["note"], "found " + rock["note"]]
     assert fr.frame()["status"]["finds"][-1]["x"] == 120 and fr.frame()["status"]["stopped"] == [stop]
+    # A failed density test is said once, and again only when another fails.
+    for k, failing in enumerate((0, 1, 1, 2)):
+        fr.feed("dirtlathe/v0/pad_north/status", wire.status("pad_north", 10 + k, {
+            "tasks": {}, "rules": [], "replans": 0,
+            "density": {"C": {"target": 95.0, "tests": k, "passed": 0, "failing": failing, "need": 0}}},
+            1796108800 + k))
+    assert sum("density test failed" in e["text"] for e in fr.state["events"]) == 2
 
 
 def test_the_dashboard_serves_its_photo(tmp_path, mqtt_broker):

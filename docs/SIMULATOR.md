@@ -128,8 +128,9 @@ Assembly port. The reference values are pinned in the tests.
 * **Simple machines.** A pass is a rectangle cut or fill with an average speed; no blade-load limit
   beyond segment size, no turning geometry, no traction, no fuel. Travel time is straight-line.
 * **Scripted events.** People, outages and rain are fixed windows. `proximity()` returns the scripted
-  distance whatever its arguments.
-* **Compaction** is an intelligent-compaction coverage stand-in (85–95 %), not a density model.
+  distance of the person, and between machines it never triggers: the simulator does not check how close two pass.
+* **Compaction** is the share of the fill that has been rolled, not a density: the zone's stated `compaction` when all
+  of it has been, ten points less when none has. No density tests are simulated.
 * **Single-threaded fleet logic**, with a 15 s tick. Order latency and radio loss are not modelled.
 
 None of these limitations affects the property the study tests: whether conditions evaluated on
