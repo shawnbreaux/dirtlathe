@@ -1,0 +1,41 @@
+# For a DOZER with one JOYSTICK whose push and pull is a SELECTOR (forward, neutral, reverse) and which is moved aside to
+# turn, a DECELERATOR pedal, and a BRAKE. LOAD IT AFTER the board's file (loader_pixhawk6c.param, loader.param), write, and
+# RESTART. Loading the board's file again afterwards undoes it. The gear or the speed range is set by a person, low.
+# It needs drive_controls.lua in APM/scripts/ on the SD card, beside kill_watchdog.lua: without it no pulse comes
+# to the decelerator, the selector or the brake, which has to be on then.
+# docs/DRIVE_CONTROLS.md says which machines this is for. Then `dirtlathe preflight --controls dozer`.
+#
+# SIMULATED ONLY. Tests load it, with the script, into ArduPilot Rover 4.7.3's simulator and drive a simulated machine
+# with these controls. No board, actuator or machine has been tried.
+#
+# THE BRAKE STOPS THIS MACHINE. Do not count on the engine's kill to do it. The brake's actuator has to APPLY the brake when
+# it loses its power or its signal (a spring that applies it, power that holds it off), and its power has to go through the
+# engine's kill, so that whatever cuts the engine also applies the brake.
+
+# -- output 1 moves the joystick aside: 1100 full left, 1500 middle, 1900 full right ---------------------------------------
+SERVO1_FUNCTION,95
+SERVO1_MIN,1100
+SERVO1_TRIM,1500
+SERVO1_MAX,1900
+
+# -- output 3 the decelerator (1100 PRESSED: slow, 1900 released: full speed), output 4 the selector (1100 reverse, 1500
+# -- neutral, 1900 forward) ------------------------------------------------------------------------------------------------
+SERVO3_FUNCTION,96
+SERVO3_MIN,1100
+SERVO3_TRIM,1100
+SERVO3_MAX,1900
+SERVO4_FUNCTION,97
+SERVO4_MIN,1100
+SERVO4_TRIM,1500
+SERVO4_MAX,1900
+
+# -- output 5 the brake: 1100 APPLIED, 1900 released -------------------------------------------------------------------
+SERVO5_FUNCTION,98
+SERVO5_MIN,1100
+SERVO5_TRIM,1100
+SERVO5_MAX,1900
+
+# -- the two sides, which the script reads: WIRE NOTHING to outputs 7 and 8 ------------------------------------------
+SERVO7_FUNCTION,73
+SERVO8_FUNCTION,74
+SCR_ENABLE,1

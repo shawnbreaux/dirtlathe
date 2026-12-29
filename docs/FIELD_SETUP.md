@@ -28,8 +28,8 @@ needs another firmware, and nothing here has been looked at for it.
 
 | Machine | What changes |
 |---|---|
-| Tracks or wheels that turn on the spot (mini loader, skid steer, track loader, dozer) | Nothing |
-| Wheels or a frame that steer (truck, wheel loader, grader, scraper, roller) | It cannot turn on the spot, and the autopilot needs other settings than the kit's. If the frame bends in the middle, both antennas go on the same half |
+| Tracks or wheels that turn on the spot (mini loader, skid steer, track loader, dozer) | Nothing with two levers. With one joystick, or a dozer's controls, a second settings file and a script: [DRIVE_CONTROLS.md](DRIVE_CONTROLS.md) |
+| Wheels or a frame that steer (truck, wheel loader, grader, scraper, roller) | It cannot turn on the spot, and drives one way only for now: a person has to turn it round. It needs a second settings file from the kit ([DRIVE_CONTROLS.md](DRIVE_CONTROLS.md)). If the frame bends in the middle, both antennas go on the same half |
 | An excavator | The antennas on the house give the way the house faces, not the tracks. ArduPilot drives the tracks at most; the digging is another controller's ([MACHINES.md](MACHINES.md)) |
 | 24 V electrics (common on large machines) | The power module takes it (2 to 14 lithium cells, up to 58.8 V). **The relays, the RC kill's supply, the actuators and their controllers have to be 24 V ones**, or run from a converter |
 | Controls worked by valves or over the machine's own network | The key's AUTO relay feeds the valves or the box that sends the messages. If the maker fitted a switch between operator and remote control, use that one and leave it as it is |
@@ -72,7 +72,8 @@ needs another firmware, and nothing here has been looked at for it.
 ## 1. The autopilot
 
 `dirtlathe fieldkit DIR` writes the files named here into a folder: `first_drive.dirt`, `loader.param`,
-`loader_um982.param`, `loader_pixhawk6c.param` and this version's `kill_watchdog.lua`. Installed with pip there is no `examples/` folder.
+`loader_um982.param`, `loader_pixhawk6c.param` the `controls_*.param` for machines without two levers,
+and this version's two scripts, `kill_watchdog.lua` and `drive_controls.lua`. Installed with pip there is no `examples/` folder.
 
 1. Load **ArduPilot Rover 4.7.3** (the version SAFETY.md was measured on) for your board.
 2. Load [`loader.param`](../examples/field/loader.param), and read its comments: outputs 1 and 3 are the
@@ -83,7 +84,8 @@ needs another firmware, and nothing here has been looked at for it.
    it holds all of it, the UM982's settings included, with the relay on output 9 (the first FMU output).
    **Loading either UM982 file again, after an update for example, puts the placeholder offsets back**: enter the
    measured ones again and repeat the checklist's heading check.
-3. Copy `kill_watchdog.lua` to `APM/scripts/` on the SD card, and restart.
+3. Copy `kill_watchdog.lua` to `APM/scripts/` on the SD card, and restart. A machine without two levers needs more here:
+   [DRIVE_CONTROLS.md](DRIVE_CONTROLS.md).
 4. The engine's relay has to come up off: `RELAY1_DEFAULT` 0 and `RELAY1_INVERTED` 0 (every settings file
    of the kit sets both). The bridge reads both and does not start otherwise.
 

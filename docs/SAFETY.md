@@ -166,11 +166,11 @@ longer still:
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
-| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
+| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.19 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
 | It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.45 s | 1.18 m |
-| GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.64 s | 1.35 m |
+| GPS lost | 0.5 s | 1.4 s | 1.1 m | 1.64 s | 1.39 m |
 | GPS jumps 11 m | 0.5 s | 1.5 s | 1.3 m | 1.63 s | 1.36 m |
 | Controller killed | 0.7 s | 1.6 s | 1.4 m | 1.89 s | 1.64 m |
 | Broker killed | 0.7 s | 1.5 s | 1.5 m | 1.94 s | 1.64 m |
@@ -193,15 +193,15 @@ firmware gives up the simulated one. With the lidar in the code but none declare
 once more; none was longer than its "Longest".
 
 **With a SICK TiM571 read by `dirtlathe sicklidar`** (`test_a_sick_lidar_on_the_machine`; the same distances and speed, 29
-December, ten runs, six of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK
+December, thirteen runs, eight of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK
 is a stand-in that sends 15 scans a second. **The program has never run against a real SICK.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 30 | 0.11 to 0.29 s | 1.15 s | 0.88 m; 2.08 m were left, at the least |
-| The SICK falls silent | 10 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
-| It sends the same scan for ever | 10 | 0.53 to 0.72 s | 1.62 s | 1.54 m |
-| `dirtlathe sicklidar` is killed | 10 | 0.49 to 0.71 s | 1.69 s | 1.56 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 39 | 0.11 to 0.29 s | 1.16 s | 0.88 m; 2.08 m were left, at the least |
+| The SICK falls silent | 13 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
+| It sends the same scan for ever | 13 | 0.53 to 0.72 s | 1.64 s | 1.54 m |
+| `dirtlathe sicklidar` is killed | 13 | 0.49 to 0.71 s | 1.69 s | 1.56 m |
 
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
@@ -322,6 +322,36 @@ resume, and the machine then drove at ArduPilot's default; a lost link took 2.5 
 now 0.8 s and not 1.5; a lost GPS cut the engine for nothing; the machine said `ok` half a minute before the autopilot
 trusted its position; and after the broker had died the controller could wait for ever for an order the machine had
 dropped.
+
+Measured again on 29 December with `drive_controls.lua` aboard, which has nothing to do on this rover (three runs, two of
+them CI's on commit e0d26da). A stop that is ordered took 1.19 s once, 0.06 s more than the longest before, and is in the
+table now. The rover stood 3.46 m from the thing in its way once, 1 cm nearer than the least above. The rest are within
+their "Longest".
+
+### The other kinds of control
+
+One lever, a wheel with a travel lever, a wheel with pedals, and a dozer's controls ([DRIVE_CONTROLS.md](DRIVE_CONTROLS.md)),
+measured on 29 December (`tests/test_sitl_controls.py`, 3 mph, flat ground). The firmware, the
+kit's settings, the script and the bridge are the real ones; the machine is a simple one made for this test, whose brake
+(3 m/s2, fully on in 0.5 s) and actuators (0.5 s from neutral to one end) are assumed figures and no machine's. The figures
+are the longest:
+
+| Fault | One lever or joystick | Wheel, travel lever | Wheel, pedal, brake | Dozer |
+|---|---|---|---|---|
+| Runs | 8 | 8 | 6 | 5 |
+| A stop is ordered | 0.16 s, 0.17 m | 0.31 s, 0.29 m | 0.64 s, 0.64 m | 0.58 s, 0.62 m |
+| Bridge killed | 1.02 s, 1.27 m | 1.18 s, 1.42 m | 1.63 s, 2.24 m | **1.64 s, 2.27 m** |
+| The scripts stop on the autopilot | 0.35 s, 0.36 m | 2.85 s, 3.79 m | 0.85 s, 0.92 m | 0.85 s, 0.97 m |
+| Turned round on the spot, off its line (6 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
+
+- One lever, and wheel with travel lever, stop so quickly because the simulated machine stands when its lever is in the
+  middle. A real one takes longer.
+- With a wheel and a travel lever no script drives, so scripts that stop are noticed by the bridge, 3 s after it last heard
+  the watchdog.
+- With a brake that took 1 s to come on, the machine with pedals stood 1.95 s after its bridge was killed. The limit is 2 s:
+  the brake's actuator has to be quick.
+- **Not tried with these kinds**: the other faults of the table above, a slope, a load, a stuck actuator, an autopilot that
+  dies, and any real machine.
 
 ## Still open
 
@@ -455,7 +485,10 @@ dropped.
     transmitter the bridge keeps its hands off, for the lean too.
 32. **`proximity(machine, machine)` goes by the positions the machines report**, each up to a second old and measured to
     its antenna, not its edge. Leave room for both machines' lengths and for the longest stop.
-33. **`dirtlathe sicklidar` has never run against a real SICK TiM571**, only a stand-in made from the same documents, so
+33. **For a machine with pedals, and a dozer, the engine's kill is not a stop.** It rolls on until the brake is applied, so the
+    brake has to come on by a spring when its power is cut, and that power has to go through the kill. dirtlathe cannot see
+    whether it was built so: try it, with the engine off and then at 1 mph.
+34. **`dirtlathe sicklidar` has never run against a real SICK TiM571**, only a stand-in made from the same documents, so
     a mistake in reading them would be in both. The bench test ([SICK_LIDAR.md](SICK_LIDAR.md)) is there to find it. A beam
     that comes back with nothing counts as "nothing there", also for a thing too dark to see; a covered window that gives
     nothing in any direction is said on the screen and does not stop the machine. It is blind over the 90 degrees behind it,

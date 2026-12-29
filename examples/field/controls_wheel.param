@@ -1,0 +1,30 @@
+# For a machine with a STEERING WHEEL and ONE TRAVEL LEVER that sets both direction and speed and stops the machine in
+# its middle position (most single-drum rollers). An actuator on each. LOAD IT AFTER the board's file
+# (loader_pixhawk6c.param, loader.param), write, and RESTART. Loading the board's file again afterwards undoes it.
+# docs/DRIVE_CONTROLS.md says which machines this is for. Then `dirtlathe preflight --controls wheel`.
+#
+# SIMULATED ONLY. Tests load it into ArduPilot Rover 4.7.3's simulator and drive a simulated machine that steers with
+# its wheels. No board, actuator or machine has been tried.
+
+# -- output 1 steers, output 3 moves the travel lever ----------------------------------------------------------------
+# 26: ground steering. 1100 full left, 1500 straight ahead, 1900 full right. ArduPilot takes this for the ANGLE of the
+# wheels or of the joint, not for how fast it changes. A steering wheel sets how fast: its actuator's controller needs a
+# sensor on the wheels or the joint, and has to drive the steering to the angle asked for.
+# 70: throttle. 1100 full back, 1500 neutral, 1900 full forward.
+SERVO1_FUNCTION,26
+SERVO3_FUNCTION,70
+SERVO1_MIN,1100
+SERVO1_TRIM,1500
+SERVO1_MAX,1900
+SERVO3_MIN,1100
+SERVO3_TRIM,1500
+SERVO3_MAX,1900
+# No third drive output: these two are what controls_one.param and controls_pedals.param use besides.
+SERVO7_FUNCTION,0
+SERVO8_FUNCTION,0
+
+# -- how tightly it turns, in metres: MEASURE IT ON THE MACHINE -------------------------------------------------------
+# The radius of its tightest circle. 6 is a guess. IT DRIVES ONE WAY ONLY: it cannot turn on the spot, and dirtlathe plans
+# no room for a turn. Sent back the way it came it swings wide, and the bridge stops it 4 m off its path. A person turns
+# it round.
+TURN_RADIUS,6
