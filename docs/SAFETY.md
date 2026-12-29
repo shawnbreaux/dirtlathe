@@ -165,7 +165,7 @@ distances around the longest, not around the one run**, and a real machine may t
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
-| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.13 s | 0.59 m |
+| A stop is ordered | 0.0 s | 1.0 s | 0.5 m | 1.19 s | 0.59 m |
 | `dirtlathe estop` (the command, started from nothing) | 0.4 s | 1.2 s | 0.7 m | 1.2 s | 0.7 m |
 | A person comes near (rule) | 0.4 s | 1.4 s | 0.9 m | 1.54 s | 1.09 m |
 | It leans 25 %, its `max_slope` being 15 % *(new in 0.0.23)* | 0.4 s | 1.3 s | 1.1 m | 1.33 s | 1.18 m |
@@ -311,6 +311,11 @@ now 0.8 s and not 1.5; a lost GPS cut the engine for nothing; the machine said `
 trusted its position; and after the broker had died the controller could wait for ever for an order the machine had
 dropped.
 
+Measured again on 29 December with `drive_controls.lua` aboard, which has nothing to do on this rover (three runs, two of
+them CI's on commit e0d26da). A stop that is ordered took 1.19 s once, 0.06 s more than the longest before, and is in the
+table now. The rover stood 3.46 m from the thing in its way once, 1 cm nearer than the least above. The rest are within
+their "Longest".
+
 ### The other kinds of control
 
 One lever, a wheel with a travel lever, a wheel with pedals, and a dozer's controls ([DRIVE_CONTROLS.md](DRIVE_CONTROLS.md)),
@@ -321,11 +326,11 @@ are the longest:
 
 | Fault | One lever or joystick | Wheel, travel lever | Wheel, pedal, brake | Dozer |
 |---|---|---|---|---|
-| Runs | 5 | 6 | 4 | 3 |
-| A stop is ordered | 0.16 s, 0.17 m | 0.29 s, 0.27 m | 0.60 s, 0.64 m | 0.58 s, 0.60 m |
-| Bridge killed | 1.02 s, 1.27 m | 1.12 s, 1.41 m | **1.63 s, 2.24 m** | 1.56 s, 2.10 m |
-| The scripts stop on the autopilot | 0.32 s, 0.36 m | 2.84 s, 3.74 m | 0.85 s, 0.92 m | 0.85 s, 0.95 m |
-| Turned round on the spot, off its line (6 turns or more) | 0.60 m | cannot | cannot | 1.09 m |
+| Runs | 8 | 8 | 6 | 5 |
+| A stop is ordered | 0.16 s, 0.17 m | 0.31 s, 0.29 m | 0.64 s, 0.64 m | 0.58 s, 0.62 m |
+| Bridge killed | 1.02 s, 1.27 m | 1.18 s, 1.42 m | 1.63 s, 2.24 m | **1.64 s, 2.27 m** |
+| The scripts stop on the autopilot | 0.35 s, 0.36 m | 2.85 s, 3.79 m | 0.85 s, 0.92 m | 0.85 s, 0.97 m |
+| Turned round on the spot, off its line (6 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
 
 - One lever, and wheel with travel lever, stop so quickly because the simulated machine stands when its lever is in the
   middle. A real one takes longer.
