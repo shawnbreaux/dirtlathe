@@ -15,6 +15,7 @@ from collections import deque
 
 import numpy as np
 import pytest
+from conftest import free_port
 from test_blade import yard
 
 from dirtlathe import aog
@@ -32,14 +33,6 @@ MAST = 6.0                                  # ft: the antenna above the cutting 
 DATUM = 200.0                               # m: the receiver's heights above the site's
 HEIGHT = MAST + DATUM / FT                  # what zeroing should find: altitude less elevation, site units
 EAST = 90.0                                 # the compass bearing of the yard's +x axis
-
-
-def free_port() -> int:
-    """A UDP port that is free right now. (UDP and TCP ports are separate: one found free for TCP may be taken
-    for UDP.)"""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 # -- the formats -----------------------------------------------------------------------------------

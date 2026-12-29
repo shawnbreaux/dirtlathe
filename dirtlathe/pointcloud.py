@@ -20,6 +20,7 @@ import os
 import struct
 from collections.abc import Iterator
 from itertools import islice
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -381,7 +382,7 @@ def standing_objects(above: Grid, cell_m: float, height: tuple[float, float] = P
     return out
 
 
-def _morph(z: Grid, w: int, op) -> Grid:
+def _morph(z: NDArray[Any], w: int, op) -> NDArray[Any]:
     """Square-window grey erosion (op=np.min) or dilation (op=np.max); edges padded with the edge value."""
     from numpy.lib.stride_tricks import sliding_window_view as win
     p = np.pad(z, w // 2, mode="edge")

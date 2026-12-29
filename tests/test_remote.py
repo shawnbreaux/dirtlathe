@@ -20,16 +20,10 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from conftest import free_port
 
 from dirtlathe import remote as rm
 from dirtlathe import ui
-
-
-def free_port() -> int:
-    """A TCP port nothing listens on just now."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 # -- pieces ---------------------------------------------------------------------------------------------------------

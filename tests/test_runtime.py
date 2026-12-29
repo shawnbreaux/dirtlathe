@@ -16,7 +16,7 @@ from collections import Counter
 
 import numpy as np
 import pytest
-from conftest import EXAMPLE, EXAMPLES, wire_valid
+from conftest import EXAMPLE, EXAMPLES, free_port, wire_valid
 
 from dirtlathe import wire
 from dirtlathe.cli import load, main
@@ -487,13 +487,6 @@ def test_monitor_prometheus_metrics():
 
 
 # -- the real thing: a broker and one process per role ------------------------------------------------
-def _free_port():
-    """A TCP port that is free right now."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 @pytest.mark.slow
 @pytest.mark.skipif(shutil.which("mosquitto") is None and not os.path.exists("/usr/sbin/mosquitto"),
                     reason="needs the mosquitto broker")
@@ -506,7 +499,7 @@ def test_site_over_mqtt_with_faults(tmp_path):
     and no machine moving between e-stop release and the supervisor's resume. Every message any of them sent on
     the Wire topics must be valid against the published schema.
     """
-    port = _free_port()
+    port = free_port()
     broker = subprocess.Popen([shutil.which("mosquitto") or "/usr/sbin/mosquitto", "-p", str(port)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # The person stays six site minutes: at 300 times real speed that is 1.2 s, long enough that a busy computer
@@ -565,7 +558,7 @@ def test_machine_is_back_online_after_the_broker_restarts():
     listening must be subscribed again without being told.
     """
     from dirtlathe.runtime.machine import MachineSim
-    exe, port = shutil.which("mosquitto") or "/usr/sbin/mosquitto", _free_port()
+    exe, port = shutil.which("mosquitto") or "/usr/sbin/mosquitto", free_port()
 
     def start():
         """Start the broker and wait until it listens."""

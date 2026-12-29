@@ -19,6 +19,7 @@ import time
 
 import numpy as np
 import pytest
+from conftest import free_port
 
 from dirtlathe import wire
 from dirtlathe.checker import check, has_errors
@@ -539,12 +540,7 @@ def test_rtklib_stream_to_wire(model, mqtt_broker, tmp_path):
     pts = [(10.0 * k, 5.0) for k in range(8)]
     lines = [_gga(*f.local_to_wgs84(x, y), q=4) for x, y in pts]
 
-    def free():
-        """A TCP port that is free right now."""
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
-    src_port, out_port = free(), free()
+    src_port, out_port = free_port(), free_port()
     srv = socket.create_server(("127.0.0.1", src_port))
     (tmp_path / "s.dirt").write_text(SRC)
     relay = subprocess.Popen([STR2STR, "-in", f"tcpcli://127.0.0.1:{src_port}", "-out", f"tcpsvr://:{out_port}"],

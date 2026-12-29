@@ -7,8 +7,9 @@ from itertools import pairwise
 
 import numpy as np
 import pytest
+from conftest import free_port
 from test_bridges import Controller
-from test_safety import FakeRover, free_port
+from test_safety import FakeRover
 
 from dirtlathe import wire
 from dirtlathe.checker import check, has_errors

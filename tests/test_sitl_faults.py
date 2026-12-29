@@ -26,9 +26,9 @@ import pytest
 
 pytest.importorskip("paho.mqtt")
 pytest.importorskip("pymavlink")
-from conftest import MOSQUITTO
+from conftest import MOSQUITTO, free_port
 from test_bridges import ARDUROVER, Controller
-from test_safety import free_port, until
+from test_safety import until
 
 from dirtlathe import wire
 from dirtlathe.checker import check

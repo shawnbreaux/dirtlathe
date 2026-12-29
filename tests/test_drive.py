@@ -34,7 +34,8 @@ def test_the_first_movement(mqtt_broker):
     it goes on only after a resume. A point outside the fence is refused and it stays where it is. When a drive
     ends the machine is left stopped, so the next one waits for a person again."""
     pytest.importorskip("pymavlink")
-    from test_safety import FakeRover, free_port
+    from conftest import free_port
+    from test_safety import FakeRover
 
     from dirtlathe.runtime.mavlink import run_mavlink
     model, _ = check(parse(SITE))

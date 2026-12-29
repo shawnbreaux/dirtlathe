@@ -17,19 +17,31 @@ concurrency:                                   # a newer push to the same ref su
 
 jobs:
   test:
-    # The whole suite with coverage; fails under 85 %.
+    # The whole suite, in two parts on two machines: "slow" is the files named in SLOW, which mostly wait in real time
+    # for vehicles and brokers, and "rest" is every other file, so a new test file is always run. On one machine the
+    # suite took 22 to 28 minutes and a slow machine ran into the limit. The `coverage` job puts the parts together.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         python: ["3.10", "3.11", "3.12", "3.13"]
+        part: [slow, rest]
+    env:
+      SLOW: >-
+        tests/test_conform.py tests/test_faults.py tests/test_gradebox.py tests/test_preflight.py
+        tests/test_runtime.py tests/test_safety.py
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
           cache: pip
+          # A key of this job's own. The `lint` job installs fewer packages and finishes first: with a shared key its
+          # smaller cache was the one kept, and PyBullet was compiled again in every 3.13 run (3 minutes).
+          cache-dependency-path: |
+            pyproject.toml
+            .github/workflows/ci.yml
       - name: Mosquitto (the end-to-end, bridge and broker-security tests run a real MQTT broker), and Lua 5.4 (the
           autopilot's engine kill watchdog script is run against stand-ins for ArduPilot)
         run: |
@@ -43,7 +55,7 @@ jobs:
         run: |
           git init -q /tmp/RTKLIB
           # A machine that can't reach GitHub for a moment tries again: 4 tries of at most 40 s each. Without that
-          # limit one dead connection takes over 2 minutes, and this job has little time to spare.
+          # limit one dead connection takes over 2 minutes.
           for try in 1 2 3 4; do
             if timeout 40 git -C /tmp/RTKLIB fetch -q --depth 1 https://github.com/rtklibexplorer/RTKLIB.git \
               38875383435046c3011d60811ee3749072ad72f2; then break; fi
@@ -58,7 +70,43 @@ jobs:
       # Every test also fails if it leaves a thread, child process or open file behind (tests/conftest.py).
       # ROS 2 (OPERA), Project Chrono and PDAL tests need tools/integration-envs.sh and skip here. The ArduPilot
       # simulator's tests skip here too and run in the `sitl` job, which builds the firmware.
-      - run: pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
+      - name: The tests of this part
+        run: |
+          if [ "${{ matrix.part }}" = slow ]; then
+            pytest -q --durations=10 --cov=dirtlathe --cov-report= $SLOW
+          else
+            pytest -q --durations=10 --cov=dirtlathe --cov-report= $(printf -- '--ignore=%s ' $SLOW)
+          fi
+          mv .coverage "coverage-${{ matrix.python }}-${{ matrix.part }}"
+      - uses: actions/upload-artifact@v5
+        with:
+          name: coverage-${{ matrix.python }}-${{ matrix.part }}
+          path: coverage-${{ matrix.python }}-${{ matrix.part }}
+          retention-days: 1
+          overwrite: true                      # when a failed job is run again
+
+  coverage:
+    # How much of the package the two parts ran between them, for each Python; fails under 85 %.
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install "coverage>=7.10"
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: coverage-*
+          path: parts
+          merge-multiple: true
+      - run: |
+          for python in 3.10 3.11 3.12 3.13; do
+            echo "Python $python"
+            coverage combine -q --data-file=".coverage.$python" "parts/coverage-$python-slow" "parts/coverage-$python-rest"
+            coverage report --data-file=".coverage.$python" --fail-under=85
+          done
 
   sitl:
     # The safety tests on the real ArduPilot Rover firmware, running in its own simulator with the engine kill

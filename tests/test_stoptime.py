@@ -216,7 +216,8 @@ def test_against_the_stand_in_vehicle(tmp_path):
     again by itself two seconds later, and is caught."""
     pytest.importorskip("pymavlink")
     pytest.importorskip("paho.mqtt")
-    from test_safety import FakeRover, free_port
+    from conftest import free_port
+    from test_safety import FakeRover
     port = free_port()
     url = f"udpin:127.0.0.1:{port}"
     rover = FakeRover(port, 34.4459, -85.7197)
