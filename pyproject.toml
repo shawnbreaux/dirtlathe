@@ -61,8 +61,8 @@ packages = ["dirtlathe", "dirtlathe.runtime", "dirtlathe.fieldkit"]
 
 [tool.setuptools.package-data]
 dirtlathe = ["monitor.html", "ui.html", "guide.html", "brand.css", "heading.woff2", "heading.OFL.txt",
-             "kill_watchdog.lua"]
-"dirtlathe.fieldkit" = ["*.dirt", "*.param"]
+             "kill_watchdog.lua", "drive_controls.lua"]
+"dirtlathe.fieldkit" = ["*.dirt", "*.param", "*.json"]
 
 [tool.pytest.ini_options]
 markers = ["slow: runs the simulator"]

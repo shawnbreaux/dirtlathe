@@ -1,0 +1,47 @@
+# For a machine with a STEERING WHEEL, a PEDAL for speed, a SELECTOR for forward, neutral and reverse, and a BRAKE
+# (wheel loaders, motor graders, scrapers, dump trucks). LOAD IT AFTER the board's file (loader_pixhawk6c.param,
+# loader.param), write, and RESTART. Loading the board's file again afterwards undoes it.
+# It needs drive_controls.lua in APM/scripts/ on the SD card, beside kill_watchdog.lua: without it no pulse comes
+# to the pedal, the selector or the brake, which has to be on then.
+# docs/DRIVE_CONTROLS.md says which machines this is for. Then `dirtlathe preflight --controls pedals`.
+#
+# SIMULATED ONLY. Tests load it, with the script, into ArduPilot Rover 4.7.3's simulator and drive a simulated machine
+# with these controls. No board, actuator or machine has been tried.
+#
+# THE BRAKE STOPS THIS MACHINE, and the engine's kill does not: with the engine dead it rolls on. The brake's actuator has
+# to APPLY the brake when it loses its power or its signal (a spring that applies it, power that holds it off), and its
+# power has to go through the engine's kill, so that whatever cuts the engine also applies the brake.
+
+# -- output 1 steers ---------------------------------------------------------------------------------------------------
+# 26: ground steering. 1100 full left, 1500 straight ahead, 1900 full right. ArduPilot takes this for the ANGLE of the
+# wheels or of the joint, not for how fast it changes: the actuator's controller needs a sensor there.
+SERVO1_FUNCTION,26
+SERVO1_MIN,1100
+SERVO1_TRIM,1500
+SERVO1_MAX,1900
+
+# -- output 3 the pedal (1100 released, 1900 pressed) and output 4 the selector (1100 reverse, 1500 neutral, 1900 forward)
+SERVO3_FUNCTION,96
+SERVO3_MIN,1100
+SERVO3_TRIM,1100
+SERVO3_MAX,1900
+SERVO4_FUNCTION,97
+SERVO4_MIN,1100
+SERVO4_TRIM,1500
+SERVO4_MAX,1900
+
+# -- output 5 the brake: 1100 APPLIED, 1900 released -------------------------------------------------------------------
+SERVO5_FUNCTION,98
+SERVO5_MIN,1100
+SERVO5_TRIM,1100
+SERVO5_MAX,1900
+
+# -- the throttle, which the script reads: WIRE NOTHING to output 7 ----------------------------------------------------
+SERVO7_FUNCTION,70
+SERVO8_FUNCTION,0
+SCR_ENABLE,1
+
+# -- how tightly it turns, in metres: MEASURE IT ON THE MACHINE -------------------------------------------------------
+# The radius of its tightest circle. 8 is a guess. Too small, and it swings wide of every corner; the bridge stops a
+# machine that is 4 m off its path. It cannot turn on the spot: give it room.
+TURN_RADIUS,8
