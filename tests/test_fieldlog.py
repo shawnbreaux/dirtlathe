@@ -67,7 +67,8 @@ def test_the_autopilots_settings_are_read_whole():
     """With a port, every parameter the autopilot has is kept as it stands. It is asked for the list; nothing is set,
     and no heartbeat is sent that its watchdog could take for the bridge's."""
     pytest.importorskip("pymavlink")
-    from test_safety import FakeRover, free_port
+    from conftest import free_port
+    from test_safety import FakeRover
 
     import dirtlathe.runtime.mavlink  # noqa: F401  (it asks pymavlink for MAVLink 2 before the stand-in loads it)
     port = free_port()

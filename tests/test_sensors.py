@@ -13,7 +13,7 @@ import time
 
 import numpy as np
 import pytest
-from conftest import EXAMPLE, EXAMPLES, wire_valid
+from conftest import EXAMPLE, EXAMPLES, free_port, wire_valid
 
 from dirtlathe import sensors, wire
 from dirtlathe.cli import load, main
@@ -622,14 +622,11 @@ def test_monitor_records_every_wire_message_to_mcap(mqtt_broker, tmp_path):
     opens: one channel per topic, the message's own time as publish time, the time it was seen as log time.
     """
     reader = pytest.importorskip("mcap.reader")
-    import socket
 
     from dirtlathe import monitor
     model = load(EXAMPLE)
     out = tmp_path / "run.mcap"
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     t = threading.Thread(target=monitor.serve, args=(model, EXAMPLES, mqtt_broker, port, None, "127.0.0.1", str(out)))
     pub = Bus(mqtt_broker, f"p-{time.time()}").start([])
     stamp = 1796108400.5

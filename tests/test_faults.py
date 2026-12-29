@@ -7,7 +7,7 @@ import tracemalloc
 import types
 
 import pytest
-from conftest import EXAMPLE, EXAMPLES
+from conftest import EXAMPLE, EXAMPLES, free_port
 
 from dirtlathe import wire
 from dirtlathe.checker import check, has_errors
@@ -19,7 +19,7 @@ pytest.importorskip("paho.mqtt")
 pytest.importorskip("pymavlink")
 from test_blade import order, yard
 from test_bridges import Controller
-from test_safety import FakeRover, _done, _vehicle, free_port, until
+from test_safety import FakeRover, _done, _vehicle, until
 
 from dirtlathe.runtime import bridge as rb
 from dirtlathe.runtime import controller as rc

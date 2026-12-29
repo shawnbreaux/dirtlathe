@@ -5,8 +5,9 @@ import threading
 import time
 
 import pytest
+from conftest import free_port
 from test_bridges import SRC
-from test_safety import FakeRover, free_port
+from test_safety import FakeRover
 
 from dirtlathe import wire
 from dirtlathe.checker import check

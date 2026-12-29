@@ -15,7 +15,7 @@ import urllib.request
 
 import numpy as np
 import pytest
-from conftest import EXAMPLES
+from conftest import EXAMPLES, free_port
 
 from dirtlathe import photo, wire
 from dirtlathe.cli import load
@@ -106,12 +106,9 @@ def test_frames_carry_trails_finds_and_stoppages(tmp_path):
 
 def test_the_dashboard_serves_its_photo(tmp_path, mqtt_broker):
     """`/photo` answers the photo's bytes with its type; the page names it."""
-    import socket
 
     from dirtlathe import monitor
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     path = write_photo(str(tmp_path))
     t = threading.Thread(target=monitor.serve, args=(load(EXAMPLE), EXAMPLES, mqtt_broker, port, None, "127.0.0.1",
                                                     None, path), daemon=True)
@@ -218,7 +215,6 @@ def test_the_operators_guide(tmp_path, mqtt_broker):
     """`/guide` is the phone page for a person driving a machine dirtlathe cannot drive (a rented Cat from its remote
     console). Fed only a survey and a position, with no controller: it says CUT over ground that is too high, raises
     a full-width alarm for a person and one for a position that stops coming, and names the nearest ground to cut."""
-    import socket
 
     from dirtlathe import monitor
     from dirtlathe.runtime.bus import Bus
@@ -226,9 +222,7 @@ def test_the_operators_guide(tmp_path, mqtt_broker):
     site, name = m.site["name"], next(iter(m.machines))
     fr = Frames(m, EXAMPLES)
     g = fr.g
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     t = threading.Thread(target=monitor.serve, args=(m, EXAMPLES, mqtt_broker, port, None, "127.0.0.1"), daemon=True)
     t.start()
     pub = Bus(mqtt_broker, "test-guide").start([])
@@ -302,7 +296,6 @@ def test_the_operators_guide(tmp_path, mqtt_broker):
 def _live_map(mqtt_broker, monkeypatch, limit=None, stalled=None, keepalive=None):
     """A running `dirtlathe monitor` for the example site, with its limits made small. Returns its port, its thread and
     a bus to end it with (publish `sim/pad_north/end`)."""
-    import socket
 
     from dirtlathe import httpcap, monitor
     from dirtlathe.runtime.bus import Bus
@@ -312,9 +305,7 @@ def _live_map(mqtt_broker, monkeypatch, limit=None, stalled=None, keepalive=None
         monkeypatch.setattr(monitor, "STALLED_S", stalled)
     if keepalive is not None:
         monkeypatch.setattr(monitor, "KEEPALIVE_S", keepalive)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     t = threading.Thread(target=monitor.serve, args=(load(EXAMPLE), EXAMPLES, mqtt_broker, port, None, "127.0.0.1"),
                          daemon=True)
     t.start()

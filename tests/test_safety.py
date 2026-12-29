@@ -7,7 +7,6 @@
 * OPERA: kinematics, frames, carrier step planning and excavator planning without ROS
 * the monitor shuts down with live connections open; `dirtlathe resume`
 """
-import itertools
 import json
 import math
 import os
@@ -19,7 +18,7 @@ import urllib.request
 
 import numpy as np
 import pytest
-from conftest import EXAMPLE, EXAMPLES
+from conftest import EXAMPLE, EXAMPLES, free_port
 from minibroker import CONNECT, PUBLISH, SUBACK, SUBSCRIBE, MiniBroker, packet, text
 
 from dirtlathe import wire
@@ -31,25 +30,6 @@ from dirtlathe.parser import parse
 pytest.importorskip("paho.mqtt")
 from dirtlathe.runtime.bus import Bus, tolerant, wait_clock
 from dirtlathe.runtime.machine import MachineSim
-
-_ports = itertools.count(20_000 + os.getpid() % 8_000)
-
-
-def free_port() -> int:
-    """A port that is free for TCP and for UDP, and stays free until it is used.
-
-    The ones the system hands out by itself (from 32768 up on Linux) are no good for that: the next socket opened
-    without a number, the stand-in vehicle's own for one, can be given the same one. So these are taken from below, and
-    none twice."""
-    for port in _ports:
-        with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
-            try:
-                tcp.bind(("127.0.0.1", port))
-                udp.bind(("127.0.0.1", port))
-            except OSError:
-                continue
-        return port
-    raise AssertionError("no free port")
 
 
 # -- e-stop latch ---------------------------------------------------------------------------------------

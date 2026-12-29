@@ -8,6 +8,7 @@ import atexit
 import contextlib
 import functools
 import gc
+import itertools
 import json
 import os
 import re
@@ -86,6 +87,26 @@ def wire_valid(kind: str, payload: dict) -> None:
     _wire_validator(kind).validate(payload)
 
 
+_ports = itertools.count(20_000 + os.getpid() * 499 % 11_000)    # runs started side by side begin far apart
+
+
+def free_port() -> int:
+    """A port that is free for TCP and for UDP, and stays free until it is used. Every test gets its ports here.
+
+    The ones the system hands out by itself (from 32768 up on Linux) are no good for that: the next socket opened
+    without a number, a broker connection for one, can be given the same one before the test's own server has it. So
+    these are taken from below, and none twice."""
+    for port in _ports:
+        with socket.socket() as tcp, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            try:
+                tcp.bind(("127.0.0.1", port))
+                udp.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise AssertionError("no free port")
+
+
 @pytest.fixture
 def mqtt_broker():
     """A private MQTT broker on a free port; yields 'host:port'. Mosquitto where it is installed; otherwise the
@@ -95,9 +116,7 @@ def mqtt_broker():
         with MiniBroker() as mini:
             yield mini.address
         return
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     proc = subprocess.Popen([MOSQUITTO, "-p", str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
         with socket.socket() as s:

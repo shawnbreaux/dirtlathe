@@ -9,7 +9,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import stat
 import time
 import urllib.error
@@ -17,7 +16,7 @@ import urllib.request
 import zipfile
 
 import pytest
-from conftest import EXAMPLES
+from conftest import EXAMPLES, free_port
 
 from dirtlathe import ui
 
@@ -40,13 +39,6 @@ def zipped(members: dict[str, bytes], links: tuple[str, ...] = ()) -> bytes:
                 info.external_attr = (stat.S_IFLNK | 0o777) << 16
             z.writestr(info, data)
     return buf.getvalue()
-
-
-def free_port() -> int:
-    """A TCP port nothing listens on just now."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 class Page:

@@ -17,7 +17,7 @@ import sys
 import time
 
 import pytest
-from conftest import MOSQUITTO, ROOT
+from conftest import MOSQUITTO, ROOT, free_port
 
 from dirtlathe import wire
 from dirtlathe.broker import ROLES, password_line, site_broker
@@ -68,9 +68,7 @@ def secure_broker(tmp_path, example_model):
     if not (MOSQUITTO and OPENSSL):
         pytest.skip("needs mosquitto and openssl")
     out, etc = str(tmp_path / "broker"), str(tmp_path / "etc" / "mosquitto")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    port = free_port()
     site_broker(example_model, out, "localhost", etc=etc, port=port)
     me = getpass.getuser()
     done = subprocess.run(["sh", os.path.join(out, "install.sh"), me], capture_output=True, text=True)

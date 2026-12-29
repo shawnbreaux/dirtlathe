@@ -208,7 +208,8 @@ def test_against_the_stand_in_vehicle(tmp_path, capsys):
     """The whole command on a vehicle with nothing wrong, on its mark; then with its levers not set up. It writes no
     parameter and sends no heartbeat, command or mode."""
     pytest.importorskip("pymavlink")
-    from test_safety import FakeRover, free_port
+    from conftest import free_port
+    from test_safety import FakeRover
 
     from dirtlathe.landxml import write_grid_tin
     import numpy as np  # isort: skip
