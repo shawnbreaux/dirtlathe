@@ -5,6 +5,26 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+**Settings for every kind of drive control, not two levers only.** Tried on ArduPilot's real firmware in its simulator; no
+board, actuator or machine has been tried.
+
+- **`dirtlathe controls`** lists how machines of every class are driven, by maker, with the manual and page, what is known of
+  their interlocks, and which settings fit. The same, with wiring and limits: [docs/DRIVE_CONTROLS.md](docs/DRIVE_CONTROLS.md).
+- **The field kit has settings for four more kinds**: one lever or joystick, a steering wheel with a travel lever, a wheel with
+  pedal, selector and brake, and a dozer's joystick with decelerator and brake. Each is loaded after the board's file.
+  The two with a wheel drive one way only: dirtlathe plans no room for them to turn, and a person has to turn them round.
+- **`drive_controls.lua`**, a second script for the autopilot, works the controls that ArduPilot cannot. A stop puts them in
+  neutral with the brake on, and so does the end of the script. It leaves the engine's kill to the watchdog.
+- **`dirtlathe preflight --controls KIND`** checks the outputs against the machine in front of you. Without it,
+  outputs set up for another kind than two levers are left to a person to confirm; until now they failed.
+
+**Documentation**
+- `docs/FIELD_SETUP.md` says which autopilot, receiver, base station and key switch are planned, why, what was not taken,
+  and what changes for other machines. Prices and stock of 29 December 2026; nothing has been bought or tried.
+- The key switch's wiring (`docs/FIELD.md`): the key comes out in both positions, the actuators get their power through a
+  relay of their own, and which contacts it needs depends on how the engine stops. A switch stuck in MANUAL is in
+  `docs/SAFETY.md` and is looked for in part B of the checklist.
+
 ## [0.0.23] - 2026-12-29
 
 **A stop for steep ground, a lidar on the machine, and compaction that can fail a test.** From a review of the whole

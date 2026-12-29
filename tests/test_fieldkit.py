@@ -14,19 +14,18 @@ ROOT = os.path.join(os.path.dirname(__file__), "..")
 
 
 def test_the_field_kit_is_written_and_is_the_repositorys_own(tmp_path):
-    """`dirtlathe fieldkit DIR` writes the program, the settings files and the watchdog script. They are the files
+    """`dirtlathe fieldkit DIR` writes the program, the settings files and the two scripts. They are the files
     of examples/field and dirtlathe/, byte for byte: installed with pip, a person had none of them. Files that are
     already there are not written over unasked."""
     main(["fieldkit", str(tmp_path / "kit")])
     got = sorted(os.listdir(tmp_path / "kit"))
-    assert got == ["first_drive.dirt", "kill_watchdog.lua", "loader.param", "loader_pixhawk6c.param",
-                   "loader_um982.param"]
+    assert got == sorted([*fieldkit.FILES, *fieldkit.SCRIPTS])
     for name in fieldkit.FILES:
         with open(tmp_path / "kit" / name, "rb") as a, open(os.path.join(ROOT, "examples", "field", name), "rb") as b:
             assert a.read() == b.read(), name
-    script = os.path.join(ROOT, "dirtlathe", "kill_watchdog.lua")
-    with open(tmp_path / "kit" / "kill_watchdog.lua", "rb") as a, open(script, "rb") as b:
-        assert a.read() == b.read()
+    for name in fieldkit.SCRIPTS:
+        with open(tmp_path / "kit" / name, "rb") as a, open(os.path.join(ROOT, "dirtlathe", name), "rb") as b:
+            assert a.read() == b.read(), name
     (tmp_path / "kit" / "first_drive.dirt").write_text("changed to fit the field")
     with pytest.raises(SystemExit):
         main(["fieldkit", str(tmp_path / "kit")])
