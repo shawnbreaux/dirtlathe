@@ -62,8 +62,9 @@ For each line: do it, and see that the circuit goes to "engine stops".
 - [ ] Every row above was done with the key in **AUTO** (a key switch or relay stuck in MANUAL shows only here: the
       engine circuit then does not open when the autopilot or the bridge is stopped). The key comes out in both
       positions, and with its wire to the actuators' relay pulled off in AUTO their controllers have no power
-- [ ] In **MANUAL**: the actuators' controllers have no power; the circuit stays at "engine runs" with the bridge stopped and the autopilot unplugged; and the stop button,
-      the RC kill and the kill's transmitter switched off each still take it to "engine stops"
+- [ ] In **MANUAL**: the actuators' controllers have no power; the circuit stays at "engine runs" with the bridge
+      stopped and the autopilot unplugged; and the stop button, the RC kill and the kill's transmitter switched off
+      each still take it to "engine stops"
 
 The times can be taken by the computer, for the stops that go through the autopilot (`dirtlathe stoptime`, below E):
 engine off, the machine stands, so only "relay off" counts here.
