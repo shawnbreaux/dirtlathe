@@ -62,7 +62,9 @@ def test_what_is_on_hand_is_not_brought_and_what_is_left_over_is_hauled(tmp_path
     assert r["import_bank"] == pytest.approx(r["fill_needs_bank"] - r["cut_bank"] - 100, abs=0.2)
     assert r["import_bank"] > 0
     r = takeoff(field(tmp_path, up=0.2), str(tmp_path))
-    assert r["import_bank"] == 0 and r["export_bank"] == pytest.approx(1500, rel=0.02)
+    # 2,500 out and 1,000 in; and the metre next to the step is a ramp from 9.5 to 10.2 m, 0.15 m deep and not 0.5:
+    # 35 less.
+    assert r["import_bank"] == 0 and r["export_bank"] == pytest.approx(1465, abs=1)
     assert any("states no soil" in n for n in r["notes"])
 
 
