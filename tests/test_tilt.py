@@ -77,6 +77,24 @@ def test_a_machine_that_rolls_over_has_its_engine_cut(rig):  # noqa: F811
     r.stays_stopped()
 
 
+@pytest.mark.parametrize("held_by", ["fence", "ekf"])
+def test_a_rollover_cuts_the_engine_of_a_machine_already_held(rig, held_by):  # noqa: F811
+    """A machine on its side soon loses its position, and may have been held for that first. The hold keeps the engine
+    running, and it used to hide the rollover for as long as it lasted."""
+    r = rig()
+    r.ctl.ready()
+    r.order()
+    if held_by == "fence":
+        r.rover.breach = True
+    else:
+        r.rover.ekf = 0
+    assert until(lambda: r.rover.mode == 4, timeout=3)
+    time.sleep(1.0)
+    assert r.rover.relays.get(0) is True
+    r.rover.roll = 1.4
+    assert until(lambda: r.rover.relays.get(0) is False and not r.rover.armed, timeout=3)
+
+
 def test_a_lean_that_is_not_reported_stops_it(rig):  # noqa: F811
     """No ATTITUDE for a second: how it stands is not known, so it stands still."""
     r = rig()

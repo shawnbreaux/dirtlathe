@@ -46,6 +46,7 @@ from a second GPS without an RTK fix, is no height: the blade is carried.
 """
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import sys
@@ -64,6 +65,7 @@ from ..units import Quantity
 from .blade import Blade
 from .bridge import other_bridge, run_bridge
 from .guard import EMERGENCY_STOPPED, site_limits
+from .lidar import Lidar, distances
 from .stoptime import open_link
 
 # Numbers from the MAVLink common message set and ArduPilot Rover: GPS_FIX_TYPE names, command ids, the coordinate
@@ -147,6 +149,12 @@ VEHICLE_SETUP: list[tuple[tuple[str, ...], float, str]] = [
 GCS_RANGE = "MAV_GCS_SYSID_HI"
 
 
+# SYS_STATUS's bit for a laser that measures distances (MAV_SYS_STATUS_SENSOR_LASER_POSITION): there ArduPilot Rover
+# puts whether its proximity sensor, the lidar, is there and works. Its first rangefinder shares the bit.
+LASER = 256
+PACE_S = 0.2                          # a speed the lidar has lowered is sent again this often
+
+
 def lean(roll: float, pitch: float) -> float:
     """How far a machine leans, whichever way, from its roll and pitch (radians): the slope of the plane it stands on,
     as rise over run. Infinite once it lies on its side or beyond."""
@@ -211,7 +219,8 @@ class Vehicle:
     def __init__(self, url: str, frame: Frame, min_fix: int = 6, timeout: float = 30.0,
                  fences: list[tuple] | None = None, blade_servo: int | None = None, blade_gps2: bool = False,
                  kill_relay: int | None = None, top_speed: float | None = None,
-                 max_slope: float = DEFAULT_MAX_SLOPE):
+                 max_slope: float = DEFAULT_MAX_SLOPE,
+                 lidar: Lidar | None = None):
         """Connect and wait up to `timeout` seconds for the vehicle's heartbeat.
 
         `url` is a pymavlink connection string (for example `udpin:0.0.0.0:14550` or `/dev/ttyUSB0`). `frame`
@@ -229,6 +238,8 @@ class Vehicle:
         this bridge falls silent (see docs/FIELD.md). `top_speed` (m/s) is the machine's own limit, which becomes
         the autopilot's default speed too, so that it holds whatever becomes of an order's limit. `max_slope` (rise
         over run) is how far the machine may lean before it is stopped.
+        `lidar`: what to do about a lidar on the machine (see `lidar.Lidar`). One that the program declares has to be
+        set up on the autopilot (`_lidar_there`); without this, one that shows itself is only reported.
         """
         try:
             from pymavlink import mavutil
@@ -268,6 +279,9 @@ class Vehicle:
         self.slope_at = time.monotonic()
         self.over_since: float | None = None    # since when it leans further than it may
         self.rolled_since: float | None = None  # and since when it lies past 45 degrees
+        self.lidar = lidar if lidar is not None else Lidar()
+        self.paced_at = 0.0                     # when a speed lowered for the lidar's sake was last sent
+        self.paced: float | None = None         # and what it was
         self.limit: float | None = None         # the current order's speed limit, m/s
         self.in_auto = False                    # it has been seen driving our mission since it was last released
         self.left_auto = False                  # and then stopped by itself, or was stopped by someone
@@ -294,6 +308,8 @@ class Vehicle:
             self._take(first)
             self._hold_first()
             self._streams()
+            if self.lidar.declared:
+                self._lidar_there()
             if fences is not None:
                 self.setup(fences)
             if kill_relay is not None:
@@ -330,7 +346,11 @@ class Vehicle:
         ATTITUDE, GLOBAL_POSITION_INT, GPS_RAW_INT, FENCE_STATUS, EKF_STATUS_REPORT, and GPS2_RAW when the blade's
         antenna is the second GPS.
         """
-        for msg_id, hz in ((30, 10), (33, 10), (24, 5), (162, 2), (193, 5), *(((124, 10),) if self.blade_gps2 else ())):
+        # A lidar the program declares: whether it works (SYS_STATUS) and what it sees (DISTANCE_SENSOR, up to eight at
+        # a time, so not faster: a telemetry radio has little room). One nobody declared is looked for once a second.
+        lidar = ((1, 5), (132, 5)) if self.lidar.declared else ((132, 1),)
+        for msg_id, hz in ((30, 10), (33, 10), (24, 5), (162, 2), (193, 5), *lidar,
+                           *(((124, 10),) if self.blade_gps2 else ())):
             self.command(511, msg_id, 1e6 / hz)                # MAV_CMD_SET_MESSAGE_INTERVAL
 
     # -- adapter -------------------------------------------------------------------------
@@ -414,6 +434,10 @@ class Vehicle:
             return "vehicleManualMode"
         if (self.disarming or self.relay_unconfirmed) and now - self.estop_at > UNCONFIRMED_S:
             return "stopUnconfirmed"
+        # Before all that follow, which only hold the machine: one on its side has its antenna in the dirt and soon no
+        # position either, and that must not hide the one fault here that cuts the engine.
+        if self.rolled_since is not None and now - self.rolled_since >= TILT_FOR_S and not self.stopped_hard:
+            return "vehicleRolledOver"
         if self.watchdog_lost:
             return "killWatchdogLost"
         if self.pose is not None and now - self.pose_at > POSITION_FRESH_S:
@@ -424,15 +448,15 @@ class Vehicle:
             return "vehicleFenceBreach"
         if self.stopped_hard:
             return EMERGENCY_STOPPED
-        if self.rolled_since is not None and now - self.rolled_since >= TILT_FOR_S:
-            return "vehicleRolledOver"
         if self.over_since is not None and now - self.over_since >= TILT_FOR_S:
             return "vehicleTilted"
         if now - self.slope_at > TILT_FRESH_S:
             return "vehicleTiltUnknown"
         if self.disagree >= 2:
             return "vehiclePositionDisagrees"
-        return "vehicleStoppedItself" if self.left_auto else None
+        # Last, because the machine stands for any of these and the others say more. `run_bridge` remembers it as it
+        # does every fault: the machine stays stopped until a person's resume.
+        return self.lidar.fault(now) or ("vehicleStoppedItself" if self.left_auto else None)
 
     @property
     def order_error(self) -> str | None:
@@ -463,6 +487,29 @@ class Vehicle:
                 self.relay(True)                # the engine may run from now until an e-stop or the bridge stops
         if (self.disarming or self.relay_unconfirmed) and time.monotonic() - self.stop_sent_at >= RESEND_S:
             self._hard_stop()                   # not yet confirmed: the command may have been lost
+        self._pace()
+
+    def _pace(self) -> None:
+        """Slow the vehicle for what its lidar sees, and let it go faster again (`Lidar.allow`): a speed below the
+        order's limit is sent at once and five times a second (the mission sets its own when it starts, and a command
+        can be lost), and the order's limit once when the way is free (after that with each heartbeat, see `_take`).
+        Only while it drives for us; never while a person does."""
+        full = self.limit or self.top_speed
+        if full is None or not self.lidar.declared or self.paused or self.person_driving:
+            self.paced = self.lidar.cap = None
+            return
+        now = time.monotonic()
+        speed = self.lidar.allow(full, now)
+        if speed >= full:
+            if self.paced is None:
+                return                          # nothing was lowered
+            self.paced = None
+        elif self.paced is not None and speed >= self.paced - 0.05 and now - self.paced_at < PACE_S:
+            return
+        else:
+            self.paced = speed
+        self.paced_at = now
+        self.command(CMD_CHANGE_SPEED, 1, speed, -1)
 
     def _take(self, msg: Any) -> None:
         """Take in one message. Only the vehicle's autopilot counts: on a shared link another vehicle's position, or a
@@ -483,7 +530,7 @@ class Vehicle:
                 # It was armed when it was sent off (see `pause`): disarmed now, somebody or something disarmed it,
                 # whether or not it had got as far as AUTO. It is not armed again from here.
                 self.left_auto = self.left_auto or (self.in_auto and not driving) or not self.armed
-                if driving and self.limit:
+                if driving and self.limit and self.paced is None:      # one lowered for the lidar's sake: see `_pace`
                     # A mission's speed limit is forgotten each time the vehicle goes back to AUTO after a hold: it
                     # then drives at its default. So the limit is given again, with every heartbeat it drives.
                     self.command(CMD_CHANGE_SPEED, 1, self.limit, -1)
@@ -517,6 +564,16 @@ class Vehicle:
                 x, y = self.frame.wgs84_to_local(msg.lat / 1e7, msg.lon / 1e7)
                 far = math.hypot(float(x) - self.pose[0], float(y) - self.pose[1]) * self.frame.unit_m
                 self.disagree = self.disagree + 1 if far > DISAGREE_M else 0
+        elif t == "SYS_STATUS":
+            self.lidar.health(bool(msg.onboard_control_sensors_present & LASER
+                                   and msg.onboard_control_sensors_health & LASER), now)
+        elif t == "DISTANCE_SENSOR":
+            if not self.lidar.seen and not self.lidar.declared and 0 <= msg.orientation < 8:
+                print("dirtlathe: this machine has a lidar (or another sensor that measures distances), and the "
+                      "program does not say so: IT STOPS NOTHING. To use it, give the machine a lidar_stop "
+                      "(docs/FIELD.md)",
+                      file=sys.stderr, flush=True)
+            self.lidar.distance(msg.orientation, msg.current_distance / 100.0, msg.max_distance / 100.0, now)
         elif t == "MISSION_ITEM_REACHED":
             self.reached = msg.seq
         elif t == "EKF_STATUS_REPORT":
@@ -782,6 +839,31 @@ class Vehicle:
                     return name, float(msg.param_value)
         raise ValueError(f"the vehicle does not answer for parameter {' / '.join(names)}")
 
+    def _lidar_there(self) -> None:
+        """The program says that this machine has a lidar: see that the autopilot is set up for one, and that it can be
+        told when it fails. Nothing is written. Raises ValueError otherwise: better not to start than to rely on a
+        sensor that is not there."""
+        def ask(name: str) -> float:
+            """One parameter, asked for three times: a request can be lost."""
+            for left in (2, 1, 0):
+                try:
+                    return self.param((name,))[1]
+                except ValueError:
+                    if not left:
+                        raise
+            raise AssertionError
+        if ask("PRX1_TYPE") == 0:
+            raise ValueError("the program says this machine has a lidar (lidar_stop), and the autopilot has none set "
+                             "up (PRX1_TYPE is 0): set it up (docs/FIELD.md), or take lidar_stop out of the program")
+        if ask("RNGFND1_TYPE") != 0:
+            # Both answer in one bit of SYS_STATUS: a rangefinder that works would vouch for a lidar that has died.
+            raise ValueError("the autopilot has a rangefinder as well (RNGFND1_TYPE is not 0), and then does not say "
+                             "when the lidar has failed: set RNGFND1_TYPE to 0, or take lidar_stop out of the program")
+        with contextlib.suppress(ValueError):               # firmware without a second one does not answer
+            if self.param(("PRX2_TYPE",))[1] != 0:
+                print("dirtlathe: WARNING: the autopilot has two lidars and says only that one of them works: when the "
+                      "other fails, nothing here notices", file=sys.stderr, flush=True)
+
     def setup(self, fences: list[tuple]) -> None:
         """Make the vehicle protect itself, and say what was changed.
 
@@ -1010,7 +1092,9 @@ def run_mavlink(model: Model, name: str, broker: str, url: str, frame: Frame, mi
                       blade_gps2=bool(blade) and blade_gps2, kill_relay=kill_relay,
                       top_speed=float((model.machines[name].get("max_speed") or Quantity(3, "mph")).si)
                       if name in model.machines else None,
-                      max_slope=slope_limit(model.machines.get(name, {})))
+                      max_slope=slope_limit(model.machines.get(name, {})),
+                      # On a simulated site nothing real is near, and its vehicles have no lidar.
+                      lidar=Lidar(*(distances(model.machines.get(name) or {}) or ())) if not sim_world else None)
     return run_bridge(model, name, broker, vehicle, sim_world, max_wall_s, blade=(blade, vehicle) if blade else None,
                       margin_m=margin_m)
 

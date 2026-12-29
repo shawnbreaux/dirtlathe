@@ -103,6 +103,10 @@ Measured on ArduPilot Rover SITL (skid steer), in
 
 These figures come from SITL's simulated GPS, not RTK in the field.
 
+**A lidar on the vehicle** (ArduPilot's proximity sensor, `PRX1_TYPE`) stops and slows it when the program gives the
+machine a `lidar_stop`. The bridge reads DISTANCE_SENSOR and SYS_STATUS. Set-up and limits are in
+[FIELD.md](FIELD.md), "A lidar on the machine"; tried on SITL only.
+
 **The vehicle protects itself.** Before the first order, `dirtlathe mavlink` sets the vehicle up so that the site's
 limits hold even if dirtlathe or the radio fails. It prints every parameter it changes; the changes are stored on the
 vehicle. `--no-vehicle-setup` leaves the vehicle as it is (with `--kill-relay` its `MAV_GCS_SYSID` must then already be 254, and `MAV_GCS_SYSID_HI` not above it,

@@ -109,6 +109,9 @@ engine off, the machine stands, so only "relay off" counts here.
 - [ ] `--kill-relay` is given; DLK_RELAY on the autopilot is that relay
 - [ ] With cameras: Frigate has `mqtt: stats_interval: 15`, and `dirtlathe sense` has been running for a minute (each
       camera is "unknown", and the site stopped, until Frigate has reported its picture rate)
+- [ ] With a lidar on the machine (`lidar_stop` in the program): `preflight`'s "lidar" is `ok`. Engine off, the bridge
+      running, a person walks round the machine just inside `lidar_stop`, once upright and once crouching: the bridge
+      says `lidarObstacle` on every side. Blind on: ______________. Its cable pulled: `lidarSilent` within 2 s
 - [ ] Bucket or blade empty, and just off the ground
 - [ ] The machine standing, RTK fixed: `dirtlathe stoptime --vehicle PORT --standing 120` (on a port the bridge
       does not use, `/dev/ttyACM1` on the boards of the kit) says it would be taken for
@@ -176,6 +179,8 @@ passes at 1.8 s, not at 2.
       farther), and then the resume. The machine does not move, the
       bridge prints `order ... failed: orderOutsideWorkArea`, and `drive` says `stopped (orderFailed)` and `THE ORDER
       IS OVER`
+- [ ] With a lidar: an **empty cardboard box**, not a person, put in its way 15 m ahead: it slows, and stops short of it.
+      Lidar to box ______ (`lidar_stop` is ______). A resume with the box still there does nothing
 - [ ] The same stops again with the bucket loaded, and on the steepest ground it will work on
 
 Longest time ______ s. Longest distance ______. **Keep people at least five times that distance away.**

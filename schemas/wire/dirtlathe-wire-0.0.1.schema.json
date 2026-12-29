@@ -414,6 +414,45 @@
           ],
           "additionalProperties": false
         },
+        "lidar": {
+          "type": "object",
+          "description": "What a lidar on the machine shows, for a machine that declares one (lidar_stop) or shows one all the same",
+          "properties": {
+            "declared": {
+              "type": "boolean",
+              "description": "Whether the program declares it. Only then does it stop and slow the machine"
+            },
+            "working": {
+              "type": "boolean",
+              "description": "Whether it was said to work within the last second"
+            },
+            "nearestM": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "description": "Metres from the lidar to the nearest thing it sees; null: nothing within its range"
+            },
+            "direction": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 315,
+              "description": "Where that is: degrees clockwise from straight ahead, to the nearest 45"
+            },
+            "slowedTo": {
+              "type": "number",
+              "minimum": 0,
+              "description": "The speed limit it has lowered the order's to, m/s"
+            }
+          },
+          "required": [
+            "declared",
+            "working",
+            "nearestM"
+          ],
+          "additionalProperties": false
+        },
         "errors": {
           "type": "array",
           "items": {
