@@ -192,15 +192,15 @@ firmware gives up the simulated one. With the lidar in the code but none declare
 once more; none was longer than its "Longest".
 
 **With a SICK TiM571 read by `dirtlathe sicklidar`** (`test_a_sick_lidar_on_the_machine`; the same distances and speed, 29
-December, four runs). The program is the real one, on a port of the firmware of its own; the SICK is a stand-in that sends
+December, six runs, two of them GitHub's). The program is the real one, on a port of the firmware of its own; the SICK is a stand-in that sends
 15 scans a second. **The program has never run against a real SICK.**
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 12 | 0.11 to 0.29 s | 1.10 s | 0.88 m; 2.08 m were left, at the least |
-| The SICK falls silent | 4 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
-| It sends the same scan for ever | 4 | 0.53 to 0.64 s | 1.62 s | 1.49 m |
-| `dirtlathe sicklidar` is killed | 4 | 0.52 to 0.66 s | 1.50 s | 1.47 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 18 | 0.11 to 0.29 s | 1.15 s | 0.88 m; 2.08 m were left, at the least |
+| The SICK falls silent | 6 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
+| It sends the same scan for ever | 6 | 0.53 to 0.64 s | 1.62 s | 1.49 m |
+| `dirtlathe sicklidar` is killed | 6 | 0.49 to 0.66 s | 1.50 s | 1.47 m |
 
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
