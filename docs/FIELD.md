@@ -113,13 +113,23 @@ raised arms may come down.
 **Moving the machine by hand: a key switch, MANUAL and AUTO.** Wired as above, the engine runs only while the bridge
 holds the relay on, and the bridge cuts it when the machine moves half a metre unasked. So as it stands the machine
 cannot be driven off a trailer or to its place by a person: with the bridge stopped the engine does not run, and with
-it running the engine is cut. Fit a key switch with two poles:
+it running the engine is cut. Fit a key switch with two poles, whose two positions stay where they are put and whose
+**key comes out in both**: out in AUTO, nobody can take the autopilot's relay out of the kill; out in MANUAL, nobody
+can give the actuators power while a person is at the controls.
 
 - One pole takes the autopilot's relay out of the kill circuit in MANUAL, and nothing else. Ground to kill: in
   series with the relay's normally-closed contact, open in MANUAL. Power to run: across the relay's normally-open
   contact, closed in MANUAL. The stop button's own contact and the RC kill stay in the circuit in both positions.
-- The other pole cuts the 12 V of the actuators' controllers in MANUAL, so that no lever is moved by a computer
+- The other pole, closed in AUTO, energizes **a relay of its own** that feeds the actuators' controllers (or the valves,
+  on a machine worked by valves). In MANUAL, or with a wire off, that relay drops and no control is moved by a computer
   while a person stands on the machine. An actuator without power holds its place: pull its pin to free the lever.
+- **So which contacts it needs depends on the engine.** Power to run: one normally open and one normally closed, taking
+  MANUAL as the switched position. Ground to kill: two normally closed.
+- **A switch like this carries little current.** A common 22 mm one is rated 1.5 A at 24 V DC for a coil or a solenoid
+  (AutomationDirect's GCX series), and one stalled actuator takes 7 A (Pololu's LACT6P-12V-20). That is why the actuators have a relay. For
+  the run circuit, measure what the solenoid takes as it pulls in and while it holds. If that is over the switch's
+  rating, let the key work a relay there too, rated for it, and wired so that without power it is the **AUTO** position.
+  A relay or a switch stuck in the MANUAL position is not noticed by anything but part B of the checklist, in AUTO.
 
 **In MANUAL nothing dirtlathe does can stop the engine**, and the software cannot see the key. Turn it only with the
 engine off. The person who drives by hand keeps the key; it is back in AUTO, the pins are back in and the person is
@@ -378,9 +388,10 @@ aboard are closed, except where a kit maker opens an API.
 
 ### A rented Cat machine: dirtlathe measures and plans, a person drives from outside
 
-A rented machine cannot be made to drive itself. Rental agreements commonly forbid fitting anything to the machine
-or changing it without the owner's written consent, and Cat's own remote control, Cat Command, is closed (above).
-What can be done, with nobody in the seat:
+Do not fit anything to a rented machine, or plan for it to drive itself, without the owner's written consent. Rental
+agreements commonly forbid changes, and use against the maker's manual can end the damage cover. An owner may agree to
+outside controls; [MACHINES.md](MACHINES.md#renting-one) lists what to settle first. A rented Cat is not a candidate for
+that here: Cat's own remote control, Cat Command, is closed (above). What can be done with one, with nobody in the seat:
 
 | Part | What does it | Who |
 |---|---|---|

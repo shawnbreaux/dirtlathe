@@ -441,7 +441,9 @@ are the longest:
 29. **With the key in MANUAL the autopilot's relay is out of the kill circuit**, so that a person can drive the
     machine by its levers ([FIELD.md](FIELD.md)): nothing the software does stops the engine then, and the software
     cannot see the key. The same switch takes the power off the actuators' controllers, so a machine left in MANUAL
-    does not drive itself; the stop button and the RC kill work in both positions.
+    does not drive itself; the stop button and the RC kill work in both positions. **A key switch, or a relay it operates,
+    that sticks in the MANUAL position leaves the autopilot's relay out of the kill with the key in AUTO**, and nothing
+    but part B of the checklist finds that.
 30. **A lidar on the machine is an added layer, not a protection to rely on alone.** It is tried in the simulator only.
     What is known not to be covered:
     - It sees shapes in one plane or a narrow band, and not who or what they are: it stops for a post or a pile as for a
