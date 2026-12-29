@@ -191,6 +191,17 @@ A real lidar adds the time it takes to see, and may take longer to be found fail
 firmware gives up the simulated one. With the lidar in the code but none declared, the stops of the table above were taken
 once more; none was longer than its "Longest".
 
+**With a SICK TiM571 read by `dirtlathe sicklidar`** (`test_a_sick_lidar_on_the_machine`; the same distances and speed, 29
+December, four runs). The program is the real one, on a port of the firmware of its own; the SICK is a stand-in that sends
+15 scans a second. **The program has never run against a real SICK.**
+
+| | Stops | HOLD after | At rest after, longest | Distance, longest |
+|---|---|---|---|---|
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 12 | 0.11 to 0.29 s | 1.10 s | 0.88 m; 2.08 m were left, at the least |
+| The SICK falls silent | 4 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
+| It sends the same scan for ever | 4 | 0.53 to 0.64 s | 1.62 s | 1.49 m |
+| `dirtlathe sicklidar` is killed | 4 | 0.52 to 0.66 s | 1.50 s | 1.47 m |
+
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
 How long that is after the freeze depends on when in its rhythm the sensor froze. The simulator's sensor reports twice a
 second, so HOLD came between 3.61 and 4.11 s after the freeze, and braking took another 0.75 to 1.12 s. The table's one
@@ -441,3 +452,8 @@ dropped.
     transmitter the bridge keeps its hands off, for the lean too.
 32. **`proximity(machine, machine)` goes by the positions the machines report**, each up to a second old and measured to
     its antenna, not its edge. Leave room for both machines' lengths and for the longest stop.
+33. **`dirtlathe sicklidar` has never run against a real SICK TiM571**, only a stand-in made from the same documents, so
+    a mistake in reading them would be in both. The bench test ([SICK_LIDAR.md](SICK_LIDAR.md)) is there to find it. A beam
+    that comes back with nothing counts as "nothing there", also for a thing too dark to see; a covered window that gives
+    nothing in any direction is said on the screen and does not stop the machine. It is blind over the 90 degrees behind it,
+    and nothing warns of that but its first lines.

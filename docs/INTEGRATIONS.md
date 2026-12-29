@@ -19,6 +19,7 @@ never links them.
 | OpenGrade valve boards (Nano, Teensy) | `dirtlathe blade`: a grade box beside AgOpenGPS; lift and tilt; tunes the board by measuring the valve | `.[serial]` for the Nano | pyserial BSD-3 (firmware GPL-3.0, messages only) | a stand-in for each board from its published firmware, on a real serial port and real UDP |
 | Two-antenna RTK receivers (Unicore UM982) | GGA with `$GNHPR` in `dirtlathe blade`: heading and roll with no board between | core | a published sentence format | the example sentences in Unicore's manual and in OpenGrade3D's firmware |
 | AgOpenGPS GPS boards, AgIO | `$PANDA`, `$PAOGI` in `dirtlathe nmea` and `dirtlathe blade`; `--with-agopengps` hears whether it is steering | core | Apache-2.0 (messages only) | bytes built by hand from the published layouts |
+| SICK TiM571 lidar | `dirtlathe sicklidar`: its scans to an ArduPilot machine (`OBSTACLE_DISTANCE`); `--bench` tests it on a table | `.[mavlink]` | published telegrams (CoLa A) only | a stand-in scanner, and ArduPilot Rover SITL; **no real SICK** |
 | OpenDroneMap | `--ground <project folder>`: its DTM, else its LAZ with the ground filter | `.[raster,lidar]` | AGPL-3.0 (ODM, files only) | DTM layout |
 | LAZ (laspy, lazrs) | Compressed point clouds wherever LAS works | `.[lidar]` | BSD-2, MIT | laspy round trip |
 | Ground filter | `--ground-filter`: removes machines, people and brush from clouds | core | Apache-2.0 | synthetic terrain; PDAL's SMRF |
@@ -105,7 +106,8 @@ These figures come from SITL's simulated GPS, not RTK in the field.
 
 **A lidar on the vehicle** (ArduPilot's proximity sensor, `PRX1_TYPE`) stops and slows it when the program gives the
 machine a `lidar_stop`. The bridge reads DISTANCE_SENSOR and SYS_STATUS. Set-up and limits are in
-[FIELD.md](FIELD.md), "A lidar on the machine"; tried on SITL only.
+[FIELD.md](FIELD.md), "A lidar on the machine"; tried on SITL only. A SICK TiM571, which ArduPilot cannot read, goes through
+`dirtlathe sicklidar` ([SICK_LIDAR.md](SICK_LIDAR.md)).
 
 **The vehicle protects itself.** Before the first order, `dirtlathe mavlink` sets the vehicle up so that the site's
 limits hold even if dirtlathe or the radio fails. It prints every parameter it changes; the changes are stored on the

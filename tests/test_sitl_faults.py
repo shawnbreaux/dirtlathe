@@ -30,6 +30,7 @@ pytest.importorskip("pymavlink")
 from conftest import MOSQUITTO, free_port
 from test_bridges import ARDUROVER, Controller
 from test_safety import until
+from tim571 import Tim571
 
 from dirtlathe import wire
 from dirtlathe.checker import check
@@ -519,7 +520,7 @@ class Scanner(threading.Thread):
     def __init__(self, rover: Rover):
         """Start looking: nothing is near. `things` are places on the site."""
         super().__init__(daemon=True)
-        self.rover, self.things, self.works, self.running = rover, [], True, True
+        self.rover, self.things, self.works, self.running, self.away = rover, [], True, True, 0.0
         self.start()
 
     def nearest(self) -> float:
@@ -527,19 +528,24 @@ class Scanner(threading.Thread):
         x, y = self.rover.xy
         return min((math.hypot(a - x, b - y) * FT for a, b in self.things), default=math.inf)
 
+    def seen(self) -> list[tuple[float, float]]:
+        """Each thing: degrees clockwise from straight ahead, and metres. The rover's heading is the way it last went
+        by."""
+        x, y = self.rover.xy
+        was = next((p for p in reversed(list(self.rover.track)) if math.hypot(p[1] - x, p[2] - y) * FT > 0.3), None)
+        if was is not None:
+            self.away = math.atan2(y - was[2], x - was[1])
+        return [(math.degrees(self.away - math.atan2(b - y, a - x)) % 360.0, math.hypot(a - x, b - y) * FT)
+                for a, b in self.things]
+
     def run(self):
-        """Look, and tell. The rover's heading is the way it last went by."""
-        away = 0.0
+        """Look, and tell."""
         while self.running:
             time.sleep(0.1)
-            x, y = self.rover.xy
-            was = next((p for p in reversed(self.rover.track) if math.hypot(p[1] - x, p[2] - y) * FT > 0.3), None)
-            if was is not None:
-                away = math.atan2(y - was[2], x - was[1])
             seen = [2001] * 72                                      # cm, every 5 degrees; beyond the farthest: nothing
-            for a, b in self.things:
-                turn = round(math.degrees(away - math.atan2(b - y, a - x)) / 5) % 72          # clockwise from ahead
-                seen[turn] = min(seen[turn], round(math.hypot(a - x, b - y) * FT * 100))
+            for way, metres in self.seen():
+                turn = round(way / 5) % 72
+                seen[turn] = min(seen[turn], round(metres * 100))
             if self.works:
                 self.rover.m.mav.obstacle_distance_send(0, 0, seen, 5, 20, 2000)
 
@@ -613,6 +619,84 @@ def test_a_lidar_on_the_machine(tmp_path, mqtt_broker):
         goes()
     except AssertionError as e:
         raise AssertionError(f"{e}\n{f.text('bridge')[-1500:]}\n{f.rover.said[-20:]}") from e
+    finally:
+        eye.end()
+        ctl.close()
+        f.end()
+
+
+class Sick(Scanner):
+    """The same eyes, in a stand-in for a SICK TiM571: only `dirtlathe sicklidar` can read them. A thing is half a metre
+    wide."""
+
+    def __init__(self, rover: Rover):
+        """Start serving scans."""
+        self.tim = Tim571(lambda: [(way, metres, 0.5) for way, metres in self.seen()])
+        super().__init__(rover)
+
+    def run(self):
+        """The scanner has a thread of its own."""
+
+    def end(self):
+        """Stop it."""
+        super().end()
+        self.tim.end()
+
+
+def test_a_sick_lidar_on_the_machine(tmp_path, mqtt_broker):
+    """The same with a SICK TiM571 (a stand-in) and `dirtlathe sicklidar` between it and the real firmware, on a port of
+    its own. Somebody steps out: it stops. The lidar's plug is pulled, the program is killed, the lidar sends the same
+    scan for ever: it stops each time, and stays stopped until a person's resume."""
+    f = Field(tmp_path, mqtt_broker, next(INSTANCES), "PRX1_TYPE 2\n")
+    f.program.write_text(SITE.replace("max_speed 3 mph", "max_speed 3 mph; lidar_stop 12 ft; lidar_slow 30 ft"))
+    ctl, eye = Controller(mqtt_broker, "yard", "dz1"), Sick(f.rover)
+
+    def reader() -> None:
+        """Start the program."""
+        f.run("sick", sys.executable, "-m", "dirtlathe.cli", "sicklidar", "--host", "127.0.0.1", "--port",
+              str(eye.tim.port), "--vehicle", f"tcp:127.0.0.1:{f.rover.port + 1}")
+
+    def why() -> set[str]:
+        """What it is stopped for, now or as far as it remembers."""
+        return {str(v) for e in ctl.latest()["errors"] for v in (e["code"], e.get("text"))}
+
+    def goes() -> None:
+        """A person's resume, and it is at speed again."""
+        ctl.ready(timeout=30)
+        assert until(lambda: f.rover.speed() > 1.25, timeout=30), (f.rover.speed(), why(), f.rover.said[-6:])
+    try:
+        reader()
+        f.bridge()
+        ctl.ready(timeout=120)
+        drive(f, ctl, "o1")
+        assert (ctl.latest().get("lidar") or {}).get("working") is True, ctl.latest()
+
+        goes()
+        for k in range(3):
+            v, t0 = f.rover.speed(), time.time()
+            eye.things = [(f.rover.xy[0] + 3.0 / FT, 100.0)]
+            hold, rest, far = f.rover.stops(t0)
+            show(f"SICK: somebody 3 m ahead ({k + 1})", hold, rest, far,
+                 f"from {v:.2f} m/s, {eye.nearest():.2f} m left")
+            assert rest < 2.0 and "lidarObstacle" in why() and eye.nearest() > 0.5
+            eye.things = []
+            stays(f, 2.0)
+            goes()
+
+        for name, breaks, mends in (
+                ("silent", lambda: setattr(eye.tim, "mode", "silent"), lambda: setattr(eye.tim, "mode", "")),
+                ("same scan for ever", lambda: setattr(eye.tim, "mode", "stuck"), lambda: setattr(eye.tim, "mode", "")),
+                ("its program killed", lambda: f.kill("sick"), reader)):
+            t0 = time.time()
+            breaks()
+            hold, rest, far = f.rover.stops(t0)
+            show(f"SICK: {name}", hold, rest, far)
+            assert rest < 4.0 and "lidarSilent" in why()
+            mends()
+            stays(f, 5.0)
+            goes()
+    except AssertionError as e:
+        raise AssertionError(f"{e}\n{f.text('sick')[-1500:]}\n{f.text('bridge')[-1500:]}\n{f.rover.said[-20:]}") from e
     finally:
         eye.end()
         ctl.close()
