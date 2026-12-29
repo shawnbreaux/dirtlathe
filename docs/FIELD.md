@@ -120,7 +120,7 @@ can give the actuators power while a person is at the controls.
 - One pole takes the autopilot's relay out of the kill circuit in MANUAL, and nothing else. Ground to kill: in
   series with the relay's normally-closed contact, open in MANUAL. Power to run: across the relay's normally-open
   contact, closed in MANUAL. The stop button's own contact and the RC kill stay in the circuit in both positions.
-- The other pole, closed in AUTO, holds on **a relay of its own** that feeds the actuators' controllers (or the valves,
+- The other pole, closed in AUTO, energizes **a relay of its own** that feeds the actuators' controllers (or the valves,
   on a machine worked by valves). In MANUAL, or with a wire off, that relay drops and no control is moved by a computer
   while a person stands on the machine. An actuator without power holds its place: pull its pin to free the lever.
 - **So the contacts to buy depend on the engine.** Power to run: one normally open and one normally closed, taking
