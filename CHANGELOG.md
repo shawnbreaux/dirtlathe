@@ -42,8 +42,7 @@ which are new in this release, are in 0.0.23 and older: do not use those on a ma
   and a machine named `all`, `machine`, `person` or `vehicle` are errors. Check your programs again.
 - **Smaller**: `dirtlathe blade` over ground partly unmeasured, and the error estimate of the receiver on the blade; the live
   map's last change; `preflight` with a lidar that reports no distance, or without a position; waiting that a clock set back
-  could prolong; one damaged phone entry that kept the console from starting, and sessions that never ran out while it ran;
-  `dirtlathe controls --class Dozer`.
+  could prolong; one damaged phone entry that kept the console from starting, and sessions that never ran out while it ran.
 - **`dirtlathe stoptime` and `preflight` connect again** to an autopilot on TCP that has been mute for 6 s, and say so. Seen once
   from the simulator on GitHub; the cause was not found.
 
