@@ -391,6 +391,25 @@ def test_a_carrier_stopped_while_it_dumps_does_not_drive_on(ros_stubs):
     assert c.state == "driving" and xy(c.nav.sent[-1][0]) == [(0, 30)]
 
 
+def test_a_goal_accepted_while_the_next_order_is_taken_in_is_cancelled(ros_stubs, monkeypatch):
+    """Nav2 accepts the last order's goal just as the carrier takes in a new order. The goal is cancelled: the carrier
+    counted as held, and drove on to the old place, and no stop but an e-stop cancelled it."""
+    from dirtlathe.runtime import opera
+    c = carrier()
+    c.start([(0, 30), (60, 30)], {}, None)
+    c.pause(False)
+    late, real = [], opera.polygon_mask
+
+    def mask(*a):
+        """Nav2's answer comes while the new path is being looked at."""
+        if not late:
+            late.append(c.nav.accept())
+        return real(*a)
+    monkeypatch.setattr(opera, "polygon_mask", mask)
+    c.start([(0, 30), (60, 30), (100, 30)], {"window": WIN}, None)
+    assert late[0].cancelled and c.goal is None and c.state == "paused"
+
+
 # -- the excavator's trajectory handling -----------------------------------------------------------------------
 def excavator(points, times):
     """An Excavator adapter with a ready-made trajectory, wired to the stand-ins instead of ROS."""
@@ -446,3 +465,77 @@ def test_excavator_pause_resume_and_waiting(ros_stubs):
     finish(w.arm.accept(), error_code=-4)
     assert w.state == "failed" and w.order_error == "vehicleTrajectoryFailed" and w.fault is None
     assert np.isfinite(w.fraction())
+
+
+def planning(monkeypatch, order_s):
+    """An Excavator on the example site whose joint angles take so long to work out that an order takes about
+    `order_s` seconds to plan, and that order."""
+    from conftest import EXAMPLE, EXAMPLES
+
+    from dirtlathe.cli import load
+    from dirtlathe.grid import SiteGrid
+    from dirtlathe.runtime.opera import ExcavatorIK, MapFrame
+    m = load(EXAMPLE)
+    g = SiteGrid(m, EXAMPLES)
+    design = g.surface(m.site["design"], allow_gaps=True)
+    ok = np.argwhere(np.isfinite(design))
+    j, i = ok[len(ok) // 2]
+    x0, y0, u = float(g.xs[i]), float(g.ys[j]), 0.3048
+    e = excavator([], [])
+    e.__dict__.update(frame=MapFrame(u), g=g, design=design, ground=design + 1.0, step=0.1 / u, lift=0.6, state="idle")
+    e.odom.pose, e.odom.z = (x0, y0, 0.0), float(design[j, i])
+    order = {"window": [[x0 + 16, y0 - 3], [x0 + 22, y0 - 3], [x0 + 22, y0 + 3], [x0 + 16, y0 + 3]],
+             "target": {"surface": "design"}}
+    n = len(e.plan(order)[0])
+    real = ExcavatorIK.solve_any
+
+    def slow(self, *a):
+        """The real answer, late."""
+        time.sleep(order_s / n)
+        return real(self, *a)
+    monkeypatch.setattr(ExcavatorIK, "solve_any", slow)
+    return e, order
+
+
+def test_the_excavator_listens_while_it_plans(ros_stubs, monkeypatch):
+    """Planning an order takes seconds. The bridge's look for stops and heartbeats comes at least every 0.3 s all the
+    while. It did not come at all, so the bridge took the controller for lost after 0.8 s and dropped the order."""
+    e, order = planning(monkeypatch, 1.0)
+    at = [time.monotonic()]
+    e.urgent = lambda: at.append(time.monotonic()) or False
+    e.start([], order, None)
+    at.append(time.monotonic())
+    assert e.state == "paused" and e.points
+    assert at[-1] - at[0] > 0.9 and max(np.diff(at)) < 0.3
+
+
+def test_an_old_trajectory_accepted_while_the_next_order_is_planned_is_cancelled(ros_stubs, monkeypatch):
+    """A new order comes before the arm's controller has accepted the last order's trajectory. That one is cancelled
+    when it is accepted: it was kept, and the arm moved on it while the bridge was planning. An e-stop during the
+    planning finds the arm standing, and the new order waits to be released."""
+    e, order = planning(monkeypatch, 0.2)
+    e.start([], order, None)
+    e.pause(False)                                                    # sent, not answered yet
+    late = []
+
+    def urgent():
+        """The answer and an e-stop come while the new order is planned."""
+        if not late:
+            late.append(e.arm.accept())
+            e.estop()
+        return True
+    e.urgent = urgent
+    e.start([], order, None)
+    assert late[0].cancelled and e.goal is None and e.state == "paused" and len(e.arm.sent) == 1
+
+
+def test_a_damaged_order_fails_and_leaves_the_excavator_standing(ros_stubs, monkeypatch):
+    """An order whose pattern has no shape cannot be planned: it is reported as failed, and the plan of the order
+    before it is gone, so that a release does not run the old plan under the new order's name."""
+    e, order = planning(monkeypatch, 0.1)
+    e.start([], order, None)
+    with pytest.raises(KeyError):
+        e.start([], {**order, "target": {"pattern": "AAAA"}}, None)
+    assert e.state == "failed" and e.order_error == "cannotPlan" and not e.points
+    e.pause(False)
+    assert e.arm.sent == []

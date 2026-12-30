@@ -152,6 +152,9 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A rule that can never act, such as `proximity(person, machine) < -20 ft`; a machine with a negative weight or lift; a machine named `all` *(fault list, 30 Dec)* | It **passed the check** and looked like protection | `dirtlathe check` refuses it |
 | A request to the page says it is -1 bytes long *(fault list, 30 Dec)* | Read without end, before asking who sent it: **the page's e-stop could go down with the computer's memory** | Refused before anything is read |
 | An order is stamped well ahead of the controller's clock *(fault list, 30 Dec)* | Taken as new, however old it was | Refused more than 5 s ahead (`orderStale`) |
+| A stop, or a lost controller, while an OPERA excavator's bridge plans an order *(release check, 30 Dec)* | **Nothing was heard until the plan was ready**, 0.6 s to 3 s and more. The arm normally stood. Any order that took over 0.8 s to plan was dropped for a lost controller | It listens all through the planning, and acts on a stop at once |
+| A new order comes before an OPERA machine's controller has answered the last one *(release check, 30 Dec)* | The late answer was taken: **the arm or carrier moved on the old order while it counted as held** | What is accepted late is cancelled |
+| An OPERA excavator gets a damaged order *(release check, 30 Dec)* | The order never failed, and the last order's path stayed ready to run under its name | It fails (`cannotPlan`), and the old path is gone |
 | Another part of the vehicle (a gimbal, a computer) reports a mode or a position *(fault list, 30 Dec)* | `stoptime` and `sicklidar` took it for the autopilot's | Only the autopilot's own messages count |
 | Heights from an NMEA receiver on a site surveyed in feet *(fault list, 30 Dec)* | Metres written down as feet: **3.28 times too low** | Converted |
 | The live map's last change comes within 0.2 s of the one before *(fault list, 30 Dec)* | Not shown until something else changed | Shown |
@@ -365,8 +368,8 @@ levers stuck. With the watchdog script stopped on the autopilot, the rover stood
 its "Longest" above but one of the SICK's (1.24 s; it was 1.16 s), which is in its table now.
 
 Measured again for 0.0.24, on the code that is released (GitHub's three runs of it, 30 December, commits 0f8c4dc and 359f315;
-only documents and the version changed after them). The largest of the three: at rest 1.76 s and 1.68 m after the bridge was
-killed, 1.84 s and 1.56 m after the site's controller was, 1.75 s and 1.52 m after the broker was, 1.33 s and 1.07 m after
+only documents, the version and the `opera` bridge, which this rover does not use, changed after them). The largest of the
+three: at rest 1.76 s and 1.68 m after the bridge was killed, 1.84 s and 1.56 m after the site's controller was, 1.75 s and 1.52 m after the broker was, 1.33 s and 1.07 m after
 GPS was lost, 1.42 s and 1.20 m after a jump of 11 m, 0.99 s and 0.55 m for a stop that is ordered, 1.24 s and 0.96 m for a
 person near, 1.45 s and 1.17 m for the tilt stop, 0.90 s and 0.41 m for `dirtlathe estop`, and 5.00 s and 5.81 m for a people
 sensor that froze. The relay was off 1.66 s after a stop with the levers stuck. With the watchdog script stopped on the
@@ -453,7 +456,8 @@ after 5 s). On the flat version 3 was tried once with each: none was longer than
 8. **The fence has a margin** for turning: 10 m unless `--fence-margin` says less.
 9. **`slow` rules** change the next order, not the one being driven.
 10. **`vda5050`, `nav2` and `opera` have weaker checks**: no stuck-lever or off-path check, a VDA 5050 robot may be
-    silent for 35 s, and ROS odometry has no fix quality. Not for this test.
+    silent for 35 s, and ROS odometry has no fix quality. An OPERA carrier's vessel that is already going up when a stop
+    or e-stop comes goes all the way up and down again, with the carrier held. Not for this test.
 11. **An unsecured broker** lets anybody on the network resume the machine. Use `dirtlathe broker`. The bridge
     refuses an open one on another computer; one on the machine's own computer is taken for a bench.
 12. **"Not stopping" is judged at 0.10 m/s, by the autopilot's position.** With an RTK fix a standing machine's

@@ -145,10 +145,11 @@ def urdf() -> str:
 def test_zx200_cuts_to_the_design_surface(site, mqtt_broker):
     """The excavator bridge drives OPERA's ZX200 arm through a real ros2_control trajectory controller.
 
-    A survey reports 1 ft of material on the pit. The order says remove it. Afterwards the bucket tip's path is
-    rebuilt from every recorded joint state: it never goes more than 10 mm below design, stays within 15 mm of
-    design while dragging, and covers over 90 % of the pit. Midway, a stop freezes the arm and a resume finishes
-    the job.
+    A person resumes it first, as after every start. A survey reports 1 ft of material on the pit. The order says
+    remove it, and planning that takes longer than the 0.8 s the bridge allows the controller to be silent. Afterwards
+    the bucket tip's path is rebuilt from every recorded joint state: it never goes more than 10 mm below design,
+    stays within 15 mm of design while dragging, and covers over 90 % of the pit. Midway, a stop freezes the arm and
+    a resume finishes the job.
     """
     m, tmp, win = site
     g = SiteGrid(m, str(tmp))
@@ -162,7 +163,7 @@ def test_zx200_cuts_to_the_design_surface(site, mqtt_broker):
         wait_for(str(tmp / "rig.log"), "RIG READY", 120)
         bridge = ros(f"python -m dirtlathe.cli opera {tmp}/s.dirt --machine ex1 --namespace zx200 --kind excavator "
                      f"--broker {mqtt_broker}", log=tmp / "bridge.log")
-        ctl.wait(lambda s: s["safetyState"] == "ok", timeout=60)
+        ctl.ready(timeout=60)
         # the survey: 1 ft of material on the window, design elsewhere
         poly = [(win[0], win[1]), (win[2], win[1]), (win[2], win[3]), (win[0], win[3])]
         mk = polygon_mask(poly, g.xs, g.ys)
@@ -247,7 +248,7 @@ def test_ic120_hauls_dumps_and_stops_on_nav2(site, mqtt_broker):
         wait_for(str(tmp / "rig.log"), "SIM UP", 120)       # Nav2 is still coming up: the bridge must wait for it
         bridge = ros(f"python -m dirtlathe.cli opera {tmp}/s.dirt --machine dt1 --namespace ic120 --kind carrier "
                      f"--dump --broker {mqtt_broker}", log=tmp / "bridge.log")
-        first = ctl.wait(lambda s: s["safetyState"] == "ok", timeout=60)
+        first = ctl.ready(timeout=60)
         assert math.hypot(first["pose"]["x"] - 5 / FT, first["pose"]["y"] - 10 / FT) < 0.1
         # 1: through a work window, to the deposit (dump there), and back; at most 0.8 m/s
         wa = [[60, 25], [100, 25], [100, 35], [60, 35]]                       # ft; work line y = 30 ft
@@ -326,7 +327,7 @@ def test_ic120_stops_for_an_obstacle_and_says_why(site, mqtt_broker):
         wait_for(str(tmp / "rig.log"), "SIM UP", 120)
         bridge = ros(f"python -m dirtlathe.cli opera {tmp}/s.dirt --machine dt1 --namespace ic120 --kind carrier "
                      f"--broker {mqtt_broker}", log=tmp / "bridge.log")
-        ctl.wait(lambda s: s["safetyState"] == "ok", timeout=60)
+        ctl.ready(timeout=60)
         line = [[30, 25], [70, 25], [70, 35], [30, 35]]                       # ft; work line y = 30 ft, x 30 to 70
         ctl.send("order", wire.order("yard", "dt1", 1, "o-1", 0, "dig", "cut", line, {}, {"maxSpeed": 0.8}))
         # At full speed on the work line (x from 30 to 70 ft), well clear of the corner at its start.

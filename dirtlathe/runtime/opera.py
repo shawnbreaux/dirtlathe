@@ -32,6 +32,7 @@ import math
 import threading
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,6 +48,7 @@ from .bus import Bus, tolerant
 # that cannot be set: by the time of day, a computer clock put back hid a lost link for as long as it was put back.
 STALE_S = 1.0
 NAV_RETRIES = 3               # an aborted goal is retried this many times (2 s apart) before the order fails
+LISTEN_S = 0.05               # while it plans, the excavator's bridge looks for stops and heartbeats this often
 UNAVAILABLE_S = 10.0          # a missing action server is reported after this, and still retried
 OPERA_JOINT_SPEED = {"swing_joint": 1.1, "boom_joint": 0.45, "arm_joint": 1.1, "bucket_joint": 1.1}  # rad/s
 ARM_JOINTS = tuple(OPERA_JOINT_SPEED)       # the joints the arm is moved by: no angle for one, no arm
@@ -422,6 +424,7 @@ class Carrier:
         if not steps:
             steps = [{"mode": "nav", "poses": [self.frame.to_map(*path[0])], "dump": False}]
         with self.lock:
+            self._cancel()                            # a goal Nav2 accepted since the cancel above: it drove on, held
             self.steps, self.k, self.left, self.aborts = steps, 0, list(steps[0]["poses"]), 0
             self.total = sum(len(st["poses"]) + st["dump"] for st in steps)
             self.max_speed, self.speed_at = max_speed_ms, 0.0
@@ -648,6 +651,9 @@ def _wait(fut, timeout: float):
 class Excavator:
     """An OPERA excavator (ZX200) as a bridge adapter: the bucket tip follows the order's target surface."""
 
+    # Called while an order is planned, which takes seconds; the bridge puts its own here (see `run_bridge`).
+    urgent: Callable[[], bool] = staticmethod(lambda: False)
+
     def __init__(self, ros: Ros, ns: str, frame: MapFrame, model: Model, base_dir: str, broker: str,
                  urdf: str | None = None, step_m: float = 0.1, lift_m: float = 0.6, speed_scale: float = 0.5,
                  joint_speed: dict[str, float] | None = None):
@@ -819,6 +825,7 @@ class Excavator:
                 strokes.append((a, r_hi.max() + spacing / 2, r_hi.min() - spacing / 2))
             a += da
         out_q, targets = [], []
+        listened = -math.inf
         for a, r1, r0 in strokes:
             line = []
             for r in np.arange(r1, r0 - 1e-9, -self.step * u):
@@ -836,6 +843,12 @@ class Excavator:
             above = [line[0][3] + [0, 0, self.lift], line[-1][3] + [0, 0, self.lift]]
             seq = [(above[0], None), *[(p, (sx, sy, h)) for sx, sy, h, p in line], (above[1], None)]
             for p, tgt in seq:
+                if time.monotonic() - listened >= LISTEN_S:
+                    # A stop is acted on now, and the heartbeats are heard: they went unread for as long as this took,
+                    # so that every order that took over 0.8 s to plan was dropped for a lost controller. The arm
+                    # stands meanwhile (`start`), so there is no need to give the plan up.
+                    listened = time.monotonic()
+                    self.urgent()
                 sol = self.ik.solve_any(p, q, prefer)
                 if sol is None:
                     if tgt is None:
@@ -858,12 +871,21 @@ class Excavator:
     # -- adapter ----------------------------------------------------------------------------------
     def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
         """Plan the order. The arm is left paused, or the order is failed with the reason it cannot be planned."""
-        self._cancel()
+        with self.lock:
+            # Not "driving" from here on: a trajectory of the last order that the arm's controller accepts only now is
+            # cancelled (`_accepted`). It was kept, and the arm moved on it all the while the new one was planned.
+            self.state = "planning"
+            self._cancel()
         try:
             self.points, self.times, self.targets = self.plan(order)
             self.state, self.reason, self.sent_from = "paused", None, 0
         except ValueError as e:
             self.points, self.times, self.state, self.reason = [], [], "failed", str(e)
+        except Exception:
+            # A damaged order (a pattern with no shape) fails like the others, and the last order's plan goes with it.
+            # The caller says what was wrong with the message.
+            self.points, self.times, self.state, self.reason = [], [], "failed", "cannotPlan"
+            raise
 
     def _send(self) -> None:
         """Send the trajectory from the point reached so far. After a pause the arm first gets time to move back onto
