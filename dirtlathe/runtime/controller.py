@@ -482,7 +482,9 @@ class Controller(Sim):
             if where is not None and sensor not in self.garbled:
                 # After one that cannot be read, "everywhere" stands until a prompt one comes: a person who was far
                 # away some time ago took its place.
-                self.people[sensor] = where
+                # And with somebody seen already, which of the two places is right is not known: everywhere. The old one
+                # took the place of a person beside the machine.
+                self.people[sensor] = where if self.people.get(sensor, where) == where else (0.0, 0.0, math.inf)
             return
         self.garbled.discard(sensor)
         self.sensor_seen[sensor] = now

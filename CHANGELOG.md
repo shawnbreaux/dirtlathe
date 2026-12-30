@@ -43,7 +43,8 @@ which are new in this release, are in 0.0.23 and older: do not use those on a ma
   controller accepts late, after a stop or a newer one, is cancelled: the machine moved on it while it counted as held. A
   damaged order fails (`cannotPlan`). Tried with OPERA's own ROS 2 packages in simulation; no OPERA machine has been tried.
 - **Rare cases, found by two more AI reviews of this release** (rows marked *(release check, 30 Dec)* in docs/SAFETY.md): the
-  controller refuses an old resume, as the machines do; an old "person, far away" no longer ends a "person everywhere"; an order
+  controller refuses an old resume, as the machines do; an old "person, far away" no longer takes
+  the place of a person seen near or everywhere; the `opera` bridge cannot stand still when ROS answers at once; an order
   that makes no sense ends the one before it; a find with an absurd size, or `movable` 0, stops the work; `sicklidar` does not
   use a scan older than the newest; and `drive_controls.lua` keeps the brake on once the machine stands, until it is asked to
   drive, applies it fully when the stick goes the other way in MANUAL, and when an output fails.

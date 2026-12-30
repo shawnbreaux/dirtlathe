@@ -212,6 +212,7 @@ local function loop()
     failures = 0
   else
     gear, spinning = 0, false   -- the selector goes to neutral with the rest: start again from there
+    pcall(put, DRIVE, 0)        -- one control: neutral at once. With only the turn's output broken it drove on, unsteered
     pcall(put, BRAKE, 0)        -- a step that let the brake go before it failed had it let go for as long as it failed
     if failures % SAY_EVERY == 0 then
       pcall(complain, err)

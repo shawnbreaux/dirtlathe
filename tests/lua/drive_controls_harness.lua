@@ -106,13 +106,17 @@ end
 armed, estop, mode = true, false, 10
 broken = true
 run(1000, 0)
-assert(next(pulse) == nil and #texts == 1 and texts[1][1] == 2, "an error: no pulse, so trim, and said once")
+assert(pulse[1] == 1500 and pulse[3] == nil, "an error: neutral, and no pulse for the turn, so trim")
+assert(#texts == 1 and texts[1][1] == 2, "said once")
 broken = false
 run(20, 0) is("and it goes on", 1700, 1400)
 asks(0 / 0, 0) run(20, 0)
-assert(pulse[1] == nil and pulse[3] == nil, "not a number: no pulse")
+assert(pulse[1] == 1500 and pulse[3] == nil, "not a number: neutral")
+asks(750, 250) params.SERVO3_MAX = nil run(20, 1)
+assert(pulse[1] == 1500, "the turn cannot be worked: it does not drive on without")
+params.SERVO3_MAX = 1900
 func[8] = 96 run(20, 0)
-assert(next(pulse) == nil, "two kinds at once: neither")
+assert(pulse[1] == 1500 and pulse[3] == nil and pulse[8] == nil, "two kinds at once: neither, and neutral")
 
 -- A pedal, a selector and a brake. is(): steering (ArduPilot's own: nil), pedal, selector, brake.
 local function box(functions) setup(functions, { [3] = true, [5] = true }) end

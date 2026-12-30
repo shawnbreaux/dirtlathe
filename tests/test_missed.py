@@ -88,6 +88,17 @@ def test_a_late_person_far_away_does_not_end_a_person_everywhere():
     assert c.proximity("person", "machine") > 1000
 
 
+def test_a_late_person_far_away_does_not_replace_one_who_is_near():
+    """Which of the two is right cannot be known: a person everywhere, until a prompt message. The old one was taken."""
+    c = controller()
+    hear(c, wire.detection("s", "cam", 2, "person", 100, 40, ts=time.time()))
+    near = c.proximity("person", "machine")
+    hear(c, wire.detection("s", "cam", 3, "person", 100, 4000, ts=time.time() - 30))
+    assert c.proximity("person", "machine") <= near < 20
+    hear(c, wire.detection("s", "cam", 4, "clear", 0, 0, ts=time.time()))
+    assert c.proximity("person", "machine") == math.inf
+
+
 @pytest.mark.parametrize("wrong", [{"sizeM": "2 ft"}, {"massKg": "heavy"}, {"sizeM": math.nan}, {"sizeM": [1]},
                                    {"sizeM": 10 ** 400}, {"massKg": 10 ** 400}, {"movable": 0},
                                    {"sizeM": -1.0}, {"massKg": True}, {"movable": "no"}])

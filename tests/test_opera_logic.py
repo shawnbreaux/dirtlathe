@@ -580,3 +580,31 @@ def test_a_late_refusal_does_not_wake_a_held_machine(ros_stubs):
     c.tried_at -= 5
     c.poll()
     assert len(c.nav.sent) == 1
+
+
+@pytest.mark.parametrize("kind", ["Carrier", "Excavator"])
+def test_an_answer_that_is_there_at_once_does_not_freeze_the_bridge(ros_stubs, monkeypatch, kind):
+    """ROS may hand the answer to a goal request over on the thread that asked, which holds the lock: the bridge waited
+    for itself for ever, and heard no stop. The lock is the one the real constructor makes."""
+    import inspect
+
+    from dirtlathe.runtime import opera
+    made = [ln for ln in inspect.getsource(getattr(opera, kind).__init__).splitlines() if "self.lock =" in ln]
+    assert len(made) == 1
+    m = carrier() if kind == "Carrier" else excavator([{"swing_joint": 0.1, "boom_joint": 0.0, "arm_joint": 1.0,
+                                                       "bucket_joint": 0.5}], [1.0])
+    exec(made[0].strip(), {"threading": threading, "self": m})
+    if kind == "Carrier":
+        m.start([(0, 30), (60, 30)], {}, None)
+    h, server = Handle(), m.nav if kind == "Carrier" else m.arm
+
+    def at_once(goal, feedback_callback=None):
+        """The server's answer, there before anybody asks for it."""
+        f = Future()
+        f.resolve(h)
+        return f
+    monkeypatch.setattr(server, "send_goal_async", at_once)
+    t = threading.Thread(target=lambda: (m.pause(False), m.estop()), daemon=True)
+    t.start()
+    t.join(3)
+    assert not t.is_alive() and h.cancelled and m.state == "paused"

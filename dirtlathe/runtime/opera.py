@@ -337,7 +337,7 @@ class Carrier:
         self.state = "idle"                  # idle | driving | waiting (for Nav2) | paused | dumping | done | failed
         self.waiting_since = self.tried_at = 0.0
         self.aborts = 0
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()          # ROS may answer a goal request on the spot: see `_send`
         self.total = 1
         self.max_speed: float | None = None
         self.speed_at = 0.0
@@ -472,6 +472,8 @@ class Carrier:
             return
         self.state, self.sent = "driving", len(chunk)
         self.asked += 1
+        # An answer that is already there is given to `_accepted` at once, on this thread, which holds the lock: hence
+        # an RLock. With a plain one the bridge stood still for good, deaf to every stop, and the goal drove on.
         fut = client.send_goal_async(goal, feedback_callback=fb)
         fut.add_done_callback(lambda f, n=self.asked: self._accepted(f, n))
 
@@ -710,7 +712,7 @@ class Excavator:
         self.state = "idle"
         self.waiting_since = self.tried_at = 0.0
         self.reason: str | None = None
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()          # ROS may answer a goal request on the spot: see `_send`
 
     # As for the carrier: position from odometry, no fix quality.
     pose = property(lambda self: self.odom.pose)
