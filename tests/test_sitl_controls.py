@@ -142,7 +142,7 @@ def test_a_slope(tmp_path, mqtt_broker, kind):
         """At rest in time, and it stays there."""
         hold, rest, far = f.rover.stops(t0, timeout=12.0)
         show(f"{kind}, 12 % down: {what}", hold, rest, far)
-        assert rest < 2.5, (what, rest, m.at[:5])
+        assert rest < 2.0, (what, rest, m.at[:5])
         stays(f, 4.0)
 
     def by_hand(throttle: float, speed: float) -> None:
@@ -157,7 +157,7 @@ def test_a_slope(tmp_path, mqtt_broker, kind):
         speeds = f.rover.speeds(20.0)
         print(f"\nSITL  {kind}, 12 % down: at most {max(speeds):.2f} m/s as it sets off, then {min(speeds[-6:]):.2f} "
               f"to {max(speeds[-6:]):.2f} m/s", flush=True)
-        assert min(speeds[-6:]) > 0.9 and max(speeds[-6:]) < 1.7 and max(speeds) < 2.6, speeds
+        assert min(speeds[-6:]) > 0.9 and max(speeds[-6:]) < 1.7 and max(speeds) < 1.8, speeds
         t0 = time.time()
         ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
         stopped("stop ordered", t0)

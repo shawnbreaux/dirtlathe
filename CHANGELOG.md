@@ -21,9 +21,12 @@ release has yet, are in 0.0.23 and older: do not use those on a machine.** Table
 - **Stops**: `dirtlathe obstacle` says "stops" only when the controller's stop was heard, and a find with text for a place
   stops the work instead of raising an error. A VDA 5050 robot that missed a pause gets it again. An OPERA carrier no longer
   raises its vessel into an e-stop. A request to the page that says it is -1 bytes long is refused.
-- **`drive_controls.lua` is version 2: copy it to the SD card again** (it came with the entry below, so no release has version
+- **`drive_controls.lua` is version 3: copy it to the SD card again** (it came with the entry below, so no release has version
   1). In MANUAL the brake comes on when the stick is let go of; it rolled away down a slope in the simulator. A dozer begins a
   turn on the spot only standing.
+- **A machine with pedals, or a dozer, is braked when it passes `max_speed`** (version 3 of the script). Down a 12 % slope in the
+  simulator it reached 2.15 m/s for 1.3 asked and stood 2.09 s after its bridge was killed, over the 2 s limit; now 1.59 m/s
+  and 1.76 s.
 - **Where a machine is**: a VDA 5050 robot on another map has no position here (`vehicleOtherMap`); an OPERA arm needs an angle
   for each of its joints (`noJointAngles`); heights from an NMEA receiver are right on a site in feet; `stoptime` and
   `sicklidar` listen to the autopilot alone; an order stamped more than 5 s ahead is refused.

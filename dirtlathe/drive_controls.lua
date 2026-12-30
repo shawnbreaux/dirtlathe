@@ -19,7 +19,8 @@ from one of the kit's files. With none of the three kinds set up it does nothing
    A released pedal does not stop such a machine, so the brake is part of the drive. It is on, with the pedal
    released and the selector in neutral, whenever the machine is not to drive: not armed, in HOLD, with ArduPilot's
    emergency stop on, or its speed not known. In MANUAL it is also on when the stick is let go of. In AUTO, ArduPilot asks
-   for less than no throttle when the machine is too fast, downhill too, and that is how hard it brakes. The selector goes to neutral at once with the rest, moving or not; into
+   for less than no throttle when the machine is too fast, downhill too, and that is how hard it brakes; harder if it is
+   faster than WP_SPEED, the most it may do. The selector goes to neutral at once with the rest, moving or not; into
    forward or reverse it goes only with the brake on and the machine standing.
 
 3. A DOZER'S CONTROLS (controls_dozer.param). The same pedal, selector and brake on tracks: the selector is the joystick
@@ -40,7 +41,7 @@ controls_*.param after the board's file, and restart. `dirtlathe preflight` says
 Parameter it adds: DLC_VERSION, this copy's version, for `dirtlathe preflight` to read. Do not set it.
 ]]
 
-local VERSION = 2               -- the same number as CONTROLS_VERSION in runtime/preflight.py: raise both with every change
+local VERSION = 3               -- the same number as CONTROLS_VERSION in runtime/preflight.py: raise both with every change
 local PARAM_KEY = 75            -- this script's parameter table (kill_watchdog.lua has 74)
 local PERIOD_MS = 20            -- 50 times a second, as often as Rover works its outputs
 local HOLD_MS = 200             -- how long a position stands without a new one: ten periods, so a hiccup is no jerk
@@ -56,6 +57,10 @@ local SPIN = 0.05               -- a turn smaller than this, with no throttle, i
 -- Turning on the spot the brake is off. A machine that goes faster than this meanwhile is rolling away. Not less: its
 -- speed is measured where the autopilot sits, and half a metre off the middle, at 60 degrees a second, that is 0.5 m/s.
 local SPIN_M_S = 0.8
+-- Faster than WP_SPEED (the program's max_speed, which the bridge sets) by OVER_M_S, the brake comes on whatever ArduPilot
+-- asks, and fully at OVER_FULL_M_S more. ArduPilot's own speed loop needs some 10 s to find out how hard a slope pulls:
+-- down 12 % the simulated machine reached 2.15 m/s for the 1.34 it was allowed, and then took over 2 s to stop.
+local OVER_M_S, OVER_FULL_M_S = 0.05, 0.5
 local CRITICAL, INFO = 2, 6     -- MAV_SEVERITY
 local SAY_EVERY = 250           -- a fault is told of once in 5 s while it lasts
 
@@ -156,6 +161,13 @@ local function pedals(tracks)
                                                       -- slope it would roll on
     else
       released = 1 - math.min(1, math.abs(ask))       -- too fast: brake as hard as ArduPilot asks
+    end
+    local most = param:get("WP_SPEED")
+    if gear ~= 0 and released > 0 and most and most > 0 and vehicle:get_mode() ~= MODE_MANUAL then
+      local over = math.sqrt(speed2) - most - OVER_M_S
+      if over > 0 then
+        pedal, released = 0, math.min(released, math.max(0, 1 - over / OVER_FULL_M_S))
+      end
     end
   end
   put(BRAKE, released)                                -- first: if one of the others fails, this has been done
