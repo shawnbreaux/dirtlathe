@@ -18,7 +18,8 @@ from one of the kit's files. With none of the three kinds set up it does nothing
        98 (Scripting5)  brake     SERVOn_TRIM APPLIED, SERVOn_MAX released
    A released pedal does not stop such a machine, so the brake is part of the drive. It is on, with the pedal
    released and the selector in neutral, whenever the machine is not to drive: not armed, in HOLD, with ArduPilot's
-   emergency stop on, or its speed not known. In MANUAL it is also on when the stick is let go of. In AUTO, ArduPilot asks
+   emergency stop on, or its speed not known. In MANUAL it is also on when the stick is let go of or moved the other way, and
+   in any mode once the machine stands, until it is asked to drive. In AUTO, ArduPilot asks
    for less than no throttle when the machine is too fast, downhill too, and that is how hard it brakes; harder if it is
    faster than WP_SPEED, the most it may do. The selector goes to neutral at once with the rest, moving or not; into
    forward or reverse it goes only with the brake on and the machine standing.
@@ -41,7 +42,7 @@ controls_*.param after the board's file, and restart. `dirtlathe preflight` says
 Parameter it adds: DLC_VERSION, this copy's version, for `dirtlathe preflight` to read. Do not set it.
 ]]
 
-local VERSION = 3               -- the same number as CONTROLS_VERSION in runtime/preflight.py: raise both with every change
+local VERSION = 4               -- the same number as CONTROLS_VERSION in runtime/preflight.py: raise both with every change
 local PARAM_KEY = 75            -- this script's parameter table (kill_watchdog.lua has 74)
 local PERIOD_MS = 20            -- 50 times a second, as often as Rover works its outputs
 local HOLD_MS = 200             -- how long a position stands without a new one: ten periods, so a hiccup is no jerk
@@ -114,6 +115,7 @@ end
 local gear = 0                  -- where the selector is: 1 forward, -1 reverse, 0 neutral
 local geared_at = nil           -- when it was last moved out of neutral
 local still_since = nil         -- since when the machine stands; nil while it moves
+local parked = false            -- it stood in gear, and has not been asked to drive on since
 local spinning = false          -- it is turning on the spot, with the brake off
 
 -- One step for a pedal, a selector and a brake. `tracks`: a dozer, which turns by its joystick and not by wheels.
@@ -142,7 +144,7 @@ local function pedals(tracks)
     if gear == 0 then
       if way ~= 0 then
         if stands then
-          gear, geared_at = way, now
+          gear, geared_at, parked = way, now, true
         end
       elseif math.abs(turn) > SPIN and (stands or spun and speed2 < SPIN_M_S * SPIN_M_S) then
         -- On the spot (never without tracks: `turn` is 0 then). Begun only by a machine that stands: one that rolled,
@@ -153,12 +155,16 @@ local function pedals(tracks)
     elseif now - geared_at < uint32_t(SETTLE_MS) then
       still_since = nil                               -- the selector is on its way: brake on, and count afresh after
     elseif way == gear then
-      pedal, released = math.abs(ask), 1
+      pedal, released, parked = math.abs(ask), 1, false
     elseif stands then
+      parked = true
       if way ~= 0 or math.abs(turn) > SPIN then gear = 0 end    -- the other way, or a turn on the spot
-    elseif way == 0 and vehicle:get_mode() == MODE_MANUAL then
-      released = 0                                    -- the stick let go of: no speed loop is there to brake, and on a
-                                                      -- slope it would roll on
+    elseif parked or speed2 < STANDING_M_S * STANDING_M_S then
+      released = 0                                    -- it stood, and nobody asked it to go on: one speed that is a hair
+                                                      -- too high let the brake go for half a second
+    elseif vehicle:get_mode() == MODE_MANUAL then
+      released = 0                                    -- the stick let go of, or moved the other way: no speed loop is
+                                                      -- there to brake, and on a slope it would roll on
     else
       released = 1 - math.min(1, math.abs(ask))       -- too fast: brake as hard as ArduPilot asks
     end
@@ -205,7 +211,9 @@ local function loop()
   if ok then
     failures = 0
   else
-    gear = 0                    -- the selector goes to neutral with the rest: start again from there
+    gear, spinning = 0, false   -- the selector goes to neutral with the rest: start again from there
+    pcall(put, DRIVE, 0)        -- one control: neutral at once. With only the turn's output broken it drove on, unsteered
+    pcall(put, BRAKE, 0)        -- a step that let the brake go before it failed had it let go for as long as it failed
     if failures % SAY_EVERY == 0 then
       pcall(complain, err)
     end

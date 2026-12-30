@@ -59,6 +59,21 @@ def _centre(poly: list) -> tuple[float, float]:
     return float(p[:, 0].mean()), float(p[:, 1].mean())
 
 
+def check_resume(msg: dict) -> None:
+    """Raise a ValueError for a resume that does not count on a real site, for a machine and the controller alike.
+
+    "All clear" holds for the moment it is said. A resume the broker had kept, one that says no time, and one that took
+    longer than `RESUME_MAX_AGE_S` to arrive are each somebody having looked at the site as it was, not as it is:
+    refused, and to be given again. (One without a time used to pass unlooked at.)"""
+    if isinstance(msg, Kept):
+        raise ValueError("resume refused: the broker had kept it from earlier; give it again")
+    stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
+    if stamp <= wire.UNSTAMPED:
+        raise ValueError("resume refused: it does not say when it was given")
+    if abs(time.time() - stamp) > RESUME_MAX_AGE_S:
+        raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
+
+
 class MachineSim:
     """One machine's side of dirtlathe Wire: its order, its safety state and its position.
 
@@ -320,16 +335,7 @@ class MachineSim:
         once cleared it, and the machine could drive toward the person the rule had seen until the controller sent
         the stop again, up to a second later. It stays stopped, and needs a resume once the rule has cleared."""
         if self.human_restart:
-            # "All clear" holds for the moment it is said. A resume the broker had kept, one that says no time, and one
-            # that took longer than `RESUME_MAX_AGE_S` to arrive are each somebody having looked at the site as it
-            # was, not as it is: refused, and to be given again. (One without a time used to pass unlooked at.)
-            if isinstance(msg, Kept):
-                raise ValueError("resume refused: the broker had kept it from earlier; give it again")
-            stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
-            if stamp <= wire.UNSTAMPED:
-                raise ValueError("resume refused: it does not say when it was given")
-            if abs(time.time() - stamp) > RESUME_MAX_AGE_S:
-                raise ValueError(f"resume refused: stamped {time.time() - stamp:+.0f} s from this computer's clock")
+            check_resume(msg)
             self.beat.best = None                         # the controller's clock may have been set since
         self.stopped = self.held = self.latched = self.order_held = False
         if self.human_restart:

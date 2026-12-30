@@ -23,6 +23,7 @@ from dirtlathe import wire
 from dirtlathe.checker import check
 from dirtlathe.cli import load
 from dirtlathe.parser import parse
+from dirtlathe.runtime.bus import Kept
 from dirtlathe.runtime.guard import Guard
 
 FT = 0.3048
@@ -64,12 +65,42 @@ def test_a_people_message_without_a_name_is_a_person_everywhere(name):
     hear(c, msg)
     hear(c, wire.detection("s", "cam", 3, "clear", 0, 0, ts=time.time()))
     assert c.proximity("person", "machine") == 0.0
-    c.handle(SAFETY, wire.safety("pad_north", 1, "resume"))
+    for old in (wire.safety("pad_north", 1, "resume"), wire.safety("pad_north", 1, "resume", ts=time.time() - 60),
+                Kept(wire.safety("pad_north", 1, "resume", ts=time.time()))):
+        with pytest.raises(ValueError, match="resume refused"):       # as the machines do
+            c.handle(SAFETY, old)
+    hear(c, wire.detection("s", "cam", 4, "clear", 0, 0, ts=time.time()))
+    assert c.proximity("person", "machine") == 0.0
+    c.handle(SAFETY, wire.safety("pad_north", 1, "resume", ts=time.time()))
+    hear(c, wire.detection("s", "cam", 4, "clear", 0, 0, ts=time.time()))
+    assert c.proximity("person", "machine") == math.inf
+
+
+def test_a_late_person_far_away_does_not_end_a_person_everywhere():
+    """A message that cannot be read means a person everywhere, until a prompt one comes. One that was held up on the
+    way, with somebody far away in it, took its place."""
+    c = controller()
+    hear(c, {**wire.detection("s", "cam", 2, "person", 100, 40, ts=time.time()), "x": "?"})
+    assert c.proximity("person", "machine") == 0.0
+    hear(c, wire.detection("s", "cam", 3, "person", 100, 4000, ts=time.time() - 30))
+    assert c.proximity("person", "machine") == 0.0
+    hear(c, wire.detection("s", "cam", 4, "person", 100, 4000, ts=time.time()))
+    assert c.proximity("person", "machine") > 1000
+
+
+def test_a_late_person_far_away_does_not_replace_one_who_is_near():
+    """Which of the two is right cannot be known: a person everywhere, until a prompt message. The old one was taken."""
+    c = controller()
+    hear(c, wire.detection("s", "cam", 2, "person", 100, 40, ts=time.time()))
+    near = c.proximity("person", "machine")
+    hear(c, wire.detection("s", "cam", 3, "person", 100, 4000, ts=time.time() - 30))
+    assert c.proximity("person", "machine") <= near < 20
     hear(c, wire.detection("s", "cam", 4, "clear", 0, 0, ts=time.time()))
     assert c.proximity("person", "machine") == math.inf
 
 
 @pytest.mark.parametrize("wrong", [{"sizeM": "2 ft"}, {"massKg": "heavy"}, {"sizeM": math.nan}, {"sizeM": [1]},
+                                   {"sizeM": 10 ** 400}, {"massKg": 10 ** 400}, {"movable": 0},
                                    {"sizeM": -1.0}, {"massKg": True}, {"movable": "no"}])
 def test_a_find_that_cannot_be_read_stops_the_work(wrong):
     """Taken as one that cannot be moved. It raised an error, and no stop was sent."""
@@ -107,6 +138,21 @@ def test_an_order_from_the_future_is_not_taken():
     assert says(now, now) is None and says(now + 1, now) is None
     for beat in (now, None):
         assert "orderStale" in (says(now + 3600, beat) or "") and "orderStale" in (says(now - 3600, beat) or "")
+
+
+@pytest.mark.parametrize("wrong", [{"deposit": {"stockpile": ["a"]}}, {"limits": {"maxSpeed": 10 ** 400}},
+                                   {"window": [[10 ** 400, 0], [1, 1], [2, 2]]}, {"op": ["cut"]}, {"deposit": 5}])
+def test_an_order_that_makes_no_sense_ends_the_one_before(wrong):
+    """It was thrown away, and the machine went on with the old one, which the controller no longer wants."""
+    from dirtlathe.runtime.bridge import _take
+    from dirtlathe.runtime.machine import MachineSim
+    m = program()
+    ms, g, started = MachineSim(m, "dz1", "unused", (50.0, 50.0)), Guard(m, "dz1", 10.0, strict=True), []
+    adapter = types.SimpleNamespace(start=lambda *a: started.append(a))
+    good = wire.order("yard", "dz1", 1, "o1", 0, "cut", "cut", [[40, 45], [100, 45], [100, 55]], {}, {}, ts=time.time())
+    assert _take(ms, g, adapter, good) is None and ms.order["orderId"] == "o1" and len(started) == 1
+    assert "orderInvalid" in _take(ms, g, adapter, {**good, "orderId": "o2", **wrong})
+    assert ms.order == {"orderId": "o2"} and not ms.waiting and len(started) == 1
 
 
 # -- a VDA 5050 robot -------------------------------------------------------------------------------------------------

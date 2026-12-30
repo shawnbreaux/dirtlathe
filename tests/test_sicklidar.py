@@ -150,13 +150,31 @@ def test_scans_come_and_doubtful_ones_do_not(tim):
 
 
 def test_the_lidars_clock_starts_over(monkeypatch):
-    """After 71 minutes its clock goes through zero: that is no delay. A restart is none either."""
+    """After 71 minutes its clock goes through zero: that is no delay. A scan from before the newest one
+    is never used, however often it comes: two old ones in turn passed for new, as if the lidar had been restarted."""
     s = Sick.__new__(Sick)
     s.clock, s.ran, s.lead = None, 0.0, math.inf
     assert s._late(scan(clock_us=2**32 - 50_000), 100.0) == 0.0
     assert s._late(scan(clock_us=16_000), 100.066) == pytest.approx(0.0, abs=1e-3)
     assert s._late(scan(clock_us=82_000), 101.066) == pytest.approx(0.934, abs=1e-3)
-    assert s._late(scan(clock_us=5), 102.0) == 0.0
+    for clock in (16_000, 5, 16_000, 5):
+        assert s._late(scan(clock_us=clock), 102.0) == math.inf
+    assert s._late(scan(clock_us=1_082_000), 102.066) == pytest.approx(0.934, abs=2e-3)       # the next new one
+
+
+def test_old_scans_in_turn_are_not_used_and_it_connects_anew(monkeypatch):
+    """A lidar that sends the same two scans again and again: nothing is made of them, and after 2 s it is given up."""
+    s, now = Sick.__new__(Sick), [100.0]
+    s.__dict__.update(clock=None, ran=0.0, lead=math.inf, counter=None, at=100.0, dropped="", waiting=[])
+    old = [telegram([5000] * BEAMS, counter=n, clock_us=n * 66_000)[1:-1] for n in (7, 8)]
+    monkeypatch.setattr(s, "_receive", lambda wait: s.waiting.append(old[len(seen) % 2]))
+    monkeypatch.setattr("dirtlathe.runtime.sicklidar.time.monotonic", lambda: now[0])
+    seen = []
+    with pytest.raises(ConnectionError, match="old ones"):
+        for _ in range(60):
+            seen.append(s.scan())
+            now[0] += 0.066
+    assert sum(x is not None for x in seen) <= 1 and "older scan" in s.dropped
 
 
 @pytest.mark.parametrize("says, why", [(b"\x02\x02\x02\x02\x00\x00\x00\x05sRA 0", "CoLa B"), (b"x" * 70_000, "no end"),

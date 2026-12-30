@@ -401,7 +401,17 @@ def run_bridge(model: Model, name: str, broker: str, adapter: Adapter, sim_world
 
 def _take(ms: MachineSim, guard: Guard | None, adapter: Adapter, order: dict) -> str | None:
     """Take a new order and pass it to the vehicle, or say why it is refused. A refused order replaces the current one
-    all the same: whatever the controller wants now, it is not what the machine was doing."""
+    all the same: whatever the controller wants now, it is not what the machine was doing. So does one that cannot be
+    worked with at all (a list for a stockpile's name): it was thrown away, and the machine went on with the old one."""
+    try:
+        return _pass_on(ms, guard, adapter, order)
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError, ArithmeticError, RecursionError) as e:
+        ms.order, ms.progress, ms.waiting = {"orderId": str(order.get("orderId"))[:100]}, 0.0, False
+        return f"orderInvalid: {type(e).__name__}: {str(e)[:100]}"
+
+
+def _pass_on(ms: MachineSim, guard: Guard | None, adapter: Adapter, order: dict) -> str | None:
+    """The work of `_take`. Raises whatever an order that makes no sense leads to."""
     why = guard.check_order(order, ms.beat.stamp) if guard is not None else None
     if why is None:
         ms.take(order)

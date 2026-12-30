@@ -69,7 +69,7 @@ touches the engine's relay.
 
 - It gives each position for 0.2 s only. If it dies, the outputs go back to their trims by themselves.
 - Not armed, in HOLD, ArduPilot's emergency stop on, or (for `pedals` and `dozer`) speed not known: neutral, pedal released or
-  decelerator pressed, brake on. In MANUAL the brake is on too while the stick is let go of. Neutral is chosen at once, moving or not, because it takes the drive off.
+  decelerator pressed, brake on. In MANUAL the brake is on too while the stick is let go of or moved the other way, and in any mode once the machine stands, until it is asked to drive. Neutral is chosen at once, moving or not, because it takes the drive off.
 - Forward or reverse is engaged only with the brake on and the machine standing for half a second.
 
 **If the autopilot itself dies, the script dies with it.** The watchdog and the kill's wiring are what is left

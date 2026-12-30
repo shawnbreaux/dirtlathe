@@ -17,8 +17,9 @@ review)*, each with a test that fails on the code as it was.
 
 **A list of faults, 30 December.** Another AI model read the code and named faults; each was then checked against the code
 as it stood. Seventeen that could matter on a site held, most of them ways to miss a person or a stop, with some smaller
-ones. All are fixed, and marked *(fault list, 30 Dec)* below. **All but those of
-`drive_controls.lua` and `dirtlathe sicklidar`, which no release has yet, are in 0.0.23 and older.**
+ones. All are fixed, and marked *(fault list, 30 Dec)* below. **0.0.24 has the fixes. All
+but the faults of `drive_controls.lua` and `dirtlathe sicklidar`, which no release had before it, are in 0.0.23 and older:
+do not use those on a machine.**
 
 ## What can move the machine
 
@@ -151,6 +152,19 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 | A rule that can never act, such as `proximity(person, machine) < -20 ft`; a machine with a negative weight or lift; a machine named `all` *(fault list, 30 Dec)* | It **passed the check** and looked like protection | `dirtlathe check` refuses it |
 | A request to the page says it is -1 bytes long *(fault list, 30 Dec)* | Read without end, before asking who sent it: **the page's e-stop could go down with the computer's memory** | Refused before anything is read |
 | An order is stamped well ahead of the controller's clock *(fault list, 30 Dec)* | Taken as new, however old it was | Refused more than 5 s ahead (`orderStale`) |
+| A stop, or a lost controller, while an OPERA excavator's bridge plans an order *(release check, 30 Dec)* | **Nothing was heard until the plan was ready**, 0.6 s to 3 s and more. The arm normally stood. Any order that took over 0.8 s to plan was dropped for a lost controller | It listens all through the planning, and acts on a stop at once |
+| A stop and a resume, or a new order, come before an OPERA machine's controller has answered the last goal *(release check, 30 Dec)* | The late answer was taken: **the arm or carrier moved on the old goal while it counted as held**, and the next stop might not cancel it | Each goal has its number: whatever is accepted that is not the newest is cancelled |
+| An OPERA excavator gets a damaged order *(release check, 30 Dec)* | The order never failed, and the last order's path stayed ready to run under its name | It fails (`cannotPlan`), and the old path is gone |
+| ROS answers an OPERA goal request on the spot *(release check, 30 Dec)* | **The bridge could stand still for good**, deaf to every stop, and the goal drove on. Made to happen with stand-ins; not seen on real ROS | It goes on, and hears the stop |
+| A person is seen near, and then an old "person, far away" from the same sensor comes, held up on the way *(release check, 30 Dec)* | The old place **took the place of the new** | Two places, and no telling which is right: a person everywhere until a prompt message |
+| A people sensor sends something unreadable, and then an old "person, far away" that was held up *(release check, 30 Dec)* | The old one **ended the "person everywhere"** | Only a prompt message ends it |
+| A resume is old, or was kept by the broker *(release check, 30 Dec)* | No machine took it, but the **controller did**: it ended the alarm for a sensor without a name | The controller refuses it as well |
+| An order that makes no sense (a list for a stockpile's name, a number of 400 digits) *(release check, 30 Dec)* | Thrown away: the machine **went on with the order before** | It fails (`orderInvalid`), and the order before ends with it |
+| A find's size has over 308 digits, or its `movable` is 0 and not `false` *(release check, 30 Dec)* | **No stop was sent** | Taken as one that cannot be moved |
+| A lidar sends two old scans in turn (`dirtlathe sicklidar`) *(release check, 30 Dec)* | **Passed on as new**: each time it was taken for restarted | A scan from before the newest is not used; after 2 s it connects again. One old scan can pass after each new connection, and the machine by then waits for a resume |
+| A machine with pedals, or a dozer, stands in gear, and one speed reading is 0.01 m/s too high *(release check, 30 Dec)* | **The brake was let go of** for half a second in AUTO | It stays on until the machine is asked to drive |
+| In MANUAL, pedals or dozer: the stick is moved a hair the other way *(release check, 30 Dec)* | The brake came on only as far as the stick went | Fully on |
+| An output of `drive_controls.lua` fails: a dozer turns on the spot, or one control's turn is lost *(release check, 30 Dec)* | The brake stayed off, or the machine drove on unsteered; HOLD stopped it | Brake on, control in neutral, at once |
 | Another part of the vehicle (a gimbal, a computer) reports a mode or a position *(fault list, 30 Dec)* | `stoptime` and `sicklidar` took it for the autopilot's | Only the autopilot's own messages count |
 | Heights from an NMEA receiver on a site surveyed in feet *(fault list, 30 Dec)* | Metres written down as feet: **3.28 times too low** | Converted |
 | The live map's last change comes within 0.2 s of the one before *(fault list, 30 Dec)* | Not shown until something else changed | Shown |
@@ -183,9 +197,9 @@ Code is in `dirtlathe/runtime/`. Each "now" has a simulated fault in `tests/test
 
 Measured on ArduPilot Rover 4.7.3 in its simulator (skid steer, 3 mph), from the fault until the rover stands still by
 the simulator's own position (`tests/test_sitl_faults.py`). The first three columns are one run. "Longest" is the
-longest time and the longest distance seen in that run, in 56 later ones, and in those for 0.0.22, 0.0.23 and
-`dirtlathe sicklidar` below. **Plan distances around the longest, not around the one run**, and a real machine may take
-longer still:
+longest time and the longest distance seen in that run, in 56 later ones, and in those for 0.0.22, 0.0.23,
+`dirtlathe sicklidar` and 0.0.24 below. **Plan distances around the longest, not around the one run**, and a real machine
+may take longer still:
 
 | Fault | HOLD after | At rest after | Distance | Longest, at rest | Longest, distance |
 |---|---|---|---|---|---|
@@ -199,7 +213,7 @@ longer still:
 | Broker killed | 0.7 s | 1.5 s | 1.5 m | 1.94 s | 1.64 m |
 | Bridge killed (autopilot and watchdog script alone) | 0.8 s | 1.7 s | 1.6 m | 1.96 s | 1.70 m |
 | Levers stuck, stop ordered | | engine relay off after 1.6 s | | engine relay off after 1.66 s | |
-| People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.13 s** | **5.93 m** |
+| People sensor freezes | 3.7 s | 4.7 s | 5.4 m | **5.15 s** | **5.93 m** |
 
 **With a lidar on the machine** (`test_a_lidar_on_the_machine`; `lidar_stop 12 ft`, `lidar_slow 30 ft`, 3 mph, 29 December,
 fifteen runs). The lidar is played by the test, which tells the firmware ten times a second how far things are; the rest
@@ -207,8 +221,8 @@ is the real firmware, the real bridge and the simulated rover. **No real lidar h
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 45 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.03 m were left, at the least |
-| The lidar fails | 15 | 0.50 to 0.75 s | 1.63 s | 1.61 m |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 45 | 0.10 to 0.34 s | 1.19 s | 0.93 m; 2.02 m were left, at the least |
+| The lidar fails | 15 | 0.50 to 0.75 s | 1.70 s | 1.61 m |
 | A thing in its way, seen from afar | 15 | slowed from 1.3 to 0.3 m/s first | | stood 3.46 m from it, at the least, for a `lidar_stop` of 3.66 m |
 
 A real lidar adds the time it takes to see, and may take longer to be found failed than the 0.5 s after which the
@@ -221,9 +235,9 @@ is a stand-in that sends 15 scans a second. **The program has never run against 
 
 | | Stops | HOLD after | At rest after, longest | Distance, longest |
 |---|---|---|---|---|
-| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 42 | 0.11 to 0.32 s | 1.24 s | 0.88 m; 2.07 m were left, at the least |
+| Somebody is suddenly 3 m ahead of it, at 1.2 to 1.3 m/s | 42 | 0.06 to 0.32 s | 1.24 s | 0.88 m; 2.07 m were left, at the least |
 | The SICK falls silent | 14 | 0.50 to 0.73 s | 1.68 s | 1.58 m |
-| It sends the same scan for ever | 14 | 0.53 to 0.72 s | 1.64 s | 1.54 m |
+| It sends the same scan for ever | 14 | 0.53 to 0.74 s | 1.70 s | 1.58 m |
 | `dirtlathe sicklidar` is killed | 14 | 0.49 to 0.71 s | 1.69 s | 1.56 m |
 
 "People sensor freezes" is `dirtlathe sense` itself hanging: the controller counts it silent 4 s after its last report.
@@ -363,6 +377,24 @@ for `dirtlathe estop`, and 4.78 s and 5.64 m for a people sensor that froze. The
 levers stuck. With the watchdog script stopped on the autopilot, the rover stood 3.46 s and 3.93 m later. None is longer than
 its "Longest" above but one of the SICK's (1.24 s; it was 1.16 s), which is in its table now.
 
+Measured again for 0.0.24 (GitHub's three runs of 30 December on commits 0f8c4dc and 359f315). After them came the rows marked
+*(release check, 30 Dec)* above: messages that make no sense or come late, the `opera` bridge, and a brake that stays on. None
+is part of a stop measured here, and the same tests ran again on the final code before it was released. The largest of the
+three: at rest 1.76 s and 1.68 m after the bridge was killed, 1.84 s and 1.56 m after the site's controller was, 1.75 s and
+1.52 m after the broker was, 1.33 s and 1.07 m after GPS was lost, 1.42 s and 1.20 m after a jump of 11 m, 0.99 s and 0.55 m for a stop that is ordered, 1.24 s and 0.96 m for a
+person near, 1.45 s and 1.17 m for the tilt stop, 0.90 s and 0.41 m for `dirtlathe estop`, and 5.00 s and 5.81 m for a people
+sensor that froze. The relay was off 1.66 s after a stop with the levers stuck. With the watchdog script stopped on the
+autopilot, the rover stood 3.45 s and 3.91 m later. All are under the 2 s the tests allow (the people sensor and the stopped
+watchdog script apart, which have limits of their own).
+
+Read again from the log of every firmware run that GitHub finished on 30 December, earlier code of that day among it (up to
+11 stops of each kind). What was longer than the tables of this page said is in them now, though not in their counts of runs:
+a frozen people sensor 5.15 s (they said 5.13 s), a lidar that fails 1.70 s (1.63 s), a SICK that repeats its scan 1.70 s and
+1.58 m (1.64 s and 1.54 m), 2.02 m left before somebody 3 m ahead (2.03 m), and, for the other kinds of control below, a wheel
+and travel lever 1.47 m after the bridge is killed and 4.21 m after the scripts stop (1.42 m and 4.15 m), pedals 0.95 m after
+the scripts stop (0.94 m), and down the 12 % slope a dozer 1.79 s after its bridge is killed (1.76 s), with the stops that are
+ordered and the stick let go of up to 0.03 s and 0.09 m longer.
+
 ### The other kinds of control
 
 One lever, a wheel with a travel lever, a wheel with pedals, and a dozer's controls ([DRIVE_CONTROLS.md](DRIVE_CONTROLS.md)),
@@ -375,22 +407,22 @@ are the longest:
 |---|---|---|---|---|
 | Runs | 18 | 18 | 16 | 15 |
 | A stop is ordered | 0.17 s, 0.18 m | 0.31 s, 0.29 m | 0.64 s, 0.64 m | 0.65 s, 0.63 m |
-| Bridge killed | 1.04 s, 1.30 m | 1.19 s, 1.42 m | 1.64 s, 2.24 m | **1.64 s, 2.27 m** |
-| The scripts stop on the autopilot | 0.36 s, 0.36 m | **3.16 s, 4.15 m** | 0.90 s, 0.94 m | 0.85 s, 0.97 m |
+| Bridge killed | 1.04 s, 1.30 m | 1.19 s, 1.47 m | 1.64 s, 2.24 m | **1.64 s, 2.27 m** |
+| The scripts stop on the autopilot | 0.36 s, 0.36 m | **3.16 s, 4.21 m** | 0.90 s, 0.95 m | 0.85 s, 0.97 m |
 | Turned round on the spot, off its line (27 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
 
 **Down a slope of 12 %** (30 December, the longest; `test_a_slope`). Only these two roll by themselves: the simulated drive
 of the other two holds them. "Now" is version 3 of `drive_controls.lua`, which brakes a machine that passes its
-`max_speed`; two runs of each kind. "Before" is version 2, four runs of each, two of them GitHub's.
+`max_speed` (version 4, which is released, also keeps the brake on once it stands); five runs of each kind, three of them GitHub's. "Before" is version 2, four runs of each, two of them GitHub's.
 
 | | Wheel, pedal, brake: before | now | Dozer: before | now |
 |---|---|---|---|---|
 | Fastest as it sets off, 1.3 m/s asked for | 2.15 m/s | 1.59 m/s | 2.15 m/s | 1.58 m/s |
-| A stop is ordered | 0.74 s, 0.63 m | 0.75 s, 0.69 m | 0.75 s, 0.64 m | 0.75 s, 0.63 m |
-| Bridge killed as it sets off, at its fastest | **2.09 s, 3.10 m** | 1.75 s, 2.29 m | **2.09 s, 3.06 m** | 1.76 s, 2.29 m |
-| MANUAL, the stick is let go of at 1 m/s | 1.15 s, 1.19 m | 1.10 s, 1.12 m | 1.12 s, 1.16 m | 1.10 s, 1.21 m |
+| A stop is ordered | 0.74 s, 0.63 m | 0.78 s, 0.70 m | 0.75 s, 0.64 m | 0.75 s, 0.63 m |
+| Bridge killed as it sets off, at its fastest | **2.09 s, 3.10 m** | 1.75 s, 2.29 m | **2.09 s, 3.06 m** | 1.79 s, 2.29 m |
+| MANUAL, the stick is let go of at 1 m/s | 1.15 s, 1.19 m | 1.11 s, 1.21 m | 1.12 s, 1.16 m | 1.13 s, 1.21 m |
 
-**Before, the 2 s limit was not kept on this slope**; now 0.24 s is left, with the brake assumed here (3 m/s2). The slope alone
+**Before, the 2 s limit was not kept on this slope**; now 0.21 s is left, with the brake assumed here (3 m/s2). The slope alone
 takes 1.2 m/s2 of that. On a steeper one, with a weaker brake or a load, the limit may not be kept: that was not tried. Each
 stood still for 4 s after its stop. In MANUAL version 1 let go of the brake with the stick, and the machine ran away (9.1 m/s
 after 5 s). On the flat version 3 was tried once with each: none was longer than the table above.
@@ -413,7 +445,8 @@ after 5 s). On the flat version 3 was tried once with each: none was longer than
    ArduPilot's documentation gives. Rover 4.7.3 takes them and keeps to them in its simulator; other versions have not
    been tried.
 2. **No sensing of people on the machine unless it has a lidar and the program declares it** (30 below), and a people
-   sensor that freezes is noticed only after 4 s (at 3 mph the machine takes up to 5.13 s and 5.93 m to come to rest after the freeze, and longer on a slow link);
+   sensor that freezes is noticed only after 4 s (at 3 mph the machine takes up to 5.15 s and 5.93 m to come to rest after the
+   freeze, and longer on a slow link);
    a Frigate that freezes behind it after about 3 s. One that crashes or loses its connection is noticed by the broker.
    People are kept safe by the cameras and phones of `dirtlathe sense`, if
    set up, and by the person with the RC kill. Without a lidar nothing on the machine sees anybody.
@@ -434,7 +467,8 @@ after 5 s). On the flat version 3 was tried once with each: none was longer than
 8. **The fence has a margin** for turning: 10 m unless `--fence-margin` says less.
 9. **`slow` rules** change the next order, not the one being driven.
 10. **`vda5050`, `nav2` and `opera` have weaker checks**: no stuck-lever or off-path check, a VDA 5050 robot may be
-    silent for 35 s, and ROS odometry has no fix quality. Not for this test.
+    silent for 35 s, and ROS odometry has no fix quality. An OPERA carrier's vessel that is already going up when a stop
+    or e-stop comes goes all the way up and down again, with the carrier held. Not for this test.
 11. **An unsecured broker** lets anybody on the network resume the machine. Use `dirtlathe broker`. The bridge
     refuses an open one on another computer; one on the machine's own computer is taken for a bench.
 12. **"Not stopping" is judged at 0.10 m/s, by the autopilot's position.** With an RTK fix a standing machine's

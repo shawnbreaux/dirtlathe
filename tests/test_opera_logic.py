@@ -391,6 +391,25 @@ def test_a_carrier_stopped_while_it_dumps_does_not_drive_on(ros_stubs):
     assert c.state == "driving" and xy(c.nav.sent[-1][0]) == [(0, 30)]
 
 
+def test_a_goal_accepted_while_the_next_order_is_taken_in_is_cancelled(ros_stubs, monkeypatch):
+    """Nav2 accepts the last order's goal just as the carrier takes in a new order. The goal is cancelled: the carrier
+    counted as held, and drove on to the old place, and no stop but an e-stop cancelled it."""
+    from dirtlathe.runtime import opera
+    c = carrier()
+    c.start([(0, 30), (60, 30)], {}, None)
+    c.pause(False)
+    late, real = [], opera.polygon_mask
+
+    def mask(*a):
+        """Nav2's answer comes while the new path is being looked at."""
+        if not late:
+            late.append(c.nav.accept())
+        return real(*a)
+    monkeypatch.setattr(opera, "polygon_mask", mask)
+    c.start([(0, 30), (60, 30), (100, 30)], {"window": WIN}, None)
+    assert late[0].cancelled and c.goal is None and c.state == "paused"
+
+
 # -- the excavator's trajectory handling -----------------------------------------------------------------------
 def excavator(points, times):
     """An Excavator adapter with a ready-made trajectory, wired to the stand-ins instead of ROS."""
@@ -446,3 +465,146 @@ def test_excavator_pause_resume_and_waiting(ros_stubs):
     finish(w.arm.accept(), error_code=-4)
     assert w.state == "failed" and w.order_error == "vehicleTrajectoryFailed" and w.fault is None
     assert np.isfinite(w.fraction())
+
+
+def planning(monkeypatch, order_s):
+    """An Excavator on the example site whose joint angles take so long to work out that an order takes about
+    `order_s` seconds to plan, and that order."""
+    from conftest import EXAMPLE, EXAMPLES
+
+    from dirtlathe.cli import load
+    from dirtlathe.grid import SiteGrid
+    from dirtlathe.runtime.opera import ExcavatorIK, MapFrame
+    m = load(EXAMPLE)
+    g = SiteGrid(m, EXAMPLES)
+    design = g.surface(m.site["design"], allow_gaps=True)
+    ok = np.argwhere(np.isfinite(design))
+    j, i = ok[len(ok) // 2]
+    x0, y0, u = float(g.xs[i]), float(g.ys[j]), 0.3048
+    e = excavator([], [])
+    e.__dict__.update(frame=MapFrame(u), g=g, design=design, ground=design + 1.0, step=0.1 / u, lift=0.6, state="idle")
+    e.odom.pose, e.odom.z = (x0, y0, 0.0), float(design[j, i])
+    order = {"window": [[x0 + 16, y0 - 3], [x0 + 22, y0 - 3], [x0 + 22, y0 + 3], [x0 + 16, y0 + 3]],
+             "target": {"surface": "design"}}
+    n = len(e.plan(order)[0])
+    real = ExcavatorIK.solve_any
+
+    def slow(self, *a):
+        """The real answer, late."""
+        time.sleep(order_s / n)
+        return real(self, *a)
+    monkeypatch.setattr(ExcavatorIK, "solve_any", slow)
+    return e, order
+
+
+def test_the_excavator_listens_while_it_plans(ros_stubs, monkeypatch):
+    """Planning an order takes seconds. The bridge's look for stops and heartbeats comes at least every 0.3 s all the
+    while. It did not come at all, so the bridge took the controller for lost after 0.8 s and dropped the order."""
+    e, order = planning(monkeypatch, 1.0)
+    at = [time.monotonic()]
+    e.urgent = lambda: at.append(time.monotonic()) or False
+    e.start([], order, None)
+    at.append(time.monotonic())
+    assert e.state == "paused" and e.points
+    assert at[-1] - at[0] > 0.9 and max(np.diff(at)) < 0.3
+
+
+def test_an_old_trajectory_accepted_while_the_next_order_is_planned_is_cancelled(ros_stubs, monkeypatch):
+    """A new order comes before the arm's controller has accepted the last order's trajectory. That one is cancelled
+    when it is accepted: it was kept, and the arm moved on it while the bridge was planning. An e-stop during the
+    planning finds the arm standing, and the new order waits to be released."""
+    e, order = planning(monkeypatch, 0.2)
+    e.start([], order, None)
+    e.pause(False)                                                    # sent, not answered yet
+    late = []
+
+    def urgent():
+        """The answer and an e-stop come while the new order is planned."""
+        if not late:
+            late.append(e.arm.accept())
+            e.estop()
+        return True
+    e.urgent = urgent
+    e.start([], order, None)
+    assert late[0].cancelled and e.goal is None and e.state == "paused" and len(e.arm.sent) == 1
+
+
+def test_a_damaged_order_fails_and_leaves_the_excavator_standing(ros_stubs, monkeypatch):
+    """An order whose pattern has no shape cannot be planned: it is reported as failed, and the plan of the order
+    before it is gone, so that a release does not run the old plan under the new order's name."""
+    e, order = planning(monkeypatch, 0.1)
+    e.start([], order, None)
+    with pytest.raises(KeyError):
+        e.start([], {**order, "target": {"pattern": "AAAA"}}, None)
+    assert e.state == "failed" and e.order_error == "cannotPlan" and not e.points
+    e.pause(False)
+    assert e.arm.sent == []
+
+
+@pytest.mark.parametrize("second", ["accepted", "refused", "first"])
+@pytest.mark.parametrize("kind", ["carrier", "excavator"])
+def test_a_goal_from_before_a_stop_is_never_kept(ros_stubs, kind, second):
+    """A goal is sent; a stop and a resume come before it is answered, so a second one is sent. The first, accepted only
+    now, is cancelled, whatever becomes of the second and whichever is answered first: it was kept, as the state was
+    "driving" again, and the next stop did not cancel it. The second is kept, and that stop does cancel it."""
+    if kind == "carrier":
+        m = carrier()
+        m.start([(0, 30), (60, 30)], {}, None)
+        client = m.nav
+    else:
+        m = excavator([{"swing_joint": 0.1 * k, "boom_joint": 0.0, "arm_joint": 1.0, "bucket_joint": 0.5}
+                       for k in range(5)], [1.0, 2.0, 3.0, 4.0, 5.0])
+        client = m.arm
+    m.pause(False)
+    m.pause(True)
+    m.pause(False)
+    assert len(client.sent) == 2
+    if second == "first":
+        new, old = client.accept(1), client.accept(0)
+    else:
+        old, new = client.accept(0), client.accept(1, accepted=second != "refused")
+    assert old.cancelled and not new.cancelled
+    assert m.state == ("waiting" if second == "refused" else "driving")
+    m.pause(True)
+    assert m.state == "paused" and m.goal is None and new.cancelled == (second != "refused")
+
+
+def test_a_late_refusal_does_not_wake_a_held_machine(ros_stubs):
+    """Nav2 refuses a goal only after the stop: the carrier stays held, and asks for nothing."""
+    c = carrier()
+    c.start([(0, 30), (60, 30)], {}, None)
+    c.pause(False)
+    c.pause(True)
+    c.nav.accept(accepted=False)
+    assert c.state == "paused"
+    c.tried_at -= 5
+    c.poll()
+    assert len(c.nav.sent) == 1
+
+
+@pytest.mark.parametrize("kind", ["Carrier", "Excavator"])
+def test_an_answer_that_is_there_at_once_does_not_freeze_the_bridge(ros_stubs, monkeypatch, kind):
+    """ROS may hand the answer to a goal request over on the thread that asked, which holds the lock: the bridge waited
+    for itself for ever, and heard no stop. The lock is the one the real constructor makes."""
+    import inspect
+
+    from dirtlathe.runtime import opera
+    made = [ln for ln in inspect.getsource(getattr(opera, kind).__init__).splitlines() if "self.lock =" in ln]
+    assert len(made) == 1
+    m = carrier() if kind == "Carrier" else excavator([{"swing_joint": 0.1, "boom_joint": 0.0, "arm_joint": 1.0,
+                                                       "bucket_joint": 0.5}], [1.0])
+    exec(made[0].strip(), {"threading": threading, "self": m})
+    if kind == "Carrier":
+        m.start([(0, 30), (60, 30)], {}, None)
+    h, server = Handle(), m.nav if kind == "Carrier" else m.arm
+
+    def at_once(goal, feedback_callback=None):
+        """The server's answer, there before anybody asks for it."""
+        f = Future()
+        f.resolve(h)
+        return f
+    monkeypatch.setattr(server, "send_goal_async", at_once)
+    t = threading.Thread(target=lambda: (m.pause(False), m.estop()), daemon=True)
+    t.start()
+    t.join(3)
+    assert not t.is_alive() and h.cancelled and m.state == "paused"

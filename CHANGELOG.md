@@ -5,14 +5,22 @@ before 1.0 any minor release may change the language.
 
 ## [Unreleased]
 
+## [0.0.24] - 2026-12-30
+
+**Faults that could miss a person or a stop, fixed. 0.0.23 and older have them: do not use those on a machine.** Nothing
+here has run on a real machine. **Coming from 0.0.23:** put this version on every computer of the site, and run
+`dirtlathe check` on every program again: it is stricter. A machine with one lever, pedals or a dozer's controls also needs
+`drive_controls.lua` on the autopilot's SD card. The broker's files, the watchdog script and the autopilot's settings for a
+machine with two levers are the same.
+
 - **`dirtlathe sicklidar`** reads a SICK TiM571 lidar over Ethernet on the machine's computer and tells an ArduPilot
   machine how far things are, for `lidar_stop`. When in doubt it tells nothing, and the machine stops. `--bench` tests the
   lidar on a table with a cardboard box. **Never run against a real SICK**: tried with a stand-in and ArduPilot's simulator
   ([docs/SICK_LIDAR.md](docs/SICK_LIDAR.md)).
 
 **Faults that could miss a person or a stop.** Found by another AI model, each checked against the code and fixed with a test
-that fails on the code before. **All but those of `drive_controls.lua` and `dirtlathe sicklidar`, which no
-release has yet, are in 0.0.23 and older: do not use those on a machine.** Table: "Failure by failure" in
+that fails on the code before. **All but those of `drive_controls.lua` and `dirtlathe sicklidar`,
+which are new in this release, are in 0.0.23 and older: do not use those on a machine.** Table: "Failure by failure" in
 [docs/SAFETY.md](docs/SAFETY.md), marked *(fault list, 30 Dec)*. Nothing here has run on a machine.
 
 - **People**: a radius below 0 no longer moves a person away, and a report without its sensor's name is a person everywhere,
@@ -21,21 +29,30 @@ release has yet, are in 0.0.23 and older: do not use those on a machine.** Table
 - **Stops**: `dirtlathe obstacle` says "stops" only when the controller's stop was heard, and a find with text for a place
   stops the work instead of raising an error. A VDA 5050 robot that missed a pause gets it again. An OPERA carrier no longer
   raises its vessel into an e-stop. A request to the page that says it is -1 bytes long is refused.
-- **`drive_controls.lua` is version 3: copy it to the SD card again** (it came with the entry below, so no release has version
-  1). In MANUAL the brake comes on when the stick is let go of; it rolled away down a slope in the simulator. A dozer begins a
-  turn on the spot only standing.
-- **A machine with pedals, or a dozer, is braked when it passes `max_speed`** (version 3 of the script). Down a 12 % slope in the
+- **`drive_controls.lua` is version 4: copy it to the SD card again** if you took an earlier copy from GitHub (no
+  release had one). In MANUAL the brake comes on when the stick is let go of; it rolled away down a slope in the simulator.
+  A dozer begins a turn on the spot only standing.
+- **A machine with pedals, or a dozer, is braked when it passes `max_speed`** (since version 3 of the script). Down a 12 % slope in the
   simulator it reached 2.15 m/s for 1.3 asked and stood 2.09 s after its bridge was killed, over the 2 s limit; now 1.59 m/s
-  and 1.76 s.
+  and 1.79 s.
 - **Where a machine is**: a VDA 5050 robot on another map has no position here (`vehicleOtherMap`); an OPERA arm needs an angle
   for each of its joints (`noJointAngles`); heights from an NMEA receiver are right on a site in feet; `stoptime` and
   `sicklidar` listen to the autopilot alone; an order stamped more than 5 s ahead is refused.
+- **`dirtlathe opera`, found while checking this release**: the excavator's bridge heard no stop and no controller while it
+  planned an order, and dropped every order that took over 0.8 s to plan; it now listens all the while. A goal that OPERA's
+  controller accepts late, after a stop or a newer one, is cancelled: the machine moved on it while it counted as held. A
+  damaged order fails (`cannotPlan`). Tried with OPERA's own ROS 2 packages in simulation; no OPERA machine has been tried.
+- **Rare cases, found by two more AI reviews of this release** (rows marked *(release check, 30 Dec)* in docs/SAFETY.md): the
+  controller refuses an old resume, as the machines do; an old "person, far away" no longer takes
+  the place of a person seen near or everywhere; the `opera` bridge cannot stand still when ROS answers at once; an order
+  that makes no sense ends the one before it; a find with an absurd size, or `movable` 0, stops the work; `sicklidar` does not
+  use a scan older than the newest; and `drive_controls.lua` keeps the brake on once the machine stands, until it is asked to
+  drive, applies it fully when the stick goes the other way in MANUAL, and when an output fails.
 - **`dirtlathe check` is stricter**: comparisons that can never hold, negative or impossible machine figures and `slow` speeds,
   and a machine named `all`, `machine`, `person` or `vehicle` are errors. Check your programs again.
 - **Smaller**: `dirtlathe blade` over ground partly unmeasured, and the error estimate of the receiver on the blade; the live
   map's last change; `preflight` with a lidar that reports no distance, or without a position; waiting that a clock set back
-  could prolong; one damaged phone entry that kept the console from starting, and sessions that never ran out while it ran;
-  `dirtlathe controls --class Dozer`.
+  could prolong; one damaged phone entry that kept the console from starting, and sessions that never ran out while it ran.
 - **`dirtlathe stoptime` and `preflight` connect again** to an autopilot on TCP that has been mute for 6 s, and say so. Seen once
   from the simulator on GitHub; the cause was not found.
 

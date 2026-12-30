@@ -106,13 +106,17 @@ end
 armed, estop, mode = true, false, 10
 broken = true
 run(1000, 0)
-assert(next(pulse) == nil and #texts == 1 and texts[1][1] == 2, "an error: no pulse, so trim, and said once")
+assert(pulse[1] == 1500 and pulse[3] == nil, "an error: neutral, and no pulse for the turn, so trim")
+assert(#texts == 1 and texts[1][1] == 2, "said once")
 broken = false
 run(20, 0) is("and it goes on", 1700, 1400)
 asks(0 / 0, 0) run(20, 0)
-assert(pulse[1] == nil and pulse[3] == nil, "not a number: no pulse")
+assert(pulse[1] == 1500 and pulse[3] == nil, "not a number: neutral")
+asks(750, 250) params.SERVO3_MAX = nil run(20, 1)
+assert(pulse[1] == 1500, "the turn cannot be worked: it does not drive on without")
+params.SERVO3_MAX = 1900
 func[8] = 96 run(20, 0)
-assert(next(pulse) == nil, "two kinds at once: neither")
+assert(pulse[1] == 1500 and pulse[3] == nil and pulse[8] == nil, "two kinds at once: neither, and neutral")
 
 -- A pedal, a selector and a brake. is(): steering (ArduPilot's own: nil), pedal, selector, brake.
 local function box(functions) setup(functions, { [3] = true, [5] = true }) end
@@ -153,6 +157,15 @@ scaled[70] = 0
 mode = 0
 run(20, 1) sees("the stick let go of in MANUAL: brake fully on", 1100, 1900, 1100)
 run(1200, 0) sees("and it stays on", 1100, 1900, 1100)
+scaled[70] = -3
+run(20, 1) sees("the stick a hair the other way in MANUAL: brake fully on too", 1100, 1900, 1100)
+mode, scaled[70] = 10, 0
+run(1200, 0)
+run(20, 0.16) sees("stands, and one speed is a hair too high: the brake stays on", 1100, 1900, 1100)
+run(600, 0.16) sees("nor does it let go later", 1100, 1900, 1100)
+scaled[70] = 50 run(20, 0) scaled[70] = 0
+run(20, 0.1) sees("a touch of throttle, and it stands: brake on", 1100, 1900, 1100)
+mode = 0
 scaled[70] = 50
 run(20, 3) sees("a person may drive faster", 1500, 1900, 1900)
 run(20, 0) sees("the stick pushed again", 1500, 1900, 1900)
@@ -184,6 +197,11 @@ run(2000, 0.5) is("a turn touched as it rolls in neutral: the brake stays on", 1
 run(480, 0) is("not before it has stood still for a moment", 1500, 1100, 1500, 1100)
 run(100, 0) is("now it turns", 1540, 1180, 1500, 1900)
 run(100, 0.6) is("its middle moves a little as it does", 1540, 1180, 1500, 1900)
+params.SERVO4_MAX = nil
+run(20, 0) assert(pulse[5] == 1100, "an output fails as it turns on the spot: brake on")
+params.SERVO4_MAX = 1900
+run(20, 0.5) is("and after it, not before it stands", 1500, 1100, 1500, 1100)
+run(600, 0) is("then it turns again", 1540, 1180, 1500, 1900)
 run(20, 0.9) is("rolling away: brake on", 1500, 1100, 1500, 1100)
 run(400, 0.5) is("and on until it stands", 1500, 1100, 1500, 1100)
 

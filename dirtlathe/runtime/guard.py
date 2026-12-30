@@ -128,7 +128,10 @@ def _points(value: Any, what: str) -> None:
 
 def _number(v: Any) -> bool:
     """A finite number (and not true or false, which Python counts as numbers)."""
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:                                  # a whole number of over 308 digits
+        return False
 
 
 class Guard:

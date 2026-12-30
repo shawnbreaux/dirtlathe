@@ -32,6 +32,7 @@ import math
 import threading
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,6 +48,7 @@ from .bus import Bus, tolerant
 # that cannot be set: by the time of day, a computer clock put back hid a lost link for as long as it was put back.
 STALE_S = 1.0
 NAV_RETRIES = 3               # an aborted goal is retried this many times (2 s apart) before the order fails
+LISTEN_S = 0.05               # while it plans, the excavator's bridge looks for stops and heartbeats this often
 UNAVAILABLE_S = 10.0          # a missing action server is reported after this, and still retried
 OPERA_JOINT_SPEED = {"swing_joint": 1.1, "boom_joint": 0.45, "arm_joint": 1.1, "bucket_joint": 1.1}  # rad/s
 ARM_JOINTS = tuple(OPERA_JOINT_SPEED)       # the joints the arm is moved by: no angle for one, no arm
@@ -303,6 +305,8 @@ class Carrier:
 
     held = False                             # told to hold (a stop, an e-stop) and not released since
 
+    asked = 0                     # the number of the newest goal request; one more too when a goal is cancelled
+
     def __init__(self, ros: Ros, ns: str, frame: MapFrame, dump: bool = False, dump_angle_deg: float = 60.0,
                  line_step_m: float = 0.25):
         """Create the Nav2 action clients, the speed-limit publisher and, with `dump`, the vessel client.
@@ -333,7 +337,7 @@ class Carrier:
         self.state = "idle"                  # idle | driving | waiting (for Nav2) | paused | dumping | done | failed
         self.waiting_since = self.tried_at = 0.0
         self.aborts = 0
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()          # ROS may answer a goal request on the spot: see `_send`
         self.total = 1
         self.max_speed: float | None = None
         self.speed_at = 0.0
@@ -398,7 +402,8 @@ class Carrier:
         With a vessel, the step that ends nearest the centre of the deposit is marked to dump there. The carrier is
         left paused; the bridge releases it when it is safe to move.
         """
-        self._cancel()
+        with self.lock:
+            self._cancel()
         win = order.get("window")
         inside = (lambda x, y: bool(polygon_mask([tuple(p) for p in win], np.array([x]), np.array([y]))[0, 0])) \
             if win else (lambda x, y: False)
@@ -422,6 +427,7 @@ class Carrier:
         if not steps:
             steps = [{"mode": "nav", "poses": [self.frame.to_map(*path[0])], "dump": False}]
         with self.lock:
+            self._cancel()                            # one sent since the cancel above, at the end of a step
             self.steps, self.k, self.left, self.aborts = steps, 0, list(steps[0]["poses"]), 0
             self.total = sum(len(st["poses"]) + st["dump"] for st in steps)
             self.max_speed, self.speed_at = max_speed_ms, 0.0
@@ -465,8 +471,11 @@ class Carrier:
             self._wait_retry()
             return
         self.state, self.sent = "driving", len(chunk)
+        self.asked += 1
+        # An answer that is already there is given to `_accepted` at once, on this thread, which holds the lock: hence
+        # an RLock. With a plain one the bridge stood still for good, deaf to every stop, and the goal drove on.
         fut = client.send_goal_async(goal, feedback_callback=fb)
-        fut.add_done_callback(self._accepted)
+        fut.add_done_callback(lambda f, n=self.asked: self._accepted(f, n))
 
     def _wait_retry(self) -> None:
         """Note that Nav2 could not take the goal. `poll` tries again."""
@@ -507,10 +516,16 @@ class Carrier:
                 if passed > 0:
                     self.left, self.sent = self.left[passed:], self.sent - passed
 
-    def _accepted(self, fut) -> None:
-        """Nav2 has answered a goal request: keep the goal's handle, or retry if it was refused."""
+    def _accepted(self, fut, n: int) -> None:
+        """Nav2 has answered goal request number `n`: keep the goal's handle, or retry if it was refused. An answer to a
+        request that has been cancelled or replaced since (`asked`) counts for nothing: such a goal is cancelled now.
+        Going by the state alone, one asked for before a stop and accepted after the resume was kept."""
         h = fut.result()
         with self.lock:
+            if n != self.asked:
+                if h.accepted:
+                    h.cancel_goal_async()
+                return
             if not h.accepted:                          # e.g. Nav2 not active yet: try again shortly
                 self._wait_retry()
                 return
@@ -596,7 +611,8 @@ class Carrier:
                 self._send()
 
     def _cancel(self) -> None:
-        """Cancel the goal that is running, if any."""
+        """Cancel the goal that is running, if any, and one that is asked for and not answered yet (when it is)."""
+        self.asked += 1
         if self.goal is not None:
             self.goal.cancel_goal_async()
             self.goal = None
@@ -648,6 +664,11 @@ def _wait(fut, timeout: float):
 class Excavator:
     """An OPERA excavator (ZX200) as a bridge adapter: the bucket tip follows the order's target surface."""
 
+    asked = 0                     # as for the carrier: which goal request still counts
+
+    # Called while an order is planned, which takes seconds; the bridge puts its own here (see `run_bridge`).
+    urgent: Callable[[], bool] = staticmethod(lambda: False)
+
     def __init__(self, ros: Ros, ns: str, frame: MapFrame, model: Model, base_dir: str, broker: str,
                  urdf: str | None = None, step_m: float = 0.1, lift_m: float = 0.6, speed_scale: float = 0.5,
                  joint_speed: dict[str, float] | None = None):
@@ -691,7 +712,7 @@ class Excavator:
         self.state = "idle"
         self.waiting_since = self.tried_at = 0.0
         self.reason: str | None = None
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()          # ROS may answer a goal request on the spot: see `_send`
 
     # As for the carrier: position from odometry, no fix quality.
     pose = property(lambda self: self.odom.pose)
@@ -819,6 +840,7 @@ class Excavator:
                 strokes.append((a, r_hi.max() + spacing / 2, r_hi.min() - spacing / 2))
             a += da
         out_q, targets = [], []
+        listened = -math.inf
         for a, r1, r0 in strokes:
             line = []
             for r in np.arange(r1, r0 - 1e-9, -self.step * u):
@@ -836,6 +858,12 @@ class Excavator:
             above = [line[0][3] + [0, 0, self.lift], line[-1][3] + [0, 0, self.lift]]
             seq = [(above[0], None), *[(p, (sx, sy, h)) for sx, sy, h, p in line], (above[1], None)]
             for p, tgt in seq:
+                if time.monotonic() - listened >= LISTEN_S:
+                    # A stop is acted on now, and the heartbeats are heard: they went unread for as long as this took,
+                    # so that every order that took over 0.8 s to plan was dropped for a lost controller. The arm
+                    # stands meanwhile (`start`), so there is no need to give the plan up.
+                    listened = time.monotonic()
+                    self.urgent()
                 sol = self.ik.solve_any(p, q, prefer)
                 if sol is None:
                     if tgt is None:
@@ -858,12 +886,21 @@ class Excavator:
     # -- adapter ----------------------------------------------------------------------------------
     def start(self, path: list[tuple[float, float]], order: dict, max_speed_ms: float | None) -> None:
         """Plan the order. The arm is left paused, or the order is failed with the reason it cannot be planned."""
-        self._cancel()
+        with self.lock:
+            # A trajectory of the last order that the arm's controller accepts only now is cancelled (`_accepted`). It
+            # was kept, and the arm moved on it all the while the new one was planned.
+            self.state = "planning"
+            self._cancel()
         try:
             self.points, self.times, self.targets = self.plan(order)
             self.state, self.reason, self.sent_from = "paused", None, 0
         except ValueError as e:
             self.points, self.times, self.state, self.reason = [], [], "failed", str(e)
+        except Exception:
+            # A damaged order (a pattern with no shape) fails like the others, and the last order's plan goes with it.
+            # The caller says what was wrong with the message.
+            self.points, self.times, self.state, self.reason = [], [], "failed", "cannotPlan"
+            raise
 
     def _send(self) -> None:
         """Send the trajectory from the point reached so far. After a pause the arm first gets time to move back onto
@@ -896,13 +933,19 @@ class Excavator:
                                                   time_from_start=Duration(sec=int(sec),
                                                                            nanosec=int((sec % 1) * 1e9))))
         self.state, self.started, self.t_base, self.lead = "driving", time.monotonic(), t0, lead
+        self.asked += 1
         fut = self.arm.send_goal_async(self.FJT.Goal(trajectory=tr))
-        fut.add_done_callback(self._accepted)
+        fut.add_done_callback(lambda f, n=self.asked: self._accepted(f, n))
 
-    def _accepted(self, fut) -> None:
-        """The arm controller has answered a trajectory request: keep the goal's handle, or retry if it was refused."""
+    def _accepted(self, fut, n: int) -> None:
+        """The arm controller has answered trajectory request number `n`: keep the goal's handle, or retry if it was
+        refused. An answer to one cancelled or replaced since counts for nothing, as for the carrier."""
         h = fut.result()
         with self.lock:
+            if n != self.asked:
+                if h.accepted:
+                    h.cancel_goal_async()
+                return
             if not h.accepted:                          # e.g. the controller not active yet: try again
                 if self.state != "waiting":
                     self.state, self.waiting_since = "waiting", time.monotonic()
@@ -934,7 +977,8 @@ class Excavator:
         return int(np.searchsorted(self.times, t, side="right"))
 
     def _cancel(self) -> None:
-        """Cancel the trajectory that is running, if any."""
+        """Cancel the trajectory that is running, if any, and one asked for and not answered yet (when it is)."""
+        self.asked += 1
         if self.goal is not None:
             self.goal.cancel_goal_async()
             self.goal = None
@@ -946,6 +990,7 @@ class Excavator:
         with self.lock:
             if on and self.state == "waiting":
                 self.state = "paused"
+                self._cancel()
             elif on and self.state == "driving":
                 self.sent_from = min(self._progress_index(), len(self.points) - 1)
                 self.state = "paused"

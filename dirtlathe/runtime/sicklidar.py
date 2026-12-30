@@ -267,6 +267,10 @@ class Sick:
             self._lost(now, f" that can be read ({e})")
             return None
         late = self._late(got, now)
+        if late == math.inf:
+            self.dropped = "it sends an older scan again"
+            self._lost(now, ": it sends old ones again")
+            return None
         if got.counter == self.counter:
             self.dropped = "it sends the same scan again and again"
             self._lost(now, ": it sends the same one again and again")
@@ -289,10 +293,12 @@ class Sick:
             raise ConnectionError(f"no scan for {LOST_S:g} s{what}")
 
     def _late(self, scan: Scan, now: float) -> float:
-        """How much longer this scan was on its way than the quickest one, by the lidar's own clock."""
+        """How much longer this scan was on its way than the quickest one, by the lidar's own clock. Endless for one
+        from before the newest: two old scans sent in turn passed for new ones, each time as if the lidar had been
+        started again. One that is started again hangs up, and is connected to anew."""
         step = (scan.clock_us - self.clock) % 2**32 / 1e6 if self.clock is not None else 0.0
-        if step > 60.0:                                   # its clock went back: it was started again
-            self.lead, step = math.inf, 0.0
+        if step > 60.0:                                   # its clock went back
+            return math.inf
         self.clock, self.ran = scan.clock_us, self.ran + step
         lead = now - self.ran
         self.lead = min(self.lead + DRIFT * step, lead)

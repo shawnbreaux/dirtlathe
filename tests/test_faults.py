@@ -1465,7 +1465,7 @@ def test_people_sensors_are_kept_track_of_only_up_to_a_number():
     assert "gate" in c.sensor_seen
     c.handle("dirtlathe/v0/s/detection", wire.detection("s", "cam3", 2, "person", 40.0, 40.0))
     assert c.people["cam3"][:2] == (40.0, 40.0)                                # the known ones are still heard
-    c.handle("dirtlathe/v0/s/safety", wire.safety("s", 1, "resume", "looked"))
+    c.handle("dirtlathe/v0/s/safety", wire.safety("s", 1, "resume", "looked", ts=time.time()))
     assert rc.MORE_SENSORS not in c.people
 
 
