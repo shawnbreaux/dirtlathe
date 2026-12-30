@@ -293,6 +293,10 @@ def test_the_blade_height_can_come_from_a_second_gps():
             assert watch(v, 1.3) is None
             rover.gps2 = (round(102.0 * FT * 1000), 6)
             assert watch(v, 0.6) == pytest.approx(102.0, abs=0.01)
+            rover.gps2 = (round(101.0 * FT * 1000), 6, 400)                  # RTK fixed, and 40 cm off by its own word
+            assert watch(v, 1.3) is None
+            rover.gps2 = (round(101.0 * FT * 1000), 6, 14)
+            assert watch(v, 0.6) == pytest.approx(101.0, abs=0.01)
             rover.gps2 = None                                                # the antenna cable comes off
             assert watch(v, 1.3) is None
         finally:

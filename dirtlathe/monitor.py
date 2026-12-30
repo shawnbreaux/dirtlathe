@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import math
 import os
 import queue
 import sys
@@ -418,9 +419,9 @@ def _relay(fr: Frames, bus, site: str, rec, clients: list, lock: threading.Lock,
     connections, until the site ends.
     """
     from .runtime.bus import tolerant
-    last_push, dirty_map = 0.0, False
-    while True:
-        changed = False
+    last_push, dirty_map = -math.inf, False
+    changed = False                 # kept from one round to the next until it is shown: the last change was not, if it
+    while True:                     # came within 0.2 s of the one before and no other message followed
         for topic, msg in bus.drain(0.05):
             with tolerant(topic):
                 if topic == f"sim/{site}/end":
@@ -430,10 +431,10 @@ def _relay(fr: Frames, bus, site: str, rec, clients: list, lock: threading.Lock,
                 k = fr.feed(topic, msg)
                 changed = changed or k is not None
                 dirty_map = dirty_map or k == "map"
-        now = time.time()
+        now = time.monotonic()
         # At most five frames a second, however fast messages arrive.
         if changed and now - last_push >= 0.2:
-            last_push = now
+            last_push, changed = now, False
             f = fr.frame(full=dirty_map)
             if rec is not None:
                 try:

@@ -153,7 +153,8 @@ def test_the_position():
     assert of(position_checks(gps, False, calm, (5, 5), yard, 6))["autopilot's position"] is False
     for bad in ({"fix_type": 5}, {"h_acc": 400}):
         assert of(position_checks(SimpleNamespace(**{**vars(gps), **bad}), True, calm, (5, 5), yard, 6))["fix"] is False
-    assert of(position_checks(None, None, None, None, yard, 6)) == {"fix": False, "autopilot's position": None}
+    assert of(position_checks(None, None, None, None, yard, 6)) == {
+        "fix": False, "autopilot's position": None, "standing still": False, "on the site": False}   # nothing came
 
 
 def test_a_mark_needs_two_good_readings_ten_minutes_apart():
@@ -234,7 +235,8 @@ def test_against_the_stand_in_vehicle(tmp_path, capsys):
         assert json.loads(marks.read_text())["off_m"] < 0.02
         rover.pos_on = rover.gps_on = False                            # nothing comes any more: nothing passes
         gone = of(run_preflight(model, "dz1", url, frame, 0, mark=(50.0, 50.0), seconds=1.5))
-        assert gone["fix"] is False and gone["known mark"] is False and "on the site" not in gone
+        assert gone["fix"] is False and gone["known mark"] is False
+        assert gone["on the site"] is False and gone["standing still"] is False
         rover.pos_on = rover.gps_on = True
         # Set to the receiver's heading, with a receiver that has two antennas: one of them has no sky, then both have.
         assert "receiver's heading" not in got

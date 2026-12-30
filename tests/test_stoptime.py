@@ -118,15 +118,19 @@ def test_a_fix_counts_from_when_the_autopilot_got_it(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(stoptime.time, "monotonic", lambda: now[0])
     v = Listener.__new__(Listener)
-    v.system, v.origin, v.fix_stamp, v.now, v.newest = 1, None, 0, {}, {}
+    v.system, v.component, v.origin, v.fix_stamp = 1, 1, None, 0
+    v.now, v.newest = {}, {}
     v.track, v.fixes, v.changes, v.leads = deque(), deque(), deque(), deque(maxlen=50)
 
-    def hear(kind, at, lat=344459000, lon=-857197000, **more):
+    def hear(kind, at, lat=344459000, lon=-857197000, part=1, **more):
         """One message, read at `at`."""
         now[0] = at
-        v.take(Msg(get_srcSystem=lambda: 1, get_type=lambda: kind, lat=lat, lon=lon, **more))
+        v.take(Msg(get_srcSystem=lambda: 1, get_srcComponent=lambda: part, get_type=lambda: kind, lat=lat, lon=lon,
+                   **more))
     hear("GPS_RAW_INT", 999.9, lat=0, lon=0, fix_type=3, time_usec=49_800_000)      # a fix without a place: not one
     assert v.origin is None and not v.fixes
+    hear("GLOBAL_POSITION_INT", 999.95, part=191, time_boot_ms=1)      # another part
+    assert v.origin is None and not v.track and not v.newest.get("GLOBAL_POSITION_INT")
     hear("GPS_RAW_INT", 1000.0, fix_type=6, time_usec=49_900_000)          # no position report yet: when it was read
     hear("GLOBAL_POSITION_INT", 1000.01, time_boot_ms=50_000)              # its clock is 950.01 s behind this one
     hear("GLOBAL_POSITION_INT", 1000.25, time_boot_ms=50_100)              # read late: does not count
@@ -273,3 +277,32 @@ def test_stoptime_by_itself_speaks_mavlink_2():
     env = {k: v for k, v in os.environ.items() if k != "MAVLINK20"}
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=60)
     assert done.stdout.split() == ["2.0", "True"], done.stderr
+
+
+def test_a_connection_that_stays_mute_is_made_again(monkeypatch, capsys):
+    """Taken, and then not a word: seen once from ArduPilot's simulator. The second connection is answered."""
+    pytest.importorskip("pymavlink")
+    import socket
+    import threading
+
+    from pymavlink.dialects.v20 import ardupilotmega
+
+    from dirtlathe.runtime import stoptime
+    monkeypatch.setattr(stoptime, "MUTE_S", 0.6)
+    beat = ardupilotmega.MAVLink(None, srcSystem=1, srcComponent=1).heartbeat_encode(10, 3, 0, 0, 4)
+    beat = beat.pack(ardupilotmega.MAVLink(None, srcSystem=1, srcComponent=1))
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def answer():
+            """Nothing to the first, a heartbeat to the second."""
+            first, _ = server.accept()
+            second, _ = server.accept()
+            second.sendall(beat)
+            first.close()
+            while second.recv(1000):
+                pass
+            second.close()
+        t = threading.Thread(target=answer, daemon=True)
+        t.start()
+        stoptime.Listener(f"tcp:127.0.0.1:{server.getsockname()[1]}", timeout=8.0).close()
+        t.join(5)
+    assert not t.is_alive() and "connecting again" in capsys.readouterr().out

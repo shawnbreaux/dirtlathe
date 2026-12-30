@@ -182,6 +182,10 @@ class GradeBox:
             return Command(self._mm(high), self._tilt(slope, 0.0), "carry", high)
         self.grading = True
         across, _, want = found
+        # Part of the edge may be over ground nobody measured (not a number): it is graded by the part that is not, as
+        # `Surface.held` does it. The middle always has a height (`Surface.under`).
+        known = np.isfinite(want)
+        across, want = across[known], want[known]
         high = z - float(np.max(want - across * slope))
         wanted = 0.0
         if self.tilt and len(across) > 2:

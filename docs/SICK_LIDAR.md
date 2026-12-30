@@ -98,7 +98,12 @@ a scratched or damaged window. Look at the hood.
 
 **When it cannot be sure, it says nothing**, and the machine stops within about 2 s (`lidarSilent`): no scan, the same
 scan again, one more than 0.25 s old, one that is garbled, a fault or a window too dirty that the lidar reports, or more
-than 1 beam in 20 that cannot measure. It connects again by itself. The machine still waits for a person's `resume`.
+than 1 beam in 20 that cannot measure, or more than 3 degrees of them side by side (16 cm at 3 m; a person's width, 40 cm,
+at 7.6 m). It connects again by itself. The machine still waits for a person's `resume`.
+
+**Its view is taken from the first scan** and has to stay that. A lidar set to look over less while the program runs is not
+used any more: if that is meant, do the bench test again and start the program again. One that looks over less than the whole
+270 degrees from the start is used, with a warning on the screen. Read it: the machine is blind in the rest.
 
 **What it cannot tell:** a beam that comes back with nothing means "nothing there" and also "too dark, or too far". Dark
 things are seen to about 8 m, bright ones to 25 m (SICK's figures). Heavy rain or dust may stop the machine for nothing, or

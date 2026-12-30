@@ -158,6 +158,8 @@ PACE_S = 0.2                          # a speed the lidar has lowered is sent ag
 def lean(roll: float, pitch: float) -> float:
     """How far a machine leans, whichever way, from its roll and pitch (radians): the slope of the plane it stands on,
     as rise over run. Infinite once it lies on its side or beyond."""
+    if not (math.isfinite(roll) and math.isfinite(pitch)):
+        return math.inf                                  # not a number: how it leans is not known, so too far
     up = math.cos(roll) * math.cos(pitch)                # the cosine of the angle between its own "up" and the real one
     return math.inf if not up > 1e-6 else math.sqrt(max(0.0, 1.0 - up * up)) / up
 
@@ -554,7 +556,10 @@ class Vehicle:
             self.over_since = (self.over_since or now) if slope > self.max_slope else None
             self.rolled_since = (self.rolled_since or now) if slope > ROLLED_SLOPE else None
         elif t == "GPS2_RAW" and self.blade_gps2 and msg.fix_type >= self.min_fix:
-            self._height(msg.alt)                      # the antenna on the blade, and only on a fix good enough
+            # The antenna on the blade, only on a fix good enough, and, as for the first receiver, only while its own
+            # error estimate is what RTK gives (0: it gives none).
+            if self.min_fix < 5 or (getattr(msg, "h_acc", 0) or 0) / 1000.0 <= MAX_H_ACC_M:
+                self._height(msg.alt)
         elif t == "GPS_RAW_INT":
             self.fix, self.fix_at = msg.fix_type, now
             self.h_acc = (getattr(msg, "h_acc", 0) or 0) / 1000.0

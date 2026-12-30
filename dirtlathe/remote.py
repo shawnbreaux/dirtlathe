@@ -168,6 +168,12 @@ def _hash(secret: str) -> str:
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+def _whole(d: Any) -> bool:
+    """Whether a device's entry has all that is used of it, each of the right kind."""
+    return (isinstance(d, dict) and isinstance(d.get("hash"), str) and isinstance(d.get("name"), str)
+            and all(isinstance(d.get(k, 0), (int, float)) for k in ("paired", "seen")) and "paired" in d)
+
+
 class Devices:
     """The paired devices and the pairing codes outstanding. Every method is thread-safe.
 
@@ -176,14 +182,15 @@ class Devices:
     """
 
     def __init__(self, path: str):
-        """Load the devices paired before, dropping any unused for `SESSION_S`."""
+        """Load the devices paired before, dropping any unused for `SESSION_S` and any entry that is damaged (that phone
+        pairs again; one such entry kept the whole console, its e-stop included, from starting)."""
         self.path = path
         self.lock = threading.Lock()
         self.codes: dict[str, float] = {}           # code: when it stops working
         self.devices: dict[str, dict[str, Any]] = {}
         # No file yet, or one that cannot be read: start with no devices (they pair again) rather than not start.
-        with contextlib.suppress(OSError, ValueError, AttributeError), open(path, encoding="utf-8") as f:
-            self.devices = dict(json.load(f).get("devices") or {})
+        with contextlib.suppress(OSError, ValueError, TypeError, AttributeError), open(path, encoding="utf-8") as f:
+            self.devices = {i: d for i, d in json.load(f)["devices"].items() if _whole(d)}
         self.by_hash = {d["hash"]: i for i, d in self.devices.items()}
         self.written: dict[str, float] = {}         # device id: when its "seen" was last written
         self._expire(time.time())
@@ -248,6 +255,10 @@ class Devices:
             if dev_id is None:
                 return None
             now = time.time()
+            # Looked at here too, and not only when the console starts or a phone is paired: it may run for years.
+            self._expire(now)
+            if dev_id not in self.devices:
+                return None
             self.devices[dev_id]["seen"] = now
             if now - self.written.get(dev_id, 0) > SEEN_WRITE_S:      # not a disk write per request
                 self.written[dev_id] = now

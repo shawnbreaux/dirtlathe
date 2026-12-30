@@ -139,6 +139,16 @@ run(20, nil) sees("its speed not known", 1100, 1500, 1100)
 run(1200, 0)
 scaled[70] = 0
 run(1200, 0) sees("stands with nothing asked: the brake is on", 1100, 1100, 1100)
+scaled[70] = 50
+run(600, 0) run(600, 0) sees("forward again", 1500, 1900, 1900)
+scaled[70] = 0
+run(20, 1) sees("nothing asked in AUTO: its speed is ArduPilot's to hold", 1100, 1900, 1900)
+mode = 0
+run(20, 1) sees("the stick let go of in MANUAL: brake fully on", 1100, 1900, 1100)
+run(1200, 0) sees("and it stays on", 1100, 1900, 1100)
+scaled[70] = 50
+run(20, 0) sees("the stick pushed again", 1500, 1900, 1900)
+mode = 10
 now = 4294967296 - 100                                       -- the clock wraps in the middle of a shift
 mode = 4 run(20, 0) mode = 10
 scaled[70] = 50
@@ -160,5 +170,13 @@ asks(500, 500)
 run(20, 0) is("and forward again: a gear, brake on", 1500, 1100, 1900, 1100)
 mode = 4
 run(20, 1) is("a hold", 1500, 1100, 1500, 1100)
+mode = 0
+asks(100, -100)
+run(2000, 0.5) is("a turn touched as it rolls in neutral: the brake stays on", 1500, 1100, 1500, 1100)
+run(480, 0) is("not before it has stood still for a moment", 1500, 1100, 1500, 1100)
+run(100, 0) is("now it turns", 1540, 1180, 1500, 1900)
+run(100, 0.6) is("its middle moves a little as it does", 1540, 1180, 1500, 1900)
+run(20, 0.9) is("rolling away: brake on", 1500, 1100, 1500, 1100)
+run(400, 0.5) is("and on until it stands", 1500, 1100, 1500, 1100)
 
 print("all ok")

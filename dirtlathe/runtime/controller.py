@@ -77,6 +77,7 @@ SENSOR_LATE_S = 1.0
 # of its own, and is not ignored either: see `Controller.detection`.
 MAX_SENSORS = 1024
 MORE_SENSORS = "(more sensors)"
+NO_NAME = "(no name)"            # what stands in `people` for messages that do not say which sensor they come from
 REPORT_LOG_LINES = 1000    # log lines the final report repeats (all of them were printed as they happened)
 CHILD_EXIT_S = 5.0         # how long the baseline's child process gets to end when asked, before it is killed
 
@@ -118,6 +119,16 @@ def _keeps_apart(node: Any) -> bool:
 def _has_people_rule(model: Model) -> bool:
     """Whether the program has any rule whose `when` condition asks how near people are."""
     return any(_uses_proximity(r.get("when")) for r in model.rules.values())
+
+
+def _finite(v: Any) -> bool:
+    """Whether a value from a message is a finite number (true and false, which Python counts as numbers, are not)."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _amount(v: Any) -> bool:
+    """Whether it is a size or a mass: a finite number, and not below 0."""
+    return _finite(v) and v >= 0
 
 
 class Controller(Sim):
@@ -338,6 +349,7 @@ class Controller(Sim):
         elif kind == "safety" and msg.get("command") == "resume":
             self.sensor_beat.clear()                      # a sensor's clock may have been set since: measured afresh
             self.people.pop(MORE_SENSORS, None)           # one sensor too many: a person has looked, and says go on
+            self.people.pop(NO_NAME, None)                # and so for a message without a name
             if "delay" in self.open_stop:
                 self.log("work resumed")
             self._close("delay")
@@ -416,8 +428,16 @@ class Controller(Sim):
         sensor saw then: a person in it is still believed, a "nobody" is not, and neither makes the sensor heard
         from now. Its silence is then noticed as any other (`proximity`).
         """
-        sensor = str(msg["sensor"])[:100]
-        if sensor == MORE_SENSORS or (
+        sensor = str(msg.get("sensor") or "")[:100]
+        if not sensor:
+            # Nobody knows whose word this is, so no later "clear" can take it back: a person everywhere until a
+            # person's resume, as below. It was thrown away, and the last "nobody" went on being believed.
+            if NO_NAME not in self.people:
+                self.log("a people sensor's message without the sensor's name: treated as seeing a person everywhere, "
+                         "until a resume")
+            self.people[NO_NAME] = (0.0, 0.0, math.inf)
+            return
+        if sensor in (MORE_SENSORS, NO_NAME) or (
                 sensor not in self.sensor_seen and sensor not in self.people and sensor not in self.expected
                 and len(self.sensor_seen.keys() | self.people.keys()) >= MAX_SENSORS):
             # One name too many (`MAX_SENSORS`). Nothing is kept for it, so the memory stays as it is; and since what
@@ -438,6 +458,9 @@ class Controller(Sim):
             where = None if what == "clear" else (float(msg["x"]), float(msg["y"]), float(msg.get("radius") or 0.0))
             if where is not None and not all(math.isfinite(v) for v in where):
                 raise ValueError("a position that is not a number")
+            if where is not None and where[2] < 0:
+                # The radius is taken off the distance: one of -50 put a person beside the machine 50 ft away.
+                raise ValueError("a radius below 0")
             # The time is read here too: with one that cannot be read the whole message was dropped, a person in it
             # included, and the sensor's last "nobody" went on being believed.
             stamp = wire.parse_ts(msg["timestamp"]) if msg.get("timestamp") else 0.0
@@ -483,16 +506,26 @@ class Controller(Sim):
     def obstacle(self, msg: dict) -> None:
         """Something found in the ground. Work goes on if a machine here can move it; otherwise every machine is
         stopped (a site stop, as `dirtlathe delay`) and the stoppage is recorded, until a resume. See
-        `dirtlathe.obstacle` for the rule."""
-        from ..obstacle import judge
-        kind = str(msg.get("kind") or "other")
-        v = judge(self.m.machines, kind, msg.get("sizeM"), msg.get("massKg"), msg.get("movable"), msg.get("machine"),
-                  self.working())
-        where = f" at ({msg['x']:.0f}, {msg['y']:.0f})" if msg.get("x") is not None and msg.get("y") is not None \
-            else ""
-        note = v.why + where + (f"; {msg['note']}" if msg.get("note") else "")
-        self.finds.append({"time": self.ts(), "kind": kind, "stopped": v.stop, "note": note, "x": msg.get("x"),
-                           "y": msg.get("y"), "sizeM": msg.get("sizeM")})
+        `dirtlathe.obstacle` for the rule. A size, a mass or a "can it be moved" that cannot be read is taken as one
+        that no machine can move, and a place that cannot be read is left out. The stop is sent before anything is
+        written down: a place given as text raised an error here first, and no stop went out at all."""
+        from ..obstacle import Verdict, judge
+        kind = str(msg.get("kind") or "other")[:40]
+        size, mass, movable = msg.get("sizeM"), msg.get("massKg"), msg.get("movable")
+        bad = [k for k, v in (("size", size), ("mass", mass)) if v is not None and not _amount(v)]
+        if movable not in (None, True, False):
+            bad.append("whether it can be moved")
+        v = Verdict(True, f"{kind}: the report cannot be read ({', '.join(bad)}), so it is taken as one that cannot be "
+                          "moved", []) if bad else \
+            judge(self.m.machines, kind, size, mass, movable, msg.get("machine"), self.working())
+        x, y = (c if _finite(c) else None for c in (msg.get("x"), msg.get("y")))
+        where = f" at ({x:.0f}, {y:.0f})" if x is not None and y is not None else ""
+        note = v.why + where + (f"; {str(msg['note'])[:500]}" if msg.get("note") else "")
+        if v.stop:
+            self.bus.pub(wire.topic(self.m.site["name"], None, "safety"),
+                         wire.safety(self.m.site["name"], int(time.time()), "stop", note[:200], ts=self.ts()), qos=1)
+        self.finds.append({"time": self.ts(), "kind": kind, "stopped": v.stop, "note": note, "x": x, "y": y,
+                           "sizeM": size if size is not None and _amount(size) else None})
         del self.finds[:-500]
         self.events += 1
         if not v.stop:
@@ -502,8 +535,6 @@ class Controller(Sim):
         cause = "rock" if kind in ("rock", "geode", "boulder") else "material" if kind in ("material", "debris") \
             else "other"
         self._open("delay", cause, note, "obstacle")
-        self.bus.pub(wire.topic(self.m.site["name"], None, "safety"),
-                     wire.safety(self.m.site["name"], int(time.time()), "stop", note[:200], ts=self.ts()), qos=1)
 
     # -- the record of stoppages -------------------------------------------------------------------
     def _open(self, key: str, cause: str, note: str, source: str) -> None:

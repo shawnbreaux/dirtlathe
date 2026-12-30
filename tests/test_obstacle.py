@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 
 import pytest
@@ -125,20 +126,45 @@ def test_the_controller_moves_on_past_small_finds_and_stops_for_big_ones(site): 
     assert [(t.rsplit("/", 1)[1], m["command"]) for t, m in sent] == [("safety", "stop")]
 
 
-def test_dirtlathe_obstacle_reports_and_says_the_verdict(tmp_path, mqtt_broker, capsys):
-    """`dirtlathe obstacle` gives the verdict and sends the report; sizes and masses take units; a wrong kind, unit
-    or place is refused. A rock or material is not a `dirtlathe delay` cause: it is judged, not chosen."""
+def test_dirtlathe_obstacle_reports_and_says_the_verdict(mqtt_broker, capsys, monkeypatch):
+    """`dirtlathe obstacle` sends the report and gives the controller's verdict: "stops" only once its stop is heard,
+    and an error if that should come and does not. Sizes and masses take units; a wrong kind, unit or place is refused.
+    A rock or material is not a `dirtlathe delay` cause: it is judged, not chosen."""
     from dirtlathe.runtime.bus import Bus
+    monkeypatch.setattr("dirtlathe.cli.VERDICT_S", 2.0)
     bus = Bus(mqtt_broker, "test-obstacle").start(["dirtlathe/v0/pad_north/obstacle"])
+    ear = Bus(mqtt_broker, "test-controller").start(["dirtlathe/v0/pad_north/obstacle"])
+
+    def controller():
+        """A controller that stops the site for the next find, whatever it is."""
+        while not ear.drain(0.2):
+            pass
+        ear.pub("dirtlathe/v0/pad_north/safety", wire.safety("pad_north", 1, "stop", "no machine is working"), qos=1)
+
+    def say(*what) -> dict:
+        """The command, and what it printed."""
+        main(["obstacle", EXAMPLE, *what, "--broker", mqtt_broker, "--json"])
+        return json.loads(capsys.readouterr().out)
+    big = ("rock", "--size", "150cm", "--mass", "2 tonne")
     try:
-        main(["obstacle", EXAMPLE, "geode", "--size", "8 in", "--at", "12,34", "--broker", mqtt_broker, "--json"])
-        assert json.loads(capsys.readouterr().out)["work"] == "goes on"
-        main(["obstacle", EXAMPLE, "rock", "--size", "150cm", "--mass", "2 tonne", "--broker", mqtt_broker, "--json"])
-        r = json.loads(capsys.readouterr().out)
-        assert r["work"] == "stops" and r["resume with"].startswith("dirtlathe resume")
+        assert say("geode", "--size", "8 in", "--at", "12,34")["work"] == "goes on"
+        with pytest.raises(SystemExit, match="NO STOP WAS HEARD"):                # nobody stops the site
+            say(*big)
+        ear.drain(0.5)
+        for what in (big, ("geode", "--size", "8 in")):          # also for a find that the machines here could move
+            t = threading.Thread(target=controller)
+            t.start()
+            r = say(*what)
+            t.join(5)
+            assert r["work"] == "stops" and r["why"] == "no machine is working"
+            assert r["resume with"].startswith("dirtlathe resume")
+        # A broker that takes the report and passes it on to nobody, as its access rules may.
+        with monkeypatch.context() as m, pytest.raises(SystemExit, match="WAS NOT DELIVERED"):
+            m.setattr(Bus, "pub", lambda *a, **k: True)
+            say("geode", "--size", "8 in")
         got: list = []
         t_end = time.time() + 5
-        while len(got) < 2 and time.time() < t_end:
+        while len(got) < 4 and time.time() < t_end:
             got += [m for _, m in bus.drain(0.2)]
         for m in got:
             wire_valid("obstacle", m)
@@ -146,6 +172,7 @@ def test_dirtlathe_obstacle_reports_and_says_the_verdict(tmp_path, mqtt_broker, 
         assert got[1]["massKg"] == 2000 and "movable" not in got[1]
     finally:
         bus.stop()
+        ear.stop()
     for bad, why in ((["lava"], "kind is one of"), (["rock", "--size", "2 kg"], "not a length"),
                      (["rock", "--mass", "lots"], "not a mass"), (["rock", "--at", "north"], "--at is")):
         with pytest.raises(SystemExit, match=why):

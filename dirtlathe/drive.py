@@ -63,7 +63,7 @@ def drive(model: Model, machine: str, broker: str, to: tuple[float, float], spee
     limit = min(speed or FIRST_SPEED_M_S, float(top.si) if top is not None else math.inf)
     s = _Site(model, machine, broker)
     end = math.inf if max_s is None else time.monotonic() + max_s
-    started, said = time.time(), ""
+    started, said = time.monotonic(), ""
 
     def report(st: dict) -> None:
         """Say what the machine reports, when it changes."""
@@ -85,7 +85,7 @@ def drive(model: Model, machine: str, broker: str, to: tuple[float, float], spee
             if len(s.states) > k:
                 silent = False
                 report(s.states[-1][1])
-            elif not silent and time.time() - (s.states[-1][0] if s.states else started) > SILENT_S:
+            elif not silent and time.monotonic() - (s.states[-1][0] if s.states else started) > SILENT_S:
                 silent = True
                 say(f"{machine}: NOTHING HEARD FROM IT ({what})")
             del s.states[:-1]                            # only the newest is needed: nothing grows

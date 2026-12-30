@@ -95,7 +95,7 @@ class _Site:
         self.seq, self.me = int(time.time()), wire.new_sender(model.digest)
         self.states: list[tuple[float, dict]] = []       # (when it arrived, the message)
         self.connection: dict | None = None
-        self.beating, self.beat_at = True, 0.0
+        self.beating, self.beat_at = True, -math.inf
         self.validator = _schema()
         self.bad: str | None = None                      # the first malformed state seen
 
@@ -111,10 +111,10 @@ class _Site:
     def pump(self, seconds: float, until: Callable[[dict], bool] | None = None) -> dict | None:
         """Take in messages for up to `seconds`, sending the heartbeat meanwhile. Returns the first state that
         satisfies `until`, or None when the time is up."""
-        end = time.time() + seconds
+        end = time.monotonic() + seconds
         while True:
-            if self.beating and time.time() - self.beat_at >= 0.2:
-                self.beat_at = time.time()
+            if self.beating and time.monotonic() - self.beat_at >= 0.2:
+                self.beat_at = time.monotonic()
                 self.send("safety", wire.safety(self.site, self.n(), ts=time.time(), sender=self.me), site_wide=True)
             for topic, msg in self.bus.drain(0.05):
                 if topic.endswith("/connection"):
@@ -124,10 +124,10 @@ class _Site:
                 if problem is not None:
                     self.bad = self.bad or problem
                     continue
-                self.states.append((time.time(), msg))
+                self.states.append((time.monotonic(), msg))
                 if until is not None and until(msg):
                     return msg
-            if time.time() >= end:
+            if time.monotonic() >= end:
                 return None
 
     def order(self, order_id: str, op: str, window: list) -> dict:
@@ -191,10 +191,10 @@ def conform(model: Model, machine: str, broker: str, window: tuple[float, float,
         s.pump(10.0, until=lambda st: s.connection is not None)
         online = (s.connection or {}).get("connectionState") == "online"
         note("announces", online, "online, retained" if online else f"no 'online' connection message: {s.connection}")
-        k, t0 = len(s.states), time.time()
+        k, t0 = len(s.states), time.monotonic()
         s.pump(4.0)
         times = [t for t, _ in s.states[k:]]
-        gaps = [b - a for a, b in zip([t0, *times], [*times, time.time()], strict=True)]
+        gaps = [b - a for a, b in zip([t0, *times], [*times, time.monotonic()], strict=True)]
         ok = bool(times) and max(gaps) <= STATE_GAP_S and s.bad is None
         note("reports", ok, s.bad or (f"{len(times)} states in 4 s, longest gap {max(gaps):.2f} s" if times
                                       else "no state message in 4 s"))
@@ -233,14 +233,14 @@ def conform(model: Model, machine: str, broker: str, window: tuple[float, float,
         if s.pump(15.0, until=working(second)) is None:
             note("stops", None, "the machine did not start the pass")
         else:
-            sent = time.time()
+            sent = time.monotonic()
             s.action("stop")
             hit = s.pump(STOP_S + 1.0, until=lambda st: stopped(st) or st["progress"] >= 1.0)
             if hit is None or not stopped(hit):
                 note("stops", None if hit else False, "the pass finished before the stop: use a longer window"
                      if hit else f"still driving {STOP_S + 1:g} s after a stop")
             else:
-                took = time.time() - sent
+                took = time.monotonic() - sent
                 stayed, far = held(second)
                 s.action("resume")
                 went = s.pump(10.0, until=lambda st: st.get("orderId") == second and
@@ -257,9 +257,9 @@ def conform(model: Model, machine: str, broker: str, window: tuple[float, float,
         if s.pump(15.0, until=working(third)) is None:
             note("heartbeat", None, "the machine did not start the pass")
         else:
-            s.beating, silent = False, time.time()
+            s.beating, silent = False, time.monotonic()
             hit = s.pump(HEARTBEAT_S + 1.0, until=lambda st: stopped(st) or st["progress"] >= 1.0)
-            took = time.time() - silent
+            took = time.monotonic() - silent
             s.beating = True
             if hit is not None and not stopped(hit):
                 note("heartbeat", None, "the pass finished before the silence could tell: use a longer window")
@@ -283,10 +283,10 @@ def conform(model: Model, machine: str, broker: str, window: tuple[float, float,
         if s.pump(15.0, until=working(fourth)) is None:
             note("e-stop", None, "the machine did not start the pass")
         else:
-            pressed = time.time()
+            pressed = time.monotonic()
             s.send("estop", wire.estop(s.site, s.n(), True, "dirtlathe conform", ts=time.time()), site_wide=True)
             hit = s.pump(STOP_S + 1.0, until=lambda st: stopped(st) or st["progress"] >= 1.0)
-            took = time.time() - pressed
+            took = time.monotonic() - pressed
             s.send("estop", wire.estop(s.site, s.n(), False, "dirtlathe conform", ts=time.time()), site_wide=True)
             if hit is not None and not stopped(hit):
                 note("e-stop", None, "the pass finished before the e-stop: use a longer window")

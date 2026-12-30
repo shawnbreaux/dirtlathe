@@ -111,6 +111,8 @@ def _heard(bus, topic: str, payload: dict, wait: float = 3.0) -> bool:
     return False
 
 
+VERDICT_S = 4.0                 # how long `dirtlathe obstacle` listens for the controller's stop
+
 # commands that run until stopped: a service manager's SIGTERM must still run their cleanup (hold the
 # vehicle, cancel its goal, report it offline), which Python's default SIGTERM action skips
 LONG_RUNNING = {"ui", "run", "simulate-site", "monitor", "_role", "mavlink", "vda5050", "opera", "nav2", "nmea",
@@ -479,7 +481,7 @@ def add_field_commands(sub) -> None:
     p.add_argument("--start", help="when the job starts, local time 'YYYY-MM-DD HH:MM' (default: now)")
     p.add_argument("--baseline-only", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--json", action="store_true")
-    p = sub.add_parser("delay", help="stop the work for a cause (cave-in, weather, rock, ...) and record it for the "
+    p = sub.add_parser("delay", help="stop the work for a cause (cave-in, weather, ...) and record it for the "
                                      "schedule; `dirtlathe resume` ends it")
     p.add_argument("file")
     p.add_argument("cause", help="weather, cave-in, utility, water, equipment, safety, inspection, survey, or "
@@ -1228,10 +1230,15 @@ def _amount(text: str | None, dim: str) -> float | None:
 
 
 def cmd_obstacle(model, a) -> None:
-    """`dirtlathe obstacle`: report something found in the ground. The verdict is given here, by the rule the
-    controller applies (see `dirtlathe.obstacle`): the work stops only if the find is the size of a person, or
-    beyond every machine on the site, or reported as impossible to move. The report goes to the controller, which
-    stops the site if so and records it either way.
+    """`dirtlathe obstacle`: report something found in the ground. The controller decides whether the work stops, by the
+    rule in `dirtlathe.obstacle`: only if the find is the size of a person, or beyond every machine at work, or
+    reported as impossible to move.
+
+    What is printed is "stops" only if the controller's stop was heard here, and "goes on" only if none was heard in
+    `VERDICT_S` and the same rule, asked here of every machine in the program, does not ask for one either. (It knows
+    not which of them are working now; the controller does, and may stop for a find that one standing broken down could
+    have moved.) A report that was not delivered, and a stop that should have come and did not, end the command with an
+    error: people go up to a find on the strength of what is printed.
     """
     from . import wire
     from .obstacle import KINDS, judge
@@ -1248,15 +1255,33 @@ def cmd_obstacle(model, a) -> None:
             sys.exit("dirtlathe: --at is 'x,y' in site coordinates")
     v = judge(model.machines, kind, size, mass, False if a.cannot_move else None)
     site = model.site["name"]
-    bus = Bus(a.broker, f"dirtlathe-obstacle-{os.getpid()}").start([])
+    topic, safety = wire.topic(site, None, "obstacle"), wire.topic(site, None, "safety")
+    bus = Bus(a.broker, f"dirtlathe-obstacle-{os.getpid()}").start([topic, safety])
+    stop: str | None = None                      # why the controller stopped the site, once it has
     try:
-        bus.pub(wire.topic(site, None, "obstacle"),
-                wire.obstacle(site, int(time.time()), kind, size, mass, False if a.cannot_move else None, x, y,
-                              a.note, ts=time.time()), qos=1, wait=5.0)
+        msg = wire.obstacle(site, int(time.time()), kind, size, mass, False if a.cannot_move else None, x, y,
+                            a.note, ts=time.time())
+        sent, came = bus.pub(topic, msg, qos=1, wait=5.0), False
+        # One loop for both: the controller's stop may be here before this program's own report has come back.
+        end = time.monotonic() + VERDICT_S
+        while sent and stop is None and (left := end - time.monotonic()) > 0:
+            for t, m in bus.drain(timeout=min(left, 0.2)):
+                if t == topic:
+                    came = came or (m.get("headerId"), m.get("timestamp")) == (msg["headerId"], msg["timestamp"])
+                elif came and m.get("command") == "stop":
+                    stop = str(m.get("reason") or "")
     finally:
         bus.stop()
-    _show({"work": "stops" if v.stop else "goes on", "why": v.why}
-          | ({"resume with": f"dirtlathe resume {a.file}"} if v.stop else {}), a.json)
+    _delivered(sent and came, "the report")
+    if stop is None and v.stop:
+        sys.exit(f"dirtlathe: NO STOP WAS HEARD from the controller, and this find should stop the work ({v.why}). Is "
+                 f"`dirtlathe run` running? Stop the site yourself: `dirtlathe estop {a.file}`, or the stop on the "
+                 "machine")
+    if stop is None:
+        _show({"work": "goes on", "why": v.why, "note": "the controller sent no stop; it decides, by the machines "
+               "that are working now"}, a.json)
+    else:
+        _show({"work": "stops", "why": stop or v.why, "resume with": f"dirtlathe resume {a.file}"}, a.json)
 
 
 def cmd_simulate_site(model, a) -> None:

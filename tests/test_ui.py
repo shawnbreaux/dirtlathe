@@ -310,8 +310,9 @@ def test_schedule_files_and_stopping_work_from_the_page(page, mqtt_broker):
         # A rock is reported, and the page says whether the work stops.
         code, r = p.post("/api/obstacle", {"kind": "rock", "size": "2 ft", "note": "geode"})
         assert code == 200 and "work: goes on" in r["verdict"]
+        # No controller runs here, so nothing stops: the page says that, and not "stops".
         code, r = p.post("/api/obstacle", {"kind": "material", "cannotMove": True, "note": "dozer bogged"})
-        assert code == 200 and "work: stops" in r["verdict"]
+        assert code == 400 and "NO STOP WAS HEARD" in r["error"]
         got = bus.drain(3.0)
         assert [m["kind"] for _, m in got] == ["rock", "material"] and got[1][1]["movable"] is False
     finally:

@@ -10,6 +10,32 @@ before 1.0 any minor release may change the language.
   lidar on a table with a cardboard box. **Never run against a real SICK**: tried with a stand-in and ArduPilot's simulator
   ([docs/SICK_LIDAR.md](docs/SICK_LIDAR.md)).
 
+**Faults that could miss a person or a stop.** Found by another AI model, each checked against the code and fixed with a test
+that fails on the code before. **All but those of `drive_controls.lua` and `dirtlathe sicklidar`, which no
+release has yet, are in 0.0.23 and older: do not use those on a machine.** Table: "Failure by failure" in
+[docs/SAFETY.md](docs/SAFETY.md), marked *(fault list, 30 Dec)*. Nothing here has run on a machine.
+
+- **People**: a radius below 0 no longer moves a person away, and a report without its sensor's name is a person everywhere,
+  not thrown away. `dirtlathe sicklidar` does not use a scan with more than 3 degrees side by side that could not measure, nor
+  one whose view has changed, and connects again when only garbled or repeated scans come.
+- **Stops**: `dirtlathe obstacle` says "stops" only when the controller's stop was heard, and a find with text for a place
+  stops the work instead of raising an error. A VDA 5050 robot that missed a pause gets it again. An OPERA carrier no longer
+  raises its vessel into an e-stop. A request to the page that says it is -1 bytes long is refused.
+- **`drive_controls.lua` is version 2: copy it to the SD card again** (it came with the entry below, so no release has version
+  1). In MANUAL the brake comes on when the stick is let go of; it rolled away down a slope in the simulator. A dozer begins a
+  turn on the spot only standing.
+- **Where a machine is**: a VDA 5050 robot on another map has no position here (`vehicleOtherMap`); an OPERA arm needs an angle
+  for each of its joints (`noJointAngles`); heights from an NMEA receiver are right on a site in feet; `stoptime` and
+  `sicklidar` listen to the autopilot alone; an order stamped more than 5 s ahead is refused.
+- **`dirtlathe check` is stricter**: comparisons that can never hold, negative or impossible machine figures and `slow` speeds,
+  and a machine named `all`, `machine`, `person` or `vehicle` are errors. Check your programs again.
+- **Smaller**: `dirtlathe blade` over ground partly unmeasured, and the error estimate of the receiver on the blade; the live
+  map's last change; `preflight` with a lidar that reports no distance, or without a position; waiting that a clock set back
+  could prolong; one damaged phone entry that kept the console from starting, and sessions that never ran out while it ran;
+  `dirtlathe controls --class Dozer`.
+- **`dirtlathe stoptime` and `preflight` connect again** to an autopilot on TCP that has been mute for 6 s, and say so. Seen once
+  from the simulator on GitHub; the cause was not found.
+
 **Settings for every kind of drive control, not two levers only.** Tried on ArduPilot's real firmware in its simulator; no
 board, actuator or machine has been tried.
 
