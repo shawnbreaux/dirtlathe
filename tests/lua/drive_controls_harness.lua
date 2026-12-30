@@ -153,6 +153,15 @@ scaled[70] = 0
 mode = 0
 run(20, 1) sees("the stick let go of in MANUAL: brake fully on", 1100, 1900, 1100)
 run(1200, 0) sees("and it stays on", 1100, 1900, 1100)
+scaled[70] = -3
+run(20, 1) sees("the stick a hair the other way in MANUAL: brake fully on too", 1100, 1900, 1100)
+mode, scaled[70] = 10, 0
+run(1200, 0)
+run(20, 0.16) sees("stands, and one speed is a hair too high: the brake stays on", 1100, 1900, 1100)
+run(600, 0.16) sees("nor does it let go later", 1100, 1900, 1100)
+scaled[70] = 50 run(20, 0) scaled[70] = 0
+run(20, 0.1) sees("a touch of throttle, and it stands: brake on", 1100, 1900, 1100)
+mode = 0
 scaled[70] = 50
 run(20, 3) sees("a person may drive faster", 1500, 1900, 1900)
 run(20, 0) sees("the stick pushed again", 1500, 1900, 1900)
@@ -184,6 +193,11 @@ run(2000, 0.5) is("a turn touched as it rolls in neutral: the brake stays on", 1
 run(480, 0) is("not before it has stood still for a moment", 1500, 1100, 1500, 1100)
 run(100, 0) is("now it turns", 1540, 1180, 1500, 1900)
 run(100, 0.6) is("its middle moves a little as it does", 1540, 1180, 1500, 1900)
+params.SERVO4_MAX = nil
+run(20, 0) assert(pulse[5] == 1100, "an output fails as it turns on the spot: brake on")
+params.SERVO4_MAX = 1900
+run(20, 0.5) is("and after it, not before it stands", 1500, 1100, 1500, 1100)
+run(600, 0) is("then it turns again", 1540, 1180, 1500, 1900)
 run(20, 0.9) is("rolling away: brake on", 1500, 1100, 1500, 1100)
 run(400, 0.5) is("and on until it stands", 1500, 1100, 1500, 1100)
 

@@ -53,7 +53,7 @@ dirtlathe/runtime/          # Runtime engine (~8k loc)
   lidar.py / sicklidar.py   # A lidar on a machine; reading a SICK TiM571 (never run against a real one)
   ...
 examples/                   # Example sites + study scripts
-tests/                      # 1,317 tests (conftest, 51 test_*.py)
+tests/                      # 1,334 tests (conftest, 51 test_*.py)
   ros/                        # ROS 2 rig configs
   vda5050/                    # VDA 5050 JSON schemas
 docs/                       # Reference docs
@@ -68,7 +68,7 @@ tools/                      # Site soak, integration env scripts
 pip install -e ".[dev]"        # core + test + plot
 pip install -e ".[all]"       # every optional extra
 
-# Run tests (1,317 tests, ~25 min; MQTT tests need mosquitto installed)
+# Run tests (1,334 tests, ~25 min; MQTT tests need mosquitto installed)
 pytest -q --cov=dirtlathe --cov-report=term --cov-fail-under=85
 
 # Specific test patterns

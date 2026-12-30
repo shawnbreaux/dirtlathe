@@ -45,6 +45,7 @@ from ..takeoff import steep, steep_text, work_area
 from .bus import Bus, Clock, tolerant
 from .guard import Beat
 from .lidar import PASS_M_S, Things, distances
+from .machine import check_resume
 
 # A machine not heard from for this long gets no new orders.
 STATE_TIMEOUT_S = 3.0
@@ -123,7 +124,10 @@ def _has_people_rule(model: Model) -> bool:
 
 def _finite(v: Any) -> bool:
     """Whether a value from a message is a finite number (true and false, which Python counts as numbers, are not)."""
-    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    try:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    except OverflowError:                                  # a whole number of over 308 digits
+        return False
 
 
 def _amount(v: Any) -> bool:
@@ -347,6 +351,8 @@ class Controller(Sim):
         elif kind == "obstacle":
             self.obstacle(msg)
         elif kind == "safety" and msg.get("command") == "resume":
+            if self.live:
+                check_resume(msg)                     # no machine takes an old one: here it lifted alarms unlooked at
             self.sensor_beat.clear()                      # a sensor's clock may have been set since: measured afresh
             self.people.pop(MORE_SENSORS, None)           # one sensor too many: a person has looked, and says go on
             self.people.pop(NO_NAME, None)                # and so for a message without a name
@@ -471,12 +477,14 @@ class Controller(Sim):
                 self.log(f"people sensor {sensor}: a message that cannot be read ({e}), treated as seeing a person "
                          "everywhere")
             return
-        self.garbled.discard(sensor)
         now = time.monotonic()
         if self.live and not self.sensor_beat.setdefault(sensor, Beat()).prompt(stamp, now, SENSOR_LATE_S):
-            if where is not None:
+            if where is not None and sensor not in self.garbled:
+                # After one that cannot be read, "everywhere" stands until a prompt one comes: a person who was far
+                # away some time ago took its place.
                 self.people[sensor] = where
             return
+        self.garbled.discard(sensor)
         self.sensor_seen[sensor] = now
         if sensor in self.silent:
             self.silent.discard(sensor)
@@ -513,7 +521,7 @@ class Controller(Sim):
         kind = str(msg.get("kind") or "other")[:40]
         size, mass, movable = msg.get("sizeM"), msg.get("massKg"), msg.get("movable")
         bad = [k for k, v in (("size", size), ("mass", mass)) if v is not None and not _amount(v)]
-        if movable not in (None, True, False):
+        if movable is not None and not isinstance(movable, bool):    # 0 is not "no": it was taken for one, and went on
             bad.append("whether it can be moved")
         v = Verdict(True, f"{kind}: the report cannot be read ({', '.join(bad)}), so it is taken as one that cannot be "
                           "moved", []) if bad else \

@@ -29,19 +29,24 @@ which are new in this release, are in 0.0.23 and older: do not use those on a ma
 - **Stops**: `dirtlathe obstacle` says "stops" only when the controller's stop was heard, and a find with text for a place
   stops the work instead of raising an error. A VDA 5050 robot that missed a pause gets it again. An OPERA carrier no longer
   raises its vessel into an e-stop. A request to the page that says it is -1 bytes long is refused.
-- **`drive_controls.lua` is version 3: copy it to the SD card again** if you took an earlier copy from GitHub (no
+- **`drive_controls.lua` is version 4: copy it to the SD card again** if you took an earlier copy from GitHub (no
   release had one). In MANUAL the brake comes on when the stick is let go of; it rolled away down a slope in the simulator.
   A dozer begins a turn on the spot only standing.
-- **A machine with pedals, or a dozer, is braked when it passes `max_speed`** (version 3 of the script). Down a 12 % slope in the
+- **A machine with pedals, or a dozer, is braked when it passes `max_speed`** (since version 3 of the script). Down a 12 % slope in the
   simulator it reached 2.15 m/s for 1.3 asked and stood 2.09 s after its bridge was killed, over the 2 s limit; now 1.59 m/s
   and 1.79 s.
 - **Where a machine is**: a VDA 5050 robot on another map has no position here (`vehicleOtherMap`); an OPERA arm needs an angle
   for each of its joints (`noJointAngles`); heights from an NMEA receiver are right on a site in feet; `stoptime` and
   `sicklidar` listen to the autopilot alone; an order stamped more than 5 s ahead is refused.
 - **`dirtlathe opera`, found while checking this release**: the excavator's bridge heard no stop and no controller while it
-  planned an order, and dropped every order that took over 0.8 s to plan; it now listens all the while. An order that OPERA's
-  controller accepts late, after a newer one, is cancelled: the machine moved on it while it counted as held. A damaged order
-  fails (`cannotPlan`). Tried with OPERA's own ROS 2 packages in simulation; no OPERA machine has been tried.
+  planned an order, and dropped every order that took over 0.8 s to plan; it now listens all the while. A goal that OPERA's
+  controller accepts late, after a stop or a newer one, is cancelled: the machine moved on it while it counted as held. A
+  damaged order fails (`cannotPlan`). Tried with OPERA's own ROS 2 packages in simulation; no OPERA machine has been tried.
+- **Rare cases, found by two more AI reviews of this release** (rows marked *(release check, 30 Dec)* in docs/SAFETY.md): the
+  controller refuses an old resume, as the machines do; an old "person, far away" no longer ends a "person everywhere"; an order
+  that makes no sense ends the one before it; a find with an absurd size, or `movable` 0, stops the work; `sicklidar` does not
+  use a scan older than the newest; and `drive_controls.lua` keeps the brake on once the machine stands, until it is asked to
+  drive, applies it fully when the stick goes the other way in MANUAL, and when an output fails.
 - **`dirtlathe check` is stricter**: comparisons that can never hold, negative or impossible machine figures and `slow` speeds,
   and a machine named `all`, `machine`, `person` or `vehicle` are errors. Check your programs again.
 - **Smaller**: `dirtlathe blade` over ground partly unmeasured, and the error estimate of the receiver on the blade; the live

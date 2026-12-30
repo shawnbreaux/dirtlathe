@@ -539,3 +539,44 @@ def test_a_damaged_order_fails_and_leaves_the_excavator_standing(ros_stubs, monk
     assert e.state == "failed" and e.order_error == "cannotPlan" and not e.points
     e.pause(False)
     assert e.arm.sent == []
+
+
+@pytest.mark.parametrize("second", ["accepted", "refused", "first"])
+@pytest.mark.parametrize("kind", ["carrier", "excavator"])
+def test_a_goal_from_before_a_stop_is_never_kept(ros_stubs, kind, second):
+    """A goal is sent; a stop and a resume come before it is answered, so a second one is sent. The first, accepted only
+    now, is cancelled, whatever becomes of the second and whichever is answered first: it was kept, as the state was
+    "driving" again, and the next stop did not cancel it. The second is kept, and that stop does cancel it."""
+    if kind == "carrier":
+        m = carrier()
+        m.start([(0, 30), (60, 30)], {}, None)
+        client = m.nav
+    else:
+        m = excavator([{"swing_joint": 0.1 * k, "boom_joint": 0.0, "arm_joint": 1.0, "bucket_joint": 0.5}
+                       for k in range(5)], [1.0, 2.0, 3.0, 4.0, 5.0])
+        client = m.arm
+    m.pause(False)
+    m.pause(True)
+    m.pause(False)
+    assert len(client.sent) == 2
+    if second == "first":
+        new, old = client.accept(1), client.accept(0)
+    else:
+        old, new = client.accept(0), client.accept(1, accepted=second != "refused")
+    assert old.cancelled and not new.cancelled
+    assert m.state == ("waiting" if second == "refused" else "driving")
+    m.pause(True)
+    assert m.state == "paused" and m.goal is None and new.cancelled == (second != "refused")
+
+
+def test_a_late_refusal_does_not_wake_a_held_machine(ros_stubs):
+    """Nav2 refuses a goal only after the stop: the carrier stays held, and asks for nothing."""
+    c = carrier()
+    c.start([(0, 30), (60, 30)], {}, None)
+    c.pause(False)
+    c.pause(True)
+    c.nav.accept(accepted=False)
+    assert c.state == "paused"
+    c.tried_at -= 5
+    c.poll()
+    assert len(c.nav.sent) == 1
