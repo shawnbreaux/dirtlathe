@@ -662,8 +662,16 @@ def make_server(ws: Workspace, port: int, remote: dict[str, Any] | None = None
             """An action. Each needs the token written into the page (which only those allowed to see the page
             have) and, from a phone, its session; errors come back as `{"error": ...}` with status 400."""
             url = urlsplit(self.path)
-            length = int(self.headers.get("Content-Length") or 0)
+            said = (self.headers.get("Content-Length") or "0").strip()
+            if not (said.isascii() and said.isdigit() and len(said) < 20):
+                # Before anything is read, and before anybody is asked who they are: a length of -1 was read as "until
+                # it ends", and whoever could reach the port could fill this computer's memory, the page's e-stop
+                # with it.
+                self.close_connection = True
+                return self._json({"error": "a request has to say how long it is"}, 400)
+            length = int(said)
             if length > MAX_FILE:
+                self.close_connection = True
                 return self._json({"error": f"files over {MAX_FILE // 2 ** 20} MB are not taken"}, 413)
             if self.remote and url.path == "/api/pair":
                 return self._pair(self.rfile.read(min(length, 4096)))

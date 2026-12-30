@@ -15,7 +15,9 @@ never a second time. Not told are:
 * a scan that cannot be read, or the same one again (its counter stands still);
 * one that was held up on the way for more than `LATE_S`: old news about where people are is worse than none;
 * one from a scanner that reports a fault, or a window too dirty to see through;
-* one in which more than `MAX_BLIND` of the beams could not measure (dazzled by the sun or another laser).
+* one in which more than `MAX_BLIND` of the beams could not measure (dazzled by the sun or another laser), or more than
+  `MAX_BLIND_DEG` of them side by side: a person fits into a gap that is small beside the whole view;
+* one that looks another way, or over less, than the first scan did: somebody has set the lidar anew.
 
 A beam that comes back with nothing (0) is taken as "nothing there", as it has to be on open ground. SICK gives the same
 0 for a thing too dark to see, so **a clear view is never proof that nobody is there**.
@@ -40,18 +42,23 @@ from typing import Any
 # As in `stoptime.py`: pymavlink chooses its protocol when it is first imported, and takes MAVLink 1 unless told.
 os.environ.setdefault("MAVLINK20", "1")
 
-from .stoptime import _enter_pressed, open_link
+from .stoptime import AUTOPILOT, _enter_pressed, open_link
 
 HOST, PORT = "192.168.0.1", 2112          # as SICK delivers it; 2111 speaks the same language
 STX, ETX = b"\x02", b"\x03"
 MAX_BYTES = 65_536                        # a scan is some 5,000; this much without an end is not a scan
+MAX_TAIL = 60                             # the most words a scan has after its distances and strengths
 CODES = 16                                # a distance below this is no distance but says why there is none
 FAULT_BITS = 1 | 4                        # of the device's status: an error; a window too dirty to measure through
 DIRTY_BIT = 2                             # ...and a window that is getting dirty: told of, still trusted
 MAX_BLIND = 0.05                          # the most beams, of all, that may fail to measure: 40 of 811, 13 degrees
+# ...and the widest gap of such beams side by side. 40 of them passed as "nothing there": 0.7 m wide at 3 m, straight
+# ahead perhaps. 3 degrees is 16 cm at 3 m and 40 cm, a person's width, at 7.6 m.
+MAX_BLIND_DEG = 3.0
 LATE_S = 0.25                             # a scan held up for longer than this is not told
 DRIFT = 5e-4                              # how far the lidar's clock may run apart from this one, seconds a second
-LOST_S = 2.0                              # no whole scan for this long: connect again
+LOST_S = 2.0                              # no whole new scan for this long: connect again
+WHOLE_DEG = 269.0                         # a TiM571 left as it was delivered looks over 270
 GIVEN_UP_S = 0.5                          # silent for this long, the autopilot takes the lidar for failed
 WORD_S = 60.0                             # how often it says that all is well
 
@@ -80,6 +87,20 @@ class Scan:
     def blind(self) -> int:
         """How many beams could not measure."""
         return sum(0 < d < CODES for d in self.mm)
+
+    @property
+    def gap(self) -> float:
+        """The widest gap in what it sees, in degrees: the most beams side by side that could not measure."""
+        longest = run = 0
+        for d in self.mm:
+            run = run + 1 if 0 < d < CODES else 0
+            longest = max(longest, run)
+        return longest * self.step
+
+    @property
+    def view(self) -> tuple[float, float, int]:
+        """Where it looks: the first beam's direction, the step between two, and how many there are."""
+        return self.start, self.step, len(self.mm)
 
     def bearing(self, i: float) -> float:
         """Where beam `i` looks: degrees clockwise from straight ahead, 0 to 360."""
@@ -111,8 +132,15 @@ def read_scan(telegram: bytes) -> Scan:
         raw = [_number(x) for x in w[26:26 + count]]
         scan = Scan(counter=_number(w[8]), clock_us=_number(w[9]), status=_number(w[5]) | _number(w[6]),
                     hz=_number(w[16]) / 100.0, start=_signed(w[23]) / 1e4, step=_number(w[24]) / 1e4, mm=raw)
+        after = w[26 + count:]
     except (IndexError, UnicodeDecodeError, struct.error) as e:
         raise ValueError(f"a scan that breaks off or is garbled ({e})") from e
+    # What follows the distances is the number of 8-bit channels: none, or the echoes' strengths under their own name.
+    # Anything else is a further distance: the count is too small, and what was left out would go unseen.
+    # (A distance can be 0 as well, hence the length: beyond the channels come a name, a time and some zeros.)
+    if after and not (after[0] == "0" and len(after) <= MAX_TAIL) \
+            and not (len(after) > 1 and after[1].startswith("RSSI")):
+        raise ValueError(f"a scan that says it has {count} distances, and more follow")
     if len(raw) != count or not count or min(raw) < 0:
         raise ValueError(f"a scan with {len(raw)} distances that says it has {count}")
     if not 0.05 <= scan.step <= SECTOR_DEG or (count - 1) * scan.step > 360.0:
@@ -131,6 +159,8 @@ def why_not(scan: Scan) -> str | None:
                 f"the lidar reports a fault (status {scan.status})")
     if scan.blind > MAX_BLIND * len(scan.mm):
         return f"{scan.blind} of its {len(scan.mm)} beams cannot measure (the sun, or another laser?)"
+    if scan.gap > MAX_BLIND_DEG:
+        return f"{scan.gap:.0f} degrees side by side cannot measure (the sun, or another laser?)"
     return None
 
 
@@ -228,25 +258,35 @@ class Sick:
         now = time.monotonic()
         newest = next((t for t in reversed(come) if t.startswith((b"sSN LMDscandata", b"sRA LMDscandata"))), None)
         if newest is None:
-            if now - self.at > LOST_S:
-                raise ConnectionError(f"no scan for {LOST_S:g} s")
+            self._lost(now, "")
             return None
-        self.at = now
         try:
             got = read_scan(newest)
         except ValueError as e:
             self.dropped = str(e)
+            self._lost(now, f" that can be read ({e})")
             return None
         late = self._late(got, now)
         if got.counter == self.counter:
             self.dropped = "it sends the same scan again and again"
+            self._lost(now, ": it sends the same one again and again")
             return None
-        self.counter = got.counter
+        self.at = now                                 # only a whole, new scan counts as hearing from it
+        first, self.counter = self.counter is None, got.counter
+        if first:
+            # Whether it is new cannot be known yet: it may be the one that made us connect again. The next will show.
+            return None
         if late > LATE_S:
             self.dropped = f"its scans come {late:.1f} s late"
             return None
         self.dropped = why_not(got) or ""
         return None if self.dropped else got
+
+    def _lost(self, now: float, what: str) -> None:
+        """Give the connection up if there has been no whole new scan for `LOST_S`. One that sent only garbled or
+        repeated ones was never connected to again."""
+        if now - self.at > LOST_S:
+            raise ConnectionError(f"no scan for {LOST_S:g} s{what}")
 
     def _late(self, scan: Scan, now: float) -> float:
         """How much longer this scan was on its way than the quickest one, by the lidar's own clock."""
@@ -295,6 +335,8 @@ class Autopilot:
         """Take in all that has come, so that it does not pile up. Raises ConnectionError if the autopilot is gone."""
         while (msg := self.m.recv_match(blocking=False)) is not None:
             t = msg.get_type()
+            if msg.get_srcComponent() != AUTOPILOT:           # a gimbal or a computer on the machine is not it
+                continue
             if t == "HEARTBEAT" and msg.type != 6 and msg.autopilot != 8:    # not a ground station's, nor a gadget's
                 if not self.system:
                     self.system = msg.get_srcSystem()
@@ -328,6 +370,7 @@ def run_sicklidar(host: str, port: int, vehicle: str, say: Callable[[str], None]
     pilot = Autopilot(vehicle)
     lidar: Sick | None = None
     trouble = ""                                          # what was last said to be wrong; said once
+    view: tuple[float, float, int] | None = None          # where the first scan looked; kept when connecting again
     try:
         while True:
             pilot.listen()
@@ -335,7 +378,7 @@ def run_sicklidar(host: str, port: int, vehicle: str, say: Callable[[str], None]
                 if lidar is None:
                     lidar = Sick(host, port)
                     say(f"lidar: {lidar.name}")
-                    told, words, looks, last = 0, -math.inf, "", time.monotonic()
+                    told, words, last = 0, -math.inf, time.monotonic()
                 scan = lidar.scan()
             except (OSError, ValueError) as e:
                 if str(e) != trouble:
@@ -352,14 +395,23 @@ def run_sicklidar(host: str, port: int, vehicle: str, say: Callable[[str], None]
                     trouble = lidar.dropped
                     say(f"NOT USED: {trouble}. The autopilot is told nothing meanwhile")
                 continue
+            view = view or scan.view
+            if scan.view != view:
+                # Set anew while the machine works, or a scan whose count was garbled: what it no longer looks at
+                # would silently count as "not looked at", and the machine would drive on.
+                if trouble != (trouble := "its view has changed since this program started"):
+                    say(f"NOT USED: {trouble} ({view[2]} beams, now {scan.view[2]}). The autopilot is told nothing. "
+                        "If the change is meant, do the bench test again and start this program again")
+                continue
             pilot.tell(sectors(scan))
             told += 1
             now = last = time.monotonic()
             seen = f"{scan.bearing(len(scan.mm) - 1):.0f} to {scan.bearing(0):.0f}"
-            if seen != looks:                             # a used one may be set to look at less
-                looks = seen
-                say(f"it looks over {(len(scan.mm) - 1) * scan.step:.0f} degrees, clockwise from {seen} (0 is ahead). "
-                    "BLIND elsewhere")
+            if told == 1:                                 # a used one may be set to look at less
+                narrow = (len(scan.mm) - 1) * scan.step < WHOLE_DEG
+                say(("LESS THAN THE WHOLE VIEW OF A TiM571 (270 degrees): " if narrow else "")
+                    + f"it looks over {(len(scan.mm) - 1) * scan.step:.0f} degrees, clockwise from {seen} (0 is "
+                      "ahead). BLIND elsewhere")
             if trouble or now - words >= WORD_S:
                 got = nearest(scan)
                 say(("working again: " if trouble else "working: ") + f"{told} scans told, "
@@ -444,12 +496,13 @@ def bench(lidar: Sick, seconds: float = 10.0, pressed: Callable[[], bool] | None
         check("rate", rate >= 13.5, f"{rate:.1f} a second (15 is right)")
         check("longest wait", gap <= 0.3, f"{gap:.2f} s (the autopilot gives it up after 0.5)")
         over = (n - 1) * s.step
-        check("looks over", over >= 269.0 and abs(s.start + 45.0) < 1.0,
+        check("looks over", over >= WHOLE_DEG and abs(s.start + 45.0) < 1.0,
               f"{over:.0f} degrees from {s.start:.0f}, {s.step:.2f} apart (270 from -45, 0.33 apart, is right)")
         check("window", not any(x.status for x in scans), "clean, by its own account" if not s.status else
               "it says it is getting dirty: clean it with a soft damp cloth")
-        blind = max(x.blind for x in scans)
-        check("beams", blind <= n // 100, f"{blind} of {n} could not measure, at the worst")
+        blind, wide = max(x.blind for x in scans), max(x.gap for x in scans)
+        check("beams", blind <= n // 100, f"{blind} of {n} could not measure, at the worst, and {wide:.1f} "
+              "degrees side by side")
         dark = sum(math.isinf(d) for d in _depths(scans, min))
         say(f"       {dark} of {n} beams saw nothing at all. In a room that should be few: many side by side mean a "
             "damaged or covered window")

@@ -259,9 +259,9 @@ class Bus:
             self._close_wakeup()
             raise SystemExit(f"cannot reach the MQTT broker at {self.host}:{self.port}: {e}") from e
         self.c.loop_start()
-        end = time.time() + timeout
+        end = time.monotonic() + timeout                 # not the time of day: that can be set while we wait
         while (not self.subscribed.wait(0.05) and self.refused is None and self.denied is None
-               and time.time() < end):
+               and time.monotonic() < end):
             pass
         if not self.subscribed.is_set():
             answered = self.connected.is_set()
@@ -394,10 +394,10 @@ class Clock:
 
 def wait_clock(bus: Bus, site: str, timeout: float = 30.0) -> Clock:
     """Block until the retained clock message arrives (subscribe to sim/<site>/clock first)."""
-    end, others = time.time() + timeout, []
+    end, others = time.monotonic() + timeout, []
     clock: Clock | None = None
     try:
-        while clock is None and time.time() < end:
+        while clock is None and time.monotonic() < end:
             for topic, msg in bus.drain(0.2):
                 if topic == f"sim/{site}/clock" and clock is None:
                     clock = Clock.from_msg(msg)

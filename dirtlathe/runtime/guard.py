@@ -39,7 +39,7 @@ Point = tuple[float, float]
 # The operations an order may name. One with any other is refused before it reaches the vehicle (`check_order`).
 OPS = frozenset({"cut", "fill", "spread", "compact", "trench", "haul", "finish", "load", "place"})
 MAX_POINTS = 5000             # the most points an order's path or window may have
-ORDER_STALE_S = 5.0           # an order stamped this much before the controller's latest heartbeat is an old one
+ORDER_STALE_S = 5.0           # an order stamped this far from the controller's latest heartbeat is not a new one
 JUMP_M = 0.75                 # a position may be off by this much from one report to the next, besides real movement
 STOP_PROOF_S = 1.5            # told to stop, a machine still moving after this long is stopped the hard way
 # Slower than this is standing still. Told to stop, a machine is still for half a second before it counts as
@@ -204,8 +204,11 @@ class Guard:
             return f"orderInvalid: {e}"
         # Before the first heartbeat there is only this computer's own clock to go by, which may be off a little more.
         now, late = (beat_stamp, ORDER_STALE_S) if beat_stamp is not None else (time.time(), 2 * ORDER_STALE_S)
-        if stamp > wire.UNSTAMPED and now - stamp > late:
+        if now - stamp > late:
             return f"orderStale: sent {now - stamp:.0f} s ago"
+        if stamp - now > late:
+            # From before the controller's clock was set back, perhaps hours ago: how old it is cannot be known.
+            return f"orderStale: its time is {stamp - now:.0f} s ahead of the controller's"
         return None
 
     def speed(self, order: dict) -> float:

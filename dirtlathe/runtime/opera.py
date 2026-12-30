@@ -49,6 +49,7 @@ STALE_S = 1.0
 NAV_RETRIES = 3               # an aborted goal is retried this many times (2 s apart) before the order fails
 UNAVAILABLE_S = 10.0          # a missing action server is reported after this, and still retried
 OPERA_JOINT_SPEED = {"swing_joint": 1.1, "boom_joint": 0.45, "arm_joint": 1.1, "bucket_joint": 1.1}  # rad/s
+ARM_JOINTS = tuple(OPERA_JOINT_SPEED)       # the joints the arm is moved by: no angle for one, no arm
 
 
 # -- kinematics --------------------------------------------------------------------------------------
@@ -544,12 +545,16 @@ class Carrier:
     def _dump(self) -> None:
         """Raise the vessel, then lower it. Runs in its own thread, because it waits.
 
-        It waits up to 30 s for the machine to have stood still for half a second. Any failure fails the order: a
-        load that was not dumped must not be booked as placed. While the machine is held (a stop, an e-stop) the vessel
-        is not raised, and once it is down again the machine does not drive on: it used to be sent its next goal in the
-        middle of an e-stop. It ends without a word when the order it belongs to has been replaced.
+        It waits up to 30 s for the machine to have stood still for half a second and for the vessel's controller to be
+        there, both at once: it used to wait for the controller afterwards, and raised the vessel when that came, into
+        an e-stop given meanwhile. Whether the machine is held is asked last, together with the sending. Any failure
+        fails the order: a load that was not dumped must not be booked as placed. While the machine is held (a stop, an
+        e-stop) the vessel is not raised, and once it is down again the machine does not drive on: it used to be sent
+        its next goal in the middle of an e-stop. It ends without a word when the order it belongs to has been replaced.
         """
+        dumper = self.dumper
         still_since, end = None, time.monotonic() + 30.0
+        up = None
         while time.monotonic() < end:                       # never raise the vessel on the move
             if self.state != "dumping":
                 return
@@ -557,8 +562,11 @@ class Carrier:
                 still_since, end = None, time.monotonic() + 30.0      # the time held does not count
             elif self.odom.speed < 0.02:
                 still_since = still_since or time.monotonic()
-                if time.monotonic() - still_since > 0.5:
-                    break
+                if time.monotonic() - still_since > 0.5 and dumper is not None and dumper.server_is_ready():
+                    with self.lock:                         # a stop takes this lock too: it comes before or after
+                        if self.state == "dumping" and not self.held:
+                            up = dumper.send_goal_async(self.SetDumpAngle.Goal(target_angle=self.dump_angle))
+                            break
             else:
                 still_since = None
             time.sleep(0.05)
@@ -566,12 +574,12 @@ class Carrier:
             with self.lock:
                 self.state = "failed"
             return
-        dumper = self.dumper
-        ok = dumper is not None and dumper.wait_for_server(timeout_sec=30.0)
+        ok = True
         for angle in (self.dump_angle, 0.0):
-            if not ok or dumper is None:
+            if not ok or dumper is None or up is None:
                 break
-            h = _wait(dumper.send_goal_async(self.SetDumpAngle.Goal(target_angle=angle)), 10)
+            fut = up if angle else dumper.send_goal_async(self.SetDumpAngle.Goal(target_angle=angle))
+            h = _wait(fut, 10)
             ok = h is not None and h.accepted and (r := _wait(h.get_result_async(), 60)) is not None \
                 and r.result.success
         with self.lock:
@@ -660,7 +668,7 @@ class Excavator:
         self.arm = ActionClient(ros.node, FollowJointTrajectory,
                                 f"/{self.ns}/upper_arm_controller/follow_joint_trajectory")
         self.q: dict[str, float] = {}
-        self.q_at = -math.inf
+        self.q_at: dict[str, float] = {}                       # when each was last heard
         ros.node.create_subscription(JointState, f"/{self.ns}/joint_states", self._joints, 10)
         self.urdf = urdf
         if urdf is None:
@@ -693,10 +701,12 @@ class Excavator:
 
     @property
     def fault(self) -> str | None:
-        """`vehicleLinkLost` without fresh odometry and joint states; `vehicleArmUnavailable` when the arm controller
-        has not taken a trajectory for 10 s; else None.
+        """`vehicleLinkLost` without fresh odometry and an angle just heard for every joint of the arm (another joint's,
+        a track's or a lamp's, counted as hearing from the arm, and an angle never heard was taken as 0);
+        `vehicleArmUnavailable` when the arm controller has not taken a trajectory for 10 s; else None.
         """
-        if not self.odom.fresh() or time.monotonic() - self.q_at > STALE_S:
+        joints, now = self.ik.names if self.ik is not None else ARM_JOINTS, time.monotonic()
+        if not self.odom.fresh() or any(now - self.q_at.get(n, -math.inf) > STALE_S for n in joints):
             return "vehicleLinkLost"
         if self.state == "waiting" and time.monotonic() - self.waiting_since > UNAVAILABLE_S:
             return "vehicleArmUnavailable"
@@ -709,8 +719,9 @@ class Excavator:
 
     def _joints(self, m) -> None:
         """Store the newest joint angles."""
-        self.q.update(dict(zip(m.name, (float(p) for p in m.position), strict=False)))
-        self.q_at = time.monotonic()
+        for name, at in zip(m.name, m.position, strict=False):
+            if math.isfinite(at):
+                self.q[name], self.q_at[name] = float(at), time.monotonic()
 
     def poll(self) -> None:
         """Retry a trajectory the arm controller was not ready for, and take in new terrain surveys."""
@@ -774,11 +785,13 @@ class Excavator:
             if self.urdf is None:
                 raise ValueError("noRobotDescription")
             self.ik = ExcavatorIK(Chain(self.urdf))
+        if any(n not in self.q for n in self.ik.names):
+            raise ValueError("noJointAngles")
         surf, mk = self.target_surface(order)
         x0, y0, hd = self.pose
         bz = self.odom.z
         u = self.frame.u
-        q = {n: self.q.get(n, 0.0) for n in self.ik.names}
+        q = {n: self.q[n] for n in self.ik.names}
         prefer = -1.2                                          # bucket tip pointing down and a little back
 
         def base_frame(x, y, z):                               # site point -> machine base frame (m)
@@ -833,7 +846,7 @@ class Excavator:
                 targets.append(tgt)
         if not out_q:
             raise ValueError("outOfReach")
-        times, t, prev = [], 0.0, {n: self.q.get(n, 0.0) for n in self.ik.names}
+        times, t, prev = [], 0.0, {n: self.q[n] for n in self.ik.names}
         for qq in out_q:
             # Time each point by the slowest joint: the joint that needs longest at its speed limit sets the pace.
             dt = max(abs(qq[n] - prev[n]) / (self.vmax.get(n, 0.5) * self.scale) for n in self.ik.names)
@@ -868,17 +881,18 @@ class Excavator:
             return
         k0 = self.sent_from
         names = self.ik.names
-        held = [n for n in self.ik.c.moving if n not in names]          # e.g. bucket_end_joint: stays put
+        # e.g. bucket_end_joint: stays put. One whose angle was never heard is left out: 0 would be an order to move.
+        held = [n for n in self.ik.c.moving if n not in names and n in self.q]
         tr = JointTrajectory(joint_names=[*names, *held])
         t0 = self.times[k0 - 1] if k0 else 0.0
         lead = 0.0
         if k0:                                                # resume: first get back onto the path
-            lead = max(abs(self.points[k0][n] - self.q.get(n, 0.0)) / (self.vmax.get(n, 0.5) * self.scale)
+            lead = max(abs(self.points[k0][n] - self.q[n]) / (self.vmax.get(n, 0.5) * self.scale)
                        for n in names) + 0.2
         for qq, t in zip(self.points[k0:], self.times[k0:], strict=True):
             sec = t - t0 + lead
             tr.points.append(JointTrajectoryPoint(positions=[*(qq[n] for n in names),
-                                                             *(self.q.get(n, 0.0) for n in held)],
+                                                             *(self.q[n] for n in held)],
                                                   time_from_start=Duration(sec=int(sec),
                                                                            nanosec=int((sec % 1) * 1e9))))
         self.state, self.started, self.t_base, self.lead = "driving", time.monotonic(), t0, lead

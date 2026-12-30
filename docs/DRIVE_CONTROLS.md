@@ -1,7 +1,7 @@
 # How each kind of machine is driven, and what the kit has for it
 
 > **None of this has moved a machine.** Every kind below was tried in one place only: ArduPilot Rover 4.7.3's real firmware
-> in its simulator, driving a simple simulated machine on flat ground (`tests/machine_model.py`). No board, actuator or
+> in its simulator, driving a simple simulated machine on flat ground, and `pedals` and `dozer` down a 12 % slope too (`tests/machine_model.py`). No board, actuator or
 > machine has been tried, and nothing here says that a named machine works.
 
 The same list is in the program: `dirtlathe controls`, `dirtlathe controls --class dozer`, `dirtlathe controls --brand toro`.
@@ -69,7 +69,7 @@ touches the engine's relay.
 
 - It gives each position for 0.2 s only. If it dies, the outputs go back to their trims by themselves.
 - Not armed, in HOLD, ArduPilot's emergency stop on, or (for `pedals` and `dozer`) speed not known: neutral, pedal released or
-  decelerator pressed, brake on. Neutral is chosen at once, moving or not, because it takes the drive off.
+  decelerator pressed, brake on. In MANUAL the brake is on too while the stick is let go of. Neutral is chosen at once, moving or not, because it takes the drive off.
 - Forward or reverse is engaged only with the brake on and the machine standing for half a second.
 
 **If the autopilot itself dies, the script dies with it.** The watchdog and the kill's wiring are what is left
@@ -82,7 +82,8 @@ touches the engine's relay.
   and were stopped by the bridge as off their path (`vehicleOffPath`, tried once each). For now a person turns them round.
   `TURN_RADIUS` in their files is a guess: measure the tightest circle.
 - A `dozer` that turns on the spot has its brake off and its selector in neutral. In the simulator it moved up to 1.1 m off its
-  line while it turned round. On a slope it may roll. Give it room, and do not turn it on a slope.
+  line while it turned round. It begins such a turn only standing, and the brake comes on if it rolls faster than 0.8 m/s
+  meanwhile. Down a 12 % slope it rolled at up to 0.94 m/s that way. Give it room, and do not turn it on a slope.
 - A dozer's gear is chosen by a person, low, before the run. The script does not change gears.
 - Some dozers' joysticks stay where they are put, and go straight on when let go (Komatsu D65). There the actuator, not the
   machine's spring, has to bring it to neutral.
@@ -91,7 +92,12 @@ touches the engine's relay.
 - **The blade, the bowl, the bucket, the drum and the tipping body** are not part of this. A blade is `--blade-servo` or
   `dirtlathe blade`; otherwise a person or the maker's grade control works it ([FIELD.md](FIELD.md)).
 - **Trucks, scrapers and mixers**: with a person at the wheel is the better plan. They are heavy, fast and carry a load that
-  moves, and the settings know nothing of a retarder or of air brakes. The `pedals` settings were tried at 3 mph, on the flat, empty.
+  moves, and the settings know nothing of a retarder or of air brakes. The `pedals` settings were tried
+  at 3 mph, empty, on the flat and down a slope of 12 %.
+- **Down a slope, `pedals` and `dozer` set off too fast**: 2.1 m/s for a moment where 1.3 was asked for, on 12 %, until the
+  autopilot had found how hard to brake (some 10 s). `ATC_SPEED_P` and `ATC_SPEED_I` are to be tuned on the machine.
+- **In MANUAL the brake comes on when the stick is let go of** (version 2 of `drive_controls.lua`; with version 1 the machine
+  rolled on, and away down a slope). Copy the new script to the SD card: `dirtlathe preflight` names an old one.
 
 ## Seat switches, foot plates and other interlocks
 

@@ -186,7 +186,7 @@ def test_a_silent_robot_is_missed_whatever_the_clock_does(monkeypatch):
     from dirtlathe.runtime import vda5050
     v = vda5050.Robot.__new__(vda5050.Robot)
     state = {"operatingMode": "AUTOMATIC", "safetyState": {"activeEmergencyStop": "NONE"}}
-    v.__dict__.update(connection="ONLINE", map_id="yard", state={}, state_at=0.0,
+    v.__dict__.update(connection="ONLINE", map_id="yard", state={}, state_at=0.0, paused_sent=None, other_map=False,
                       bus=types.SimpleNamespace(drain=lambda t: [("r/state", state)]))
     v.poll()
     assert v.fault is None

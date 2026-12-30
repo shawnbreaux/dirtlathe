@@ -40,7 +40,7 @@ KINDS = {
 def machines(cls: str | None = None, brand: str | None = None) -> list[dict]:
     """The machines read about, of one class or one maker if given (any letter case)."""
     rows = json.loads((resources.files("dirtlathe.fieldkit") / "controls.json").read_text(encoding="utf-8"))
-    return [r for r in rows if (cls is None or r["class"] == cls)
+    return [r for r in rows if (cls is None or r["class"] == cls.strip().casefold())
             and (brand is None or brand.casefold() in r["brand"].casefold())]
 
 

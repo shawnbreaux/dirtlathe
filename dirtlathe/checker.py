@@ -77,6 +77,11 @@ STAT_ATTRS = {"p95", "high", "low", "max", "min", "mean"}
 SANE: dict[tuple[str, str], tuple[float, float]] = {
     ("max_speed", "speed"): (0, 20), ("speed", "speed"): (0, 20), ("max_cut", "length"): (0, 2),
     ("lidar_stop", "length"): (0, 100), ("lidar_slow", "length"): (0, 200),
+    ("slow speed", "speed"): (0, 20),
+    # What a machine is and can handle. The largest there are weigh some 600 t empty and carry 400 t.
+    ("weight", "mass"): (0, 2e6), ("lift", "mass"): (0, 2e6), ("max_object_mass", "mass"): (0, 2e6),
+    ("max_object", "length"): (0, 20), ("blade_height", "length"): (0, 10), ("bucket_width", "length"): (0, 20),
+    ("bucket", "volume"): (0, 200),
     ("lift", "length"): (0, 3), ("buffer", "length"): (0, 1000), ("grid cell size", "length"): (0, 100),
     ("tolerance", "length"): (0, 2), ("blade", "length"): (0, 30), ("drum", "length"): (0, 30),
     ("width", "length"): (0, 50),
@@ -91,8 +96,27 @@ SANE: dict[tuple[str, str], tuple[float, float]] = {
 # The steepest ground a machine is to stand on when its declaration does not say (`max_slope`), as rise over run: 1 in
 # 4, 14 degrees. It is a cautious figure of dirtlathe's own, not a rating: the machine's manual has that.
 DEFAULT_MAX_SLOPE = 0.25
-# Fields that may be exactly 0: no buffer, nothing on hand yet, no topsoil to strip.
-ZERO_OK = {"buffer", "available", "topsoil depth"}
+# Fields that may be exactly 0: no buffer, nothing on hand yet, no topsoil to strip, a machine that is to move nothing.
+ZERO_OK = {"buffer", "available", "topsoil depth", "max_object", "max_object_mass"}
+
+
+# Functions whose value is never below 0, and those that have a most (compaction: as the field of that name).
+NEVER_BELOW_0 = {"volume_remaining", "compaction", "age", "weather", "progress", "elapsed"}
+AT_MOST = {"compaction": 1.1, "progress": 1.0}
+
+
+def constant(node: Any) -> float | None:
+    """The value (SI) of an expression made of numbers and quantities alone, or None for any other."""
+    if isinstance(node, A.Num):
+        return float(node.value)
+    if isinstance(node, A.Qty):
+        return float(node.q.si)
+    if isinstance(node, A.BinOp) and node.op in ("+", "-", "*", "/"):
+        a, b = constant(node.left), constant(node.right)
+        if a is None or b is None or (node.op == "/" and b == 0):
+            return None
+        return a + b if node.op == "+" else a - b if node.op == "-" else a * b if node.op == "*" else a / b
+    return None
 
 
 # The outline check compares every side with every other one; a longer outline came from a survey file, not from a hand.
@@ -444,6 +468,8 @@ class Checker:
                         # Both are metres per second inside, so `rain > 30 mph` was compared, and never true.
                         self.error(f"weather({call.args[0].name}) is a "
                                    f"{'rate, e.g. 0.25 in/h' if other == 'speed' else 'speed, e.g. 25 mph'}", node.pos)
+                    else:
+                        self.reachable(node)
                     return "bool"
                 if (lt == "number") != (rt == "number"):
                     dim = rt if lt == "number" else lt
@@ -451,6 +477,8 @@ class Checker:
                     return "bool"
                 if lt != rt:
                     self.error(f"cannot compare a {lt} with a {rt}", node.pos)
+                else:
+                    self.reachable(node)
                 return "bool"
             if "bool" in (lt, rt):
                 # A condition that cannot be told (0 / 0 > 1) is no 0 or 1: adding to it ended the run with a TypeError.
@@ -474,6 +502,20 @@ class Checker:
                 return None
         self.error("unsupported expression", getattr(node, "pos", A.Pos(0, 0)))
         return None
+
+    def reachable(self, node: A.BinOp) -> None:
+        """Report a comparison of a function with a fixed value it can never have: a rule on it never acts, or always
+        does, and looks like protection meanwhile. `proximity(person, machine) < -20 ft` passed the check."""
+        for call, other in ((node.left, node.right), (node.right, node.left)):
+            if not isinstance(call, A.Call) or (v := constant(other)) is None:
+                continue
+            if call.fn == "proximity" and not 0 < v < math.inf:
+                self.error("a distance in proximity(...) must be more than 0: nothing is ever nearer than that, so the "
+                           "rule would never act", node.pos)
+            elif call.fn in NEVER_BELOW_0 and not 0 <= v < math.inf:
+                self.error(f"{call.fn}() is never below 0: this is always, or never, true", node.pos)
+            elif v > (most := AT_MOST.get(call.fn, math.inf)):
+                self.error(f"{call.fn}() is never above {most:.0%}: this is always, or never, true", node.pos)
 
     def condition(self, s: A.Stmt):
         """Check that the statement's expression is a true/false condition, and return it."""
@@ -650,6 +692,10 @@ class Checker:
         """A machine: its class, what it can do (`caps`, defaulting to what its class normally does), its tool size
         and its top speed.
         """
+        if d.name in {"all", *ENUMS["subject"]}:
+            self.error(f"a machine cannot be named '{d.name}': in a rule that word already means "
+                       f"{'every machine' if d.name in ('all', 'machine') else 'whatever the people sensors see'}",
+                       d.pos)
         tool_keys = {"blade": "length", "bucket": "volume", "drum": "length", "capacity": "volume",
                      "width": "length", "weight": "mass", "blade_height": "length", "bucket_width": "length",
                      "lift": "mass", "max_object": "length", "max_object_mass": "mass",

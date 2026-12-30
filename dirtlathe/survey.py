@@ -235,7 +235,7 @@ def nmea_states(lines: Iterable[str], frame: Frame, site: str, machine: str,
         msg = wire.state(site, machine, seq, None, round(x, 4), round(y, 4), round(heading, 5), False, 0.0,
                          safety="ok" if ok else "degraded",
                          errors=[] if ok else [wire.error("gnssQuality", g["fix"], "warning")])
-        msg["pose"]["z"] = round(float(frame.height_to_local(g["alt"])), 4)
+        msg["pose"]["z"] = round(float(frame.height_to_local(g["alt"] / frame.world_m)), 4)     # sent in metres
         hdop = g.get("hdop")                        # absent from the sentence: null, since JSON has no NaN
         msg["gnss"] = {"fix": g["fix"], "sats": g.get("sats"), "age": g["age"],
                        "hdop": hdop if hdop is not None and math.isfinite(hdop) else None}

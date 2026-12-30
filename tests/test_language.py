@@ -589,7 +589,9 @@ def test_a_condition_the_checker_accepts_evaluates_to_yes_or_no(cond, site, key)
     src = MINI.replace("until residual(A) < 0.2 ft", f"until {text}") if key == "until" else \
         MINI + f"rule r {{ when {text}; do stop all }}\n"
     prog = parse(src)
-    assert errors(src) == [], text                       # the strategy writes only what the checker accepts
+    # The strategy writes only what the checker accepts, but for comparisons with a value the function never has: those
+    # have to give an answer all the same, as any program read before that was looked at.
+    assert [e for e in errors(src) if "always, or never, true" not in e and "would never act" not in e] == [], text
     parsed = (prog.find("t") if key == "until" else prog.find("r")).get(key).args[0]
     first = evaluate(parsed, site)
     assert isinstance(first, bool)

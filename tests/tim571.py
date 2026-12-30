@@ -24,7 +24,8 @@ def telegram(mm, counter=1, clock_us=0, status="0 0", start="FFF92230", step=f"{
 
 class Tim571(threading.Thread):
     """The scanner. `things` are what it sees: (degrees clockwise from ahead, metres, width in metres); a list, or a
-    function that gives one. `mode` is what is wrong with it: "" (nothing), "silent", "stuck", "fault", "dazzled"."""
+    function that gives one. `mode` is what is wrong with it: "" (nothing), "silent", "stuck", "fault", "dazzled",
+    "narrower" (somebody has set it to look over less)."""
 
     def __init__(self, things=(), port: int = 0):
         """Start serving on a port of 127.0.0.1."""
@@ -48,6 +49,8 @@ class Tim571(threading.Thread):
                     mm[i] = round(metres * 1000)
         if self.mode == "dazzled":
             mm[100:200] = [1] * 100
+        if self.mode == "narrower":
+            del mm[-200:]
         return mm
 
     def run(self):

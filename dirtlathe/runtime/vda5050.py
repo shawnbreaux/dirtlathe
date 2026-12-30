@@ -31,6 +31,7 @@ from .bus import Bus, tolerant
 
 VERSION = "3.0.0"             # the VDA 5050 version written into the header of every message sent
 STATE_STALE_S = 35.0                     # robots publish state on change and at least every 30 s
+PAUSE_AGAIN_S = 2.0                      # a robot that by its own word is not paused this long after is told again
 ORDER_ACK_S = 10.0                       # a robot whose state does not show a new order by then has not taken it
 
 
@@ -62,6 +63,8 @@ class Robot:
         self.order_id: str | None = None
         self.last_seq = 0
         self.paused_sent: bool | None = None
+        self.paused_at = -math.inf           # when the last pause was sent
+        self.other_map = False               # its latest position was on a map that is not this site's
         self.ordered_at = 0.0
 
     def _msg(self, **body) -> dict:
@@ -86,11 +89,26 @@ class Robot:
             with tolerant(topic):
                 if topic.endswith("/connection"):
                     self.connection = msg.get("connectionState", "OFFLINE")
+                    self._pause_again()              # it was gone, or has just come back: it may not have the pause
                 elif topic.endswith("/state"):
-                    self.state, self.state_at = msg, time.monotonic()
-                    p = msg.get("mobileRobotPosition")
-                    if p and p.get("mapId") == self.map_id:
+                    now = time.monotonic()
+                    if now - self.state_at > STATE_STALE_S:
+                        self._pause_again()          # silent for so long, whatever its connection said meanwhile
+                    self.state, self.state_at = msg, now
+                    # No place first: one that cannot be read, or lies on another map, must not leave the last one
+                    # standing as if the robot were still there.
+                    self.pose = None
+                    p = msg.get("mobileRobotPosition") or {}
+                    self.other_map = bool(p) and p.get("mapId") != self.map_id
+                    if p and not self.other_map:
                         self.pose = (p["x"] / self.u, p["y"] / self.u, float(p["theta"]))
+
+    def _pause_again(self) -> None:
+        """Have a pause sent once more. A message sent while the robot was out of reach is gone for good (it is not
+        kept for a robot that connects anew), and `pause` sends each change only once: the robot came back and drove
+        on. A release that was lost is not repeated here: a robot that stands needs no hurry."""
+        if self.paused_sent:
+            self.paused_sent = None
 
     @property
     def fix_ok(self) -> bool:
@@ -105,7 +123,8 @@ class Robot:
     @property
     def fault(self) -> str | None:
         """Why the robot cannot work, or None. In order: it is offline or silent; its own emergency stop is active; it
-        is not in an automatic mode; it reports a critical or fatal error.
+        is not in an automatic mode; it says it is on another map, so where it is on this site is not known; it reports
+        a critical or fatal error.
         """
         st = self.state
         if self.connection != "ONLINE" or time.monotonic() - self.state_at > STATE_STALE_S:
@@ -114,6 +133,8 @@ class Robot:
             return "vehicleEstop"
         if st.get("operatingMode") not in ("AUTOMATIC", "SEMIAUTOMATIC"):
             return "vehicleNotAutomatic"
+        if self.other_map:
+            return "vehicleOtherMap"
         if any(e.get("errorLevel") in ("CRITICAL", "FATAL") for e in st.get("errors", [])):
             return "vehicleError"
         return None
@@ -147,18 +168,24 @@ class Robot:
         self.paused_sent, self.ordered_at = None, time.monotonic()
 
     def pause(self, on: bool) -> None:
-        """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1).
+        """Pause or release the robot. Sent once per change, since the broker delivers it reliably (QoS 1), but for two
+        cases: a robot that was away may have missed a pause (`_pause_again`), and one that says itself, more than
+        `PAUSE_AGAIN_S` after it was told, that it is not paused or that it drives, is told again.
 
         A release is sent only once the robot has an order of ours: before that there is nothing of ours for it to go
         on with, and a `stopPause` would let it go on with whatever it was left doing."""
+        heeds = self.state.get("paused") is not False and not self.state.get("driving")
+        if on and self.paused_sent and not heeds and self.state_at > self.paused_at + PAUSE_AGAIN_S:
+            self.paused_sent = None
         if on != self.paused_sent and (self.order_id is not None or on):
             self._actions("startPause" if on else "stopPause")
             self.paused_sent = on
+            self.paused_at = time.monotonic() if on else self.paused_at
 
     def estop(self) -> None:
         """Site e-stop: cancel the order and pause. The robot's own safety system does the actual stopping."""
         self._actions("cancelOrder", "startPause")
-        self.paused_sent = True
+        self.paused_sent, self.paused_at = True, time.monotonic()
 
     def fraction(self) -> float:
         """How far through the order, 0 to 1, by the last node reached."""

@@ -82,7 +82,20 @@ def test_what_is_not_relied_on():
     assert why_not(scan()) is None and why_not(scan(status="0 2")) is None
     for bad in ("0 1", "0 4", "0 5", "1 0", "0 8"):
         assert why_not(scan(status=bad)), bad
-    assert why_not(scan([1] * 40 + [0] * 771)) is None and why_not(scan([1] * 41 + [0] * 770))
+    far_apart = ([1] * 8 + [0] * 150) * 5                       # 40 of them, never more than 2.7 degrees side by side
+    assert why_not(scan(far_apart + [0] * 21)) is None and "cannot measure" in why_not(scan([*far_apart, 1] + [0] * 20))
+
+
+def test_no_gap_a_person_fits_into():
+    """Forty beams side by side that could not measure are 13 degrees, straight ahead too: 0.7 m wide at 3 m. They were
+    let through as "nothing there" while they were under a twentieth of the view."""
+    for wide, ok in ((9, True), (10, False), (40, False)):
+        for at in (0, 400, BEAMS - wide):
+            mm = [0] * BEAMS
+            mm[at:at + wide] = [1] * wide
+            assert scan(mm).gap == pytest.approx(wide / 3, abs=0.01)
+            assert (why_not(scan(mm)) is None) is ok, (wide, at)
+    assert "side by side" in why_not(scan([0] * 400 + [1] * 40 + [0] * 371))
 
 
 @pytest.mark.parametrize("garbled", [
@@ -91,7 +104,8 @@ def test_what_is_not_relied_on():
     telegram([5000] * BEAMS, scale="00000000")[1:-1], telegram([5000] * BEAMS, step="0")[1:-1],
     telegram([5000] * BEAMS, step="FFFF")[1:-1], telegram([], step="D05")[1:-1],
     telegram([5000] * BEAMS)[1:-1].replace(b" 1388", b" -5", 1),
-    telegram([5000] * BEAMS).replace(b"1388", b"13G8")[1:-1]])
+    telegram([5000] * BEAMS).replace(b"1388", b"13G8")[1:-1],
+    telegram([5000] * BEAMS)[1:-1].replace(b" 32B ", b" 64 ", 1)])                         # says 100, sends 811
 def test_a_garbled_scan_is_no_scan(garbled):
     """Nothing half understood is used, and nothing but ValueError comes out."""
     with pytest.raises(ValueError):
@@ -125,9 +139,10 @@ def test_scans_come_and_doubtful_ones_do_not(tim):
         assert not got(lidar, 0.4) and "late" in lidar.dropped
         tim.held = 0.0
         assert got(lidar, 0.5)
-        tim.mode = "silent"
-        with pytest.raises(ConnectionError):
-            got(lidar, 4.0)
+        for mode, why in (("silent", "no scan"), ("stuck", "again and again")):   # neither is a lidar that works
+            tim.mode = mode
+            with pytest.raises(ConnectionError, match=why):
+                got(lidar, 4.0)
     finally:
         lidar.close()
     assert until(lambda: tim.heard[-1] == "sEN LMDscandata 0")
@@ -233,6 +248,11 @@ def test_the_autopilot_is_told_and_then_not(tim, monkeypatch):
         tim.mode = ""
         assert until(lambda: any("working again" in s for s in said), timeout=8), said
         assert pilot.beats == 0                                              # it never passes for the bridge
+        tim.mode = "narrower"
+        assert until(lambda: any("its view has changed" in s for s in said)), said    # not only on the bench
+        n = len(pilot.told)
+        time.sleep(0.5)
+        assert len(pilot.told) == n
         pilot.alive = False
         assert until(lambda: bool(ended), timeout=8) and "autopilot" in ended[0]
     finally:

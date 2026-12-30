@@ -57,7 +57,9 @@ MODE_HOLD = 4
 EKF_POSITION, EKF_GUESSING, EKF_GPS_GLITCH = 16, 128, 32768
 FIX_NAMES = {0: "no-gps", 1: "no-fix", 2: "2d", 3: "3d", 4: "dgps", 5: "rtk-float", 6: "rtk-fixed"}
 
+AUTOPILOT = 1                           # its MAVLink component: a gimbal or a computer on the machine has another
 LISTENER_SYSTEM = 200                   # the MAVLink system this speaks as: not the bridge's 254, nor a laptop's 255
+MUTE_S = 6.0                            # nothing heard on a TCP link for this long: connect anew, while there is time
 LIMIT_S = 2.0                           # the checklist's limit from the stop to standing still
 # This close to where it ended up, it has arrived. A stop dies away slowly, some 0.1 m/s with 3 cm to go, so a position
 # a centimetre or two out is a tenth or two of a second.
@@ -264,14 +266,27 @@ class Listener:
         self.m: Any = open_link(mavutil, url, source_system=LISTENER_SYSTEM)
         try:
             end = time.monotonic() + timeout
+            again, came = time.monotonic() + MUTE_S, 0
             while True:
                 hb = self.m.recv_match(type="HEARTBEAT", blocking=True, timeout=0.5)
                 # The autopilot passes on what it hears on its other ports, the bridge's heartbeat too: only a
                 # vehicle's own counts (6 is a ground station, 8 "not an autopilot").
-                if hb is not None and hb.type != 6 and hb.autopilot != 8:
+                if hb is not None and hb.type != 6 and hb.autopilot != 8 and hb.get_srcComponent() == AUTOPILOT:
                     break
-                if time.monotonic() > end:
-                    raise ValueError(f"no vehicle heard on {url}")
+                now = time.monotonic()
+                if now > end:
+                    came += self.m.mav.total_bytes_received
+                    raise ValueError(f"no vehicle heard on {url} in {timeout:.0f} s ({came} bytes came)")
+                if now > again and url.startswith("tcp:"):
+                    # Seen once, on GitHub, from a simulator that had answered on this port a minute before and drove
+                    # on: connected, and not a heartbeat in 30 s. The cause was not found. This only listens, so to
+                    # connect once more can hide nothing about the machine; and it is said.
+                    came += self.m.mav.total_bytes_received
+                    print(f"nothing heard on {url} for {MUTE_S:.0f} s ({came} bytes came): connecting again",
+                          flush=True)
+                    self.m.close()
+                    self.m = open_link(mavutil, url, source_system=LISTENER_SYSTEM)
+                    again = time.monotonic() + MUTE_S
             self.system, self.component, self.kind = hb.get_srcSystem(), hb.get_srcComponent(), hb.type
             # HEARTBEAT, GLOBAL_POSITION_INT, GPS_RAW_INT, EKF_STATUS_REPORT, RELAY_STATUS, on this port only.
             for msg_id, hz in ((0, 10), (33, 10), (24, 10), (193, 5), (376, 10)):
@@ -309,8 +324,9 @@ class Listener:
         return came if now - GAP_S < came < now else now
 
     def take(self, msg: Any) -> None:
-        """Take in one message, if it is the vehicle's own."""
-        if msg.get_srcSystem() != self.system:
+        """Take in one message, if it is this vehicle's autopilot's own. Another part of the vehicle speaks under the
+        same system id: a computer that reported a mode or a position would have been timed as the machine."""
+        if msg.get_srcSystem() != self.system or msg.get_srcComponent() != self.component:
             return
         t = msg.get_type()
         self.newest[t] = msg

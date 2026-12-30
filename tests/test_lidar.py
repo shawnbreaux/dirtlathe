@@ -279,7 +279,8 @@ def test_preflight_looks_at_the_lidar():
         (c,) = lidar_check(*a)
         return c.ok
     want = (4.0, 8.0)
-    assert ok(want, has, works, None) is True
+    assert ok(want, has, works, types.SimpleNamespace(max_distance=2500)) is True
+    assert ok(want, has, works, None) is None                       # no distance came: open ground, or a covered window
     assert ok(want, has, dead, None) is False and ok(want, has, None, None) is False
     assert ok(want, has, works, reach) is False                     # sees 3 m, is to stop at 4
     assert ok(want, {**has, "PRX1_TYPE": 0.0}, works, None) is False and ok(want, {}, works, None) is False

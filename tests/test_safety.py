@@ -257,7 +257,7 @@ class FakeRover(threading.Thread):
         self.fence, self.incoming, self.sets = [], {}, []
         self.gcs_beats, self.breach = [], False   # times of heartbeats from the bridge; "outside the fence"
         self.alt_mm = 0                           # the altitude it reports, millimetres
-        self.gps2 = None                          # its second GPS, if it has one: (altitude mm, fix type)
+        self.gps2 = None                          # its second GPS: (altitude mm, fix type[, own error mm])
         self.dwell, self.arrived = 0.0, 0.0       # seconds it stays at each waypoint; when it reached the last one
         self.gps_on = True                        # stream GPS_RAW_INT (False: the GPS is unplugged)
         self.drop_disarm = 0                      # forced disarms to lose on the way, as a radio link can
@@ -305,7 +305,7 @@ class FakeRover(threading.Thread):
         mav.fence_status_send(int(self.breach), int(self.breach), 0, 0)
         if self.gps2 is not None:
             mav.gps2_raw_send(0, self.gps2[1], round(self.lat * 1e7), round(self.lon * 1e7), self.gps2[0], 50, 50,
-                              0, 0, 20, 0, 0)
+                              0, 0, 20, 0, 0, h_acc=self.gps2[2] if len(self.gps2) > 2 else 0)
 
     def run(self):
         """The vehicle's loop: stream state ten times a second, answer messages, and in AUTO (mode 10) and armed, drive
@@ -1165,8 +1165,9 @@ def test_excavator_plan_follows_the_target_and_never_goes_below_design(tmp_path)
     u = 0.3048 if m.site.get("units", "ft") in ("ft", "usft") else 1.0
     f = MapFrame(u)
     odom = types.SimpleNamespace(pose=(x0, y0, 0.0), z=float(design[j, i]))
+    ik = ExcavatorIK(Chain(ARM, tip="tip"))
     ex = bare(Excavator, frame=f, g=g, design=design, ground=design + 1.0, odom=odom, step=0.1 / u, lift=0.6,
-              scale=0.5, vmax={}, q={}, ik=ExcavatorIK(Chain(ARM, tip="tip")), urdf=ARM)
+              scale=0.5, vmax={}, q=dict.fromkeys(ik.names, 0.0), ik=ik, urdf=ARM)
     win = [[x0 + 16, y0 - 3], [x0 + 22, y0 - 3], [x0 + 22, y0 + 3], [x0 + 16, y0 + 3]]
     surf, mk = ex.target_surface({"window": win, "target": {"offset": -0.5}})
     assert mk.sum() > 10

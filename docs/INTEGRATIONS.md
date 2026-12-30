@@ -146,7 +146,8 @@ map is the site grid in metres, with `mapId` set to the site name.
 
 - **Orders.** Each order becomes nodes and edges. The work goes on the work edge as a `dirtlathe.<op>` action, carrying the dirtlathe order id, window and limits.
 - **Pause and e-stop.** Pause and resume are `startPause` and `stopPause`. The site e-stop sends `cancelOrder` plus `startPause`.
-- **Robot faults.** The robot's own e-stop, manual mode or a CRITICAL/FATAL error holds the machine.
+  A pause is sent again when the robot comes back from being out of reach, and when it says it is not paused.
+- **Robot faults.** The robot's own e-stop, manual mode a CRITICAL/FATAL error or a position on another map (`vehicleOtherMap`) holds the machine.
 
 The test robot checks every message the bridge sends against the official
 schemas, which are vendored in `tests/vda5050` (MIT).
@@ -185,6 +186,8 @@ dirtlathe opera site.dirt --machine ex1 --namespace zx200 --kind excavator --bro
 - **Joint angles** come from the machine's own URDF (`/<ns>/robot_description`).
 - **The trajectory** goes to the arm's ros2_control controller (`/<ns>/upper_arm_controller`), timed to OPERA's
   joint speed limits. Joints the plan doesn't move, such as `bucket_end_joint`, are held.
+- **Every joint of the arm has to be heard**: with one missing or silent the machine reports `vehicleLinkLost`, and an order
+  given before each has been heard once is refused (`noJointAngles`).
 
 On both machine kinds, pause cancels the goal and resume sends what was left. An action server that is
 missing or not yet active is waited for and retried, and reported after 10 s (`vehicleNavUnavailable`,

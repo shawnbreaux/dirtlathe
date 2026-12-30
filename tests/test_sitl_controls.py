@@ -5,6 +5,9 @@ Run like `test_sitl_faults.py`, which says how to build the simulator. What it s
 and the bridge drive and stop such a machine. It is not any real machine, and its figures are nobody's.
 """
 import math
+import socket
+import struct
+import threading
 import time
 from pathlib import Path
 
@@ -103,6 +106,89 @@ def test_each_kind_drives_and_stops(made):
     else:                                                          # its controls go to neutral by themselves
         stopped("scripts stopped", t0)
     assert m.shifted_moving < 0.2                                  # no gear was engaged while the machine moved
+
+
+class Stick(threading.Thread):
+    """A person's transmitter: `throttle` and `turn` from -1 to 1, sent to the simulator's receiver port."""
+
+    def __init__(self, port: int):
+        """Both in the middle."""
+        super().__init__(daemon=True)
+        self.port, self.throttle, self.turn, self.running = port, 0.0, 0.0, True
+        self.start()
+
+    def run(self):
+        """Fifty packets a second: sixteen channels, 1500 the middle."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            while self.running:
+                ch = [1500] * 16
+                ch[0], ch[2] = round(1500 + 400 * self.turn), round(1500 + 400 * self.throttle)
+                s.sendto(struct.pack("<16H", *ch), ("127.0.0.1", self.port))
+                time.sleep(0.02)
+
+
+@pytest.mark.parametrize("kind", ["pedals", "dozer"])
+def test_a_slope(tmp_path, mqtt_broker, kind):
+    """Downhill on 12 %, where these machines roll by themselves: AUTO keeps the speed, a stop holds, and so does a
+    bridge that is killed. In MANUAL the stick let go of stops the machine, and a touch of the turn does not let it
+    roll: version 1 of the script let it run away (AUTO was right in that one too)."""
+    m = Machine(kind, slope=0.12)
+    m.yaw = math.pi / 2                                            # to the east: down
+    n = next(INSTANCES)
+    f = Field(tmp_path, mqtt_broker, n, settings(kind).replace("SIM_RC_FAIL 1", "SIM_RC_FAIL 0"), m)
+    stick, ctl = Stick(5501 + 10 * n), Controller(mqtt_broker, "yard", "dz1")
+
+    def stopped(what: str, t0: float) -> None:
+        """At rest in time, and it stays there."""
+        hold, rest, far = f.rover.stops(t0, timeout=12.0)
+        show(f"{kind}, 12 % down: {what}", hold, rest, far)
+        assert rest < 2.5, (what, rest, m.at[:5])
+        stays(f, 4.0)
+
+    def by_hand(throttle: float, speed: float) -> None:
+        """A person drives it down the slope until it has this speed."""
+        stick.throttle, stick.turn = throttle, 0.0
+        assert until(lambda: abs(m.v) > speed, timeout=20), (m.v, m.pwm, f.rover.mode)
+    try:
+        f.bridge()
+        ctl.ready(timeout=120)
+        drive(f, ctl, "o1")
+        time.sleep(20.0)                                           # it sets off too fast, brakes and settles
+        speeds = f.rover.speeds(20.0)
+        print(f"\nSITL  {kind}, 12 % down: at most {max(speeds):.2f} m/s as it sets off, then {min(speeds[-6:]):.2f} "
+              f"to {max(speeds[-6:]):.2f} m/s", flush=True)
+        assert min(speeds[-6:]) > 0.9 and max(speeds[-6:]) < 1.7 and max(speeds) < 2.6, speeds
+        t0 = time.time()
+        ctl.send("instantAction", wire.instant_action("yard", "dz1", 2, "stop", "test", ts=t0))
+        stopped("stop ordered", t0)
+        ctl.ready()
+        assert until(lambda: f.rover.speed() > 1.0, timeout=30), (m.pwm, m.v)
+        stopped("bridge killed", f.kill("bridge"))
+        f.bridge()                                                 # armed again, and then a person drives
+        ctl.wait(lambda s: any(e["code"] == "restartNeeded" for e in s["errors"]), timeout=40)
+        ctl.ready(timeout=30)
+        f.rover.m.mav.command_long_send(f.rover.m.target_system, 1, 176, 0, 1, 0, 0, 0, 0, 0, 0)       # MANUAL
+        assert until(lambda: f.rover.mode == 0, timeout=5), f.rover.mode
+        stays(f, 3.0)
+        by_hand(0.3, 1.0)
+        t0, stick.throttle = time.time(), 0.0
+        stopped("stick let go of", t0)
+        if kind == "dozer":
+            by_hand(0.3, 1.0)
+            t0, stick.throttle, stick.turn = time.time(), 0.0, 0.15
+            assert until(lambda: abs(m.v) < 0.1, timeout=4.0), (m.v, m.pwm)
+            t0, fastest = time.time(), 0.0
+            while time.time() - t0 < 6.0:
+                fastest = max(fastest, abs(m.v))
+                time.sleep(0.01)
+            print(f"SITL  dozer, 12 % down: rolls at {fastest:.2f} m/s at most as it turns on the spot", flush=True)
+            assert fastest < 1.3
+            stick.turn = 0.0
+            stopped("turn let go of", time.time())
+    finally:
+        stick.running = False
+        ctl.close()
+        f.end()
 
 
 def f_model(f: Field):

@@ -52,7 +52,7 @@ STEER, THROTTLE = 26, 70                # the same: steering and throttle, of a 
 DRIVE, TURN = 94, 95                    # one control's two actuators, worked by drive_controls.lua
 PEDAL, SELECTOR, BRAKE = 96, 97, 98     # and a pedal, a selector and a brake, worked by it too
 CONTROLS_PARAM = "DLC_VERSION"          # the parameter that script adds: there only if it has run
-CONTROLS_VERSION = 1                    # VERSION in drive_controls.lua: raise both with every change to the script
+CONTROLS_VERSION = 2                    # VERSION in drive_controls.lua: raise both with every change to the script
 # The kinds of drive control the kit has settings for: the outputs each needs, one of each, with what it is for. Those
 # after the bar are only read by the script: nothing may be wired to them. docs/DRIVE_CONTROLS.md says which machine has
 # which.
@@ -285,7 +285,12 @@ def lidar_check(declared: tuple[float, float] | None, p: dict[str, float], statu
     if status is None or not status.onboard_control_sensors_present & status.onboard_control_sensors_health & LASER:
         return [Check("lidar", False, "it does not work" if status is not None else
                       "the autopilot does not say whether it works")]
-    reach = distance.max_distance / 100.0 if distance is not None else 0.0
+    if distance is None:
+        # The autopilot reports no distance when it sees nothing at all: right on open ground, and just what a covered
+        # window looks like. So how far it reaches is not known either, and it is not said to work.
+        return [Check("lidar", None, "the autopilot says it works, but NO DISTANCE CAME: right only where nothing "
+                                     "stands around the machine. Put something in its view and run this again")]
+    reach = distance.max_distance / 100.0
     if 0 < reach < declared[0]:
         return [Check("lidar", False, f"it sees {reach:.1f} m, and is to stop the machine at {declared[0]:.1f} m")]
     if p.get("PRX2_TYPE"):
@@ -310,6 +315,10 @@ def position_checks(gps: Any, ekf: bool | None, wander: dict | None, at: tuple[f
     if wander is not None:
         out.append(Check("standing still", wander["ok"], f"fastest {wander['fastest_m_s']} m/s (the engine is cut at "
                          f"{wander['limit_m_s']}), spread {wander['spread_m']} m in {wander['seconds']:.0f} s"))
+    else:
+        out.append(Check("standing still", False, "too few positions came to tell"))
+    if at is None and inside is not None:
+        out.append(Check("on the site", False, "no position came: where it is is not known"))
     if at is not None and inside is not None:
         on = bool(points_in_polygon(list(inside), np.array([at[0]]), np.array([at[1]]))[0])
         out.append(Check("on the site", on, f"it is at ({at[0]:.1f}, {at[1]:.1f})" + (
@@ -486,7 +495,7 @@ def run_preflight(model: Model, machine: str, url: str, frame: Frame, relay: int
         try:
             wander = standing(track)
         except ValueError:
-            wander = None                                        # no positions: "autopilot's position" says so
+            wander = None                                        # no positions: `position_checks` says so
         gps, where = v.newest.get("GPS_RAW_INT"), v.newest.get("GLOBAL_POSITION_INT")
         at = None
         if where is not None and (where.lat or where.lon):
