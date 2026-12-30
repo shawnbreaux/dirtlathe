@@ -2,7 +2,7 @@
 
 **What it is:** An open language (CC BY 4.0) + reference implementation (Apache 2.0) for programmable, closed-loop earthmoving. A `.dirt` program states the finished ground, machines, sensors, and safety rules; a runtime turns it into passes and checks real ground from overhead until the site is in tolerance. Think G-code for a CNC machine — but soil moves.
 
-**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.23 · **Branch:** `main`; work goes on a branch off it and in through a pull request
+**Repo:** `shawnbreaux/dirtlathe` · **Latest release:** v0.0.24 · **Branch:** `main`; work goes on a branch off it and in through a pull request
 
 ## Tech stack
 
@@ -114,3 +114,4 @@ dirtlathe ui                              # one-page console on :8090
 - v0.0.21 added session records and `dirtlathe learn`, the pages' new look, and the longest measured stops in docs/SAFETY.md.
 - v0.0.22 made `dirtlathe stoptime` stop reading short; times taken with older versions need 0.2 s added.
 - v0.0.23 added the tilt stop (`max_slope`), density tests, `dirtlathe takeoff`, a lidar on a machine, distance between machines, and stricter checks.
+- v0.0.24 fixed 17 faults that could miss a person or a stop (all in 0.0.23 and older), and added `dirtlathe sicklidar`, `dirtlathe controls` and `drive_controls.lua`.
