@@ -94,8 +94,9 @@ touches the engine's relay.
 - **Trucks, scrapers and mixers**: with a person at the wheel is the better plan. They are heavy, fast and carry a load that
   moves, and the settings know nothing of a retarder or of air brakes. The `pedals` settings were tried
   at 3 mph, empty, on the flat and down a slope of 12 %.
-- **Down a slope, `pedals` and `dozer` set off too fast**: 2.1 m/s for a moment where 1.3 was asked for, on 12 %, until the
-  autopilot had found how hard to brake (some 10 s). `ATC_SPEED_P` and `ATC_SPEED_I` are to be tuned on the machine.
+- **Down a slope, `pedals` and `dozer` set off a little too fast**: up to 1.6 m/s for some 5 s where 1.3 was asked for, on
+  12 %, until the autopilot has found how hard to brake. The script brakes a machine that passes `WP_SPEED`, the program's
+  `max_speed`, whatever the autopilot asks (since version 3; it was 2.15 m/s before). `ATC_SPEED_P` and `ATC_SPEED_I` are to be tuned on the machine.
 - **In MANUAL the brake comes on when the stick is let go of** (version 2 of `drive_controls.lua`; with version 1 the machine
   rolled on, and away down a slope). Copy the new script to the SD card: `dirtlathe preflight` names an old one.
 

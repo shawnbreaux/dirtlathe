@@ -143,12 +143,20 @@ scaled[70] = 50
 run(600, 0) run(600, 0) sees("forward again", 1500, 1900, 1900)
 scaled[70] = 0
 run(20, 1) sees("nothing asked in AUTO: its speed is ArduPilot's to hold", 1100, 1900, 1900)
+params.WP_SPEED = 1.0
+run(20, 1.04) sees("as fast as it may", 1100, 1900, 1900)
+scaled[70] = 50
+run(20, 1.3) sees("faster than it may: brake, whatever is asked", 1100, 1900, 1500)
+run(20, -3) sees("much faster, and backwards", 1100, 1900, 1100)
+run(20, 0.9) sees("and off again", 1500, 1900, 1900)
+scaled[70] = 0
 mode = 0
 run(20, 1) sees("the stick let go of in MANUAL: brake fully on", 1100, 1900, 1100)
 run(1200, 0) sees("and it stays on", 1100, 1900, 1100)
 scaled[70] = 50
+run(20, 3) sees("a person may drive faster", 1500, 1900, 1900)
 run(20, 0) sees("the stick pushed again", 1500, 1900, 1900)
-mode = 10
+mode, params.WP_SPEED = 10, nil
 now = 4294967296 - 100                                       -- the clock wraps in the middle of a shift
 mode = 4 run(20, 0) mode = 10
 scaled[70] = 50

@@ -379,19 +379,21 @@ are the longest:
 | The scripts stop on the autopilot | 0.36 s, 0.36 m | **3.16 s, 4.15 m** | 0.90 s, 0.94 m | 0.85 s, 0.97 m |
 | Turned round on the spot, off its line (27 turns or more) | 0.60 m | cannot | cannot | 1.14 m |
 
-**Down a slope of 12 %** (30 December, two runs of each, the longest; `test_a_slope`). Only these two roll by themselves: the
-simulated drive of the other two holds them.
+**Down a slope of 12 %** (30 December, the longest; `test_a_slope`). Only these two roll by themselves: the simulated drive
+of the other two holds them. "Now" is version 3 of `drive_controls.lua`, which brakes a machine that passes its
+`max_speed`; two runs of each kind. "Before" is version 2, four runs of each, two of them GitHub's.
 
-| | Wheel, pedal, brake | Dozer |
-|---|---|---|
-| Speed in AUTO, 1.3 m/s asked for | up to 2.15 m/s as it sets off, 1.23 to 1.30 m/s once settled | the same |
-| A stop is ordered | 0.74 s, 0.63 m | 0.75 s, 0.64 m |
-| Bridge killed as it sets off, at its fastest | **2.09 s, 3.10 m** | **2.09 s, 3.06 m** |
-| MANUAL, the stick is let go of at 1 m/s | 1.09 s, 1.17 m | 1.08 s, 1.14 m |
+| | Wheel, pedal, brake: before | now | Dozer: before | now |
+|---|---|---|---|---|
+| Fastest as it sets off, 1.3 m/s asked for | 2.15 m/s | 1.59 m/s | 2.15 m/s | 1.58 m/s |
+| A stop is ordered | 0.74 s, 0.63 m | 0.75 s, 0.69 m | 0.75 s, 0.64 m | 0.75 s, 0.63 m |
+| Bridge killed as it sets off, at its fastest | **2.09 s, 3.10 m** | 1.75 s, 2.29 m | **2.09 s, 3.06 m** | 1.76 s, 2.29 m |
+| MANUAL, the stick is let go of at 1 m/s | 1.15 s, 1.19 m | 1.10 s, 1.12 m | 1.12 s, 1.16 m | 1.10 s, 1.21 m |
 
-**So the 2 s limit is not kept down a slope** by a machine that has just set off: it is faster than was asked for, and the
-brake works against the slope. Each stood still for 4 s after its stop. In MANUAL the older script let go of the brake with
-the stick, and the machine ran away (9.1 m/s after 5 s).
+**Before, the 2 s limit was not kept on this slope**; now 0.24 s is left, with the brake assumed here (3 m/s2). The slope alone
+takes 1.2 m/s2 of that. On a steeper one, with a weaker brake or a load, the limit may not be kept: that was not tried. Each
+stood still for 4 s after its stop. In MANUAL version 1 let go of the brake with the stick, and the machine ran away (9.1 m/s
+after 5 s). On the flat version 3 was tried once with each: none was longer than the table above.
 
 - One lever, and wheel with travel lever, stop so quickly because the simulated machine stands when its lever is in the
   middle. A real one takes longer.

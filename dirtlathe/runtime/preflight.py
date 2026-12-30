@@ -52,7 +52,7 @@ STEER, THROTTLE = 26, 70                # the same: steering and throttle, of a 
 DRIVE, TURN = 94, 95                    # one control's two actuators, worked by drive_controls.lua
 PEDAL, SELECTOR, BRAKE = 96, 97, 98     # and a pedal, a selector and a brake, worked by it too
 CONTROLS_PARAM = "DLC_VERSION"          # the parameter that script adds: there only if it has run
-CONTROLS_VERSION = 2                    # VERSION in drive_controls.lua: raise both with every change to the script
+CONTROLS_VERSION = 3                    # VERSION in drive_controls.lua: raise both with every change to the script
 # The kinds of drive control the kit has settings for: the outputs each needs, one of each, with what it is for. Those
 # after the bar are only read by the script: nothing may be wired to them. docs/DRIVE_CONTROLS.md says which machine has
 # which.
